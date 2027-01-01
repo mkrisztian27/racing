@@ -77,8 +77,16 @@ export function stepRace(world: World, dt: number): void {
   const L = world.track.length;
   const laps = world.setup.laps;
   for (const k of world.karts) {
-    if (!world.owns(k)) continue; // remote karts report their own progress, laps and finish
     const memo = world.scratch[k.id] as RaceScratch;
+    if (!world.owns(k)) {
+      // Remote karts report their own progress, laps and finish. Two things are kept up all the
+      // same, so that a kart handed to this device mid-race (its player dropped out, or came back)
+      // carries on from where it is: a rescue spot that is not the starting grid, and no stale
+      // lap position to measure its next metres from.
+      memo.mainS = undefined;
+      rememberSafePlace(world, k, memo, dt);
+      continue;
+    }
     const ms = world.track.mainS(k.at.ribbon, k.at.s);
     if (memo.mainS !== undefined) {
       const delta = wrapDelta(ms - memo.mainS, L);

@@ -5,14 +5,16 @@
  * and relays between guests) and guest. The room's rules (RoomAuthority, implemented in
  * game/room.ts) are passed in by the game layer: net never imports game.
  */
-import type { NetSession, RoomAuthority, Transport } from '@/core/net';
+import type { NetSession, NetStatus, RoomAuthority, Transport } from '@/core/net';
 import type { PilotId } from '@/core/types';
 import { createGuest } from './session/guest';
 import { createRoomSession } from './session/host';
+import type { RemoteProbe } from './session/remote';
 import type { TokenStore } from './session/token';
 import { createLocalTransport, createPeerTransport } from './transport';
 
 export { JoinRejected } from './session/guest';
+export type { RemoteProbe } from './session/remote';
 
 export interface Profile {
   name: string;
@@ -30,6 +32,19 @@ export interface SessionOptions {
   now?: () => number;
   /** Guests: where the rejoin token is kept (tests). Defaults to localStorage; null = memory only. */
   storage?: TokenStore | null;
+  /**
+   * Guests: called when the status changes while createGuestSession is still pending. With
+   * `waitingForHost` set the room has not answered yet and the join is being retried: show
+   * "Waiting for the host…".
+   */
+  onStatus?: (status: NetStatus) => void;
+  /** Guests: a join that finds no room is tried again this often, for this long, ms (tests). */
+  joinRetryMs?: number;
+  joinPatienceMs?: number;
+  /** Guests: runs `fn` after `ms`, returns how to call it off (tests). Defaults to setTimeout. */
+  timer?: (fn: () => void, ms: number) => () => void;
+  /** Told what the replication does with the snapshots it receives (tests). */
+  probe?: RemoteProbe;
 }
 
 /** 'peer' = over the internet; 'local' = between tabs of one browser (tests and development). */
@@ -64,6 +79,7 @@ export async function createHostSession(
 /**
  * Joins a room by code. Resolves once the host has welcomed this device; rejects with a
  * TransportError (could not connect) or a JoinRejected (room full, wrong version, kicked).
+ * A room that is not there yet is tried again every 2 s for 20 s first (see `onStatus`).
  */
 export function createGuestSession(
   transport: Transport,

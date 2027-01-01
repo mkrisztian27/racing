@@ -197,7 +197,18 @@ export interface RoomAuthority {
 // =================================================================================================
 
 export type GuestMsg =
-  | { t: 'hello'; v: number; name: string; pilot: PilotId; token: string }
+  | {
+      t: 'hello';
+      v: number;
+      name: string;
+      pilot: PilotId;
+      token: string;
+      /**
+       * Reconnecting: the player id this device was given. With the token it takes that seat back
+       * even if the host still believes the old connection is alive.
+       */
+      seat?: string;
+    }
   | { t: 'setMe'; name?: string; pilot?: PilotId }
   | { t: 'sync'; c: number }
   | { t: 'loaded'; raceId: number }
@@ -238,6 +249,8 @@ export interface NetStatus {
   hostSilent: boolean;
   /** Round trip to the host in ms (0 on the host). */
   rttMs: number;
+  /** Guests, while joining: the room has not answered yet and we keep trying ("Waiting for the host…"). */
+  waitingForHost?: boolean;
 }
 
 export interface SessionHandlers {

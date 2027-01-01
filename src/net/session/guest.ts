@@ -5,7 +5,8 @@
  * the host's clock, sends its kart and its gameplay events, and shows everyone else from what the
  * host relays. If the host goes quiet it says so, tries once to reconnect with its rejoin token,
  * and otherwise closes with 'host-left'. Like the host session it runs on update() and the
- * per-tick hooks, not on timers (the one exception: the wait for the first welcome).
+ * per-tick hooks, not on timers (the one exception: getting in — the wait for the first welcome,
+ * and trying again while the room does not answer — when there is no session to update yet).
  */
 import { PROTOCOL_VERSION } from '@/config';
 import { cleanName } from '@/core/catalog';
@@ -23,13 +24,13 @@ import {
   type Transport,
   type WireData,
 } from '@/core/net';
-import { makeKartNetState, type IWorld, type NetEvent, type RaceSetup } from '@/core/sim';
+import { makeKartNetState, type IWorld, type NetEvent, type RaceResult, type RaceSetup } from '@/core/sim';
 import type { KartControl, PilotId } from '@/core/types';
 import { TICK_RATE } from '@/sim/tuning';
 import { decodeSnapshots, encodeSnapshots, parseHostMsg } from '../protocol';
 import { NET } from '../tuning';
 import { ClockSync } from './clock';
-import { RemoteKarts } from './remote';
+import { RemoteKarts, type RemoteProbe } from './remote';
 import { defaultTokenStore, loadToken, type TokenStore } from './token';
 
 export interface GuestSessionOptions {
@@ -38,7 +39,27 @@ export interface GuestSessionOptions {
   now?: () => number;
   /** Where the rejoin token is kept. Defaults to localStorage; null keeps it in memory only. */
   storage?: TokenStore | null;
+  probe?: RemoteProbe;
+  /** A join that finds no room is tried again this often (ms)... */
+  joinRetryMs?: number;
+  /** ...for this long (ms) before it gives up. 0 = one attempt only. */
+  joinPatienceMs?: number;
+  /**
+   * Called when the status changes while the join is still under way — there is no session, and
+   * so no status handler, until the host has answered. `waitingForHost` is the one to show.
+   */
+  onStatus?: (status: NetStatus) => void;
+  /** Runs `fn` after `ms` and returns a way to call it off. Defaults to setTimeout. */
+  timer?: (fn: () => void, ms: number) => () => void;
 }
+
+/** Failures of a join that mean "nobody there (yet)": worth another try. */
+const RETRY_KINDS: readonly string[] = ['room-not-found', 'signaling', 'unreachable', 'timeout'];
+
+const realTimer = (fn: () => void, ms: number): (() => void) => {
+  const id = setTimeout(fn, ms);
+  return () => clearTimeout(id);
+};
 
 /** Thrown by createGuestSession when the host turns the player away. */
 export class JoinRejected extends Error {
@@ -87,9 +108,16 @@ export function createGuest(
   const now = options.now ?? ((): number => performance.now());
   const token = loadToken(options.storage === undefined ? defaultTokenStore() : options.storage, roomCode);
   const me = { name: cleanName(profile.name), pilot: profile.pilot };
-  const status: NetStatus = { state: 'connecting', error: null, hostSilent: false, rttMs: 0 };
+  const status: NetStatus = {
+    state: 'connecting',
+    error: null,
+    hostSilent: false,
+    rttMs: 0,
+    waitingForHost: false,
+  };
+  const timer = options.timer ?? realTimer;
   const clock = new ClockSync();
-  const remote = new RemoteKarts();
+  const remote = new RemoteKarts(options.probe ?? null);
   const scratch = makeKartNetState();
 
   let link: Link | null = null;
@@ -101,6 +129,10 @@ export function createGuest(
   let handlers: SessionHandlers = {};
   /** A race to hand to the game as soon as it has set its handlers (joined mid-race). */
   let pendingInit: { setup: RaceSetup; controls: KartControl[] } | null = null;
+  /** Results to hand to the game as soon as it has set its handlers (joined after the race). */
+  let pendingEnd: { results: RaceResult[]; room: LobbyState } | null = null;
+  /** The race whose results the game has been given: they are never given twice. */
+  let resultsOf = -1;
   let lastHeard = now();
   let lastPing = -Infinity;
   let burst = 0;
@@ -109,10 +141,11 @@ export function createGuest(
   let reconnectUntil = 0;
   let reconnectSpent = false;
   let closed = false;
+  /** Set while the join is under way: how to finish it, and how to call off its timer. */
   let settle: {
     resolve: (s: NetSession) => void;
     reject: (e: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
+    cancel: () => void;
   } | null = null;
 
   // ---- plumbing ---------------------------------------------------------------------------------
@@ -148,7 +181,10 @@ export function createGuest(
       link = null;
       lost();
     };
-    send({ t: 'hello', v: PROTOCOL_VERSION, name: me.name, pilot: me.pilot, token });
+    const hello: GuestMsg = { t: 'hello', v: PROTOCOL_VERSION, name: me.name, pilot: me.pilot, token };
+    // Coming back: say which seat was ours, so the host does not take us for a second tab.
+    if (myId) hello.seat = myId;
+    send(hello);
   };
 
   const close = (reason: 'kicked' | 'host-left' | 'left' | 'error', message: string): void => {
@@ -159,10 +195,12 @@ export function createGuest(
     status.state = reason === 'left' ? 'offline' : 'failed';
     status.error = message || null;
     status.hostSilent = false;
+    status.waitingForHost = false;
     if (settle) {
-      clearTimeout(settle.timer);
+      settle.cancel();
       settle.reject(new TransportError('closed', message || 'The connection closed.'));
       settle = null;
+      options.onStatus?.(status);
       return;
     }
     tellStatus();
@@ -207,6 +245,13 @@ export function createGuest(
     handlers.raceInit(setup, race.myKart, controls);
   };
 
+  const deliverEnd = (): void => {
+    if (!pendingEnd || !handlers.raceEnd) return;
+    const { results, room: at } = pendingEnd;
+    pendingEnd = null;
+    handlers.raceEnd(results, at);
+  };
+
   /** `resume`: the race is already running and a computer driver on the host has our kart. */
   const startRace = (setup: RaceSetup, kart: number, goAt: number, resume: boolean): void => {
     const takeover = resume && kart >= 0;
@@ -233,7 +278,8 @@ export function createGuest(
   /** Welcomed again after a reconnect. */
   const resumeAfterReconnect = (resume: RaceResume | null): void => {
     if (!resume) {
-      // The race finished while we were away; the room's phase tells the game where things stand.
+      // The race finished while we were away: the room's phase tells the game where things stand,
+      // and the host sends the results again right behind this welcome.
       if (race) race.ended = true;
       return;
     }
@@ -280,9 +326,9 @@ export function createGuest(
         break;
       case 'reject':
         if (settle) {
-          const { reject, timer } = settle;
+          const { reject, cancel } = settle;
           settle = null;
-          clearTimeout(timer);
+          cancel();
           closed = true;
           unbind();
           reject(new JoinRejected(msg.reason));
@@ -319,11 +365,14 @@ export function createGuest(
         onEvent(msg.raceId, msg.ev);
         break;
       case 'raceEnd':
-        if (race && msg.raceId === race.raceId && !race.ended) {
-          race.ended = true;
-          room = msg.room;
-          handlers.raceEnd?.(msg.results, msg.room);
-        }
+        // Normally the end of the race we are in. It also reaches a device that arrived, or came
+        // back, after the flag fell — that one has no race under way to match it against.
+        if (msg.raceId === resultsOf || (race && !race.ended && msg.raceId !== race.raceId)) break;
+        resultsOf = msg.raceId;
+        if (race?.raceId === msg.raceId) race.ended = true;
+        room = msg.room;
+        pendingEnd = { results: msg.results, room: msg.room };
+        deliverEnd();
         break;
       case 'kick':
         close('kicked', REJECT_TEXT.kicked);
@@ -346,10 +395,12 @@ export function createGuest(
     status.state = 'online';
     status.error = null;
     status.hostSilent = false;
+    status.waitingForHost = false;
     if (first) {
       settle = null;
-      clearTimeout(first.timer);
+      first.cancel();
       if (msg.race) startRace(msg.race.setup, msg.race.kart, msg.race.goAt, true);
+      options.onStatus?.(status);
       first.resolve(session);
       return;
     }
@@ -365,6 +416,7 @@ export function createGuest(
     const t = now();
     lastHousekeeping = t;
     deliverInit();
+    deliverEnd();
     if (reconnectUntil !== 0) {
       if (t >= reconnectUntil) close('host-left', HOST_LEFT_TEXT);
       return;
@@ -403,8 +455,9 @@ export function createGuest(
     },
     set handlers(next: SessionHandlers) {
       handlers = next;
-      // A race that was already running when we joined can be handed over now.
+      // A race that was already running (or over) when we joined can be handed over now.
       deliverInit();
+      deliverEnd();
     },
     hostNow: () => now() + clock.offset,
 
@@ -479,27 +532,65 @@ export function createGuest(
   };
 
   return new Promise<NetSession>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const retryMs = Math.max(1, options.joinRetryMs ?? NET.joinRetryMs);
+    const patienceMs = Math.max(0, options.joinPatienceMs ?? NET.joinPatienceMs);
+    const deadline = now() + patienceMs;
+    let first = true;
+
+    const fail = (error: Error): void => {
       if (!settle) return;
+      settle.cancel();
       settle = null;
       closed = true;
       unbind();
-      reject(new TransportError('timeout', 'The host did not answer.'));
-    }, NET.welcomeTimeoutMs);
-    settle = { resolve, reject, timer };
-    transport.join(roomCode).then(
-      (l) => {
-        if (closed) return l.close();
-        page.addEventListener?.('pagehide', onPageHide);
-        bind(l);
-      },
-      (error: unknown) => {
-        if (!settle) return;
-        settle = null;
-        clearTimeout(timer);
-        closed = true;
-        reject(error instanceof Error ? error : new TransportError('unreachable', String(error)));
-      },
-    );
+      page.removeEventListener?.('pagehide', onPageHide);
+      status.state = 'failed';
+      status.waitingForHost = false;
+      options.onStatus?.(status);
+      reject(error);
+    };
+
+    /**
+     * An attempt came to nothing. A room that does not answer may be a host who is still on the
+     * way (a shared link opened early, a host reloading their page): knock again in a moment, and
+     * give up only when that has gone on for long enough.
+     */
+    const missed = (error: Error): void => {
+      const worthIt = error instanceof TransportError && RETRY_KINDS.includes(error.kind);
+      const left = deadline - now();
+      if (!worthIt || left <= 0) return fail(error);
+      settle?.cancel();
+      unbind();
+      if (!status.waitingForHost) {
+        status.waitingForHost = true;
+        options.onStatus?.(status);
+      }
+      // The last knock falls on the deadline itself.
+      settle = { resolve, reject, cancel: timer(attempt, Math.min(retryMs, left)) };
+    };
+
+    function attempt(): void {
+      if (closed) return;
+      // One clock for the whole attempt: reaching the room, and hearing its welcome. Later
+      // attempts are not given long past the deadline.
+      const patience = first
+        ? NET.welcomeTimeoutMs
+        : Math.min(NET.welcomeTimeoutMs, Math.max(retryMs, deadline - now()));
+      first = false;
+      const cancel = timer(() => missed(new TransportError('timeout', 'The host did not answer.')), patience);
+      settle = { resolve, reject, cancel };
+      transport.join(roomCode).then(
+        (l) => {
+          if (closed || settle?.cancel !== cancel) return l.close();
+          page.addEventListener?.('pagehide', onPageHide);
+          bind(l);
+        },
+        (raw: unknown) => {
+          if (settle?.cancel !== cancel) return;
+          missed(raw instanceof Error ? raw : new TransportError('unreachable', String(raw)));
+        },
+      );
+    }
+    attempt();
   });
 }

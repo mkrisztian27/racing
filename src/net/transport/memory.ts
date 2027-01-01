@@ -35,6 +35,12 @@ export interface MemoryDevice extends Transport {
    */
   vanish(): void;
   readonly vanished: boolean;
+  /**
+   * One-way silence: on the connections the device has now, nothing reaches it any more (no
+   * message, no close), while what it sends still arrives. If it closes such a connection the
+   * other end does not find out. Connections it makes afterwards work normally.
+   */
+  deafen(): void;
 }
 
 export interface MemoryHub {
@@ -46,6 +52,8 @@ export interface MemoryHub {
   advance(ms: number): void;
   /** Messages and events still in flight. */
   readonly pending: number;
+  /** Runs `fn` when the hub's clock has moved on by `ms`; returns a way to call it off. */
+  after(ms: number, fn: () => void): () => void;
 }
 
 export interface MemoryHubOptions {
@@ -62,6 +70,7 @@ interface Job {
 
 interface DeviceState {
   vanished: boolean;
+  links: { deaf: boolean }[];
 }
 
 function copyData(data: WireData): WireData {
@@ -135,6 +144,8 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
     onMessage: ((channel: Channel, data: WireData) => void) | null = null;
     onClose: ((reason: string) => void) | null = null;
     peer!: MemoryLink;
+    /** Nothing arrives at this end any more, and the other end does not hear it close. */
+    deaf = false;
     /** Arrival time of the last reliable message sent from this end: later ones never overtake it. */
     private lastReliableAt = 0;
 
@@ -143,6 +154,7 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       readonly device: DeviceState,
     ) {
       this.id = id;
+      device.links.push(this);
     }
 
     send(channel: Channel, data: WireData): void {
@@ -157,7 +169,9 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       }
       const payload = copyData(data);
       schedule(at, () => {
-        if (peer.open && !peer.device.vanished && !this.device.vanished) peer.onMessage?.(channel, payload);
+        if (peer.open && !peer.deaf && !peer.device.vanished && !this.device.vanished) {
+          peer.onMessage?.(channel, payload);
+        }
       });
     }
 
@@ -167,9 +181,9 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       // The other end hears about it after everything already sent to it has arrived.
       const at = Math.max(now() + delay(), this.lastReliableAt);
       this.shut('closed');
-      if (this.device.vanished) return;
+      if (this.device.vanished || this.deaf) return;
       schedule(at, () => {
-        if (!peer.device.vanished) peer.shut('peer closed');
+        if (!peer.device.vanished && !peer.deaf) peer.shut('peer closed');
       });
     }
 
@@ -193,7 +207,7 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
   };
 
   const makeDevice = (): MemoryDevice => {
-    const device: DeviceState = { vanished: false };
+    const device: DeviceState = { vanished: false, links: [] };
     const name = `dev${++linkCount}`;
     return {
       get vanished() {
@@ -201,6 +215,9 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       },
       vanish() {
         device.vanished = true;
+      },
+      deafen() {
+        for (const link of device.links) link.deaf = true;
       },
 
       host(roomCode?: string): Promise<HostPort> {
@@ -263,6 +280,15 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
     },
     get pending() {
       return queue.length;
+    },
+    after(ms, fn) {
+      let live = true;
+      schedule(now() + Math.max(0, ms), () => {
+        if (live) fn();
+      });
+      return () => {
+        live = false;
+      };
     },
   };
 }
