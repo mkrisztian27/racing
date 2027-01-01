@@ -92,13 +92,15 @@ void main() {
     float ed = min(e.x, e.y);
     float edge = 1.0 - smoothstep(0.025, 0.09, ed);
     float soft = 1.0 - smoothstep(0.0, 0.5, ed);
-    float k = edge * 2.0 + soft * soft * 0.5;
+    float glow = soft * soft * 0.5;
 #if SURF_TIER >= 1
     // colours that shift with the angle of view, and scanlines drifting up
     float fres = 1.0 - abs(dot(normalize(vNormalV), normalize(-vViewPos)));
     tint = 0.5 + 0.5 * cos(TAU * (vHue + fres * 0.5 + vUv.y * 0.2 + vec3(0.0, 0.33, 0.67)));
-    k = (k + fres * fres * 0.9) * (0.76 + 0.24 * sin(gl_FragCoord.y * 1.3 - TAU * uTime * 1.2));
+    glow = (glow + fres * fres * 0.9) * (0.76 + 0.24 * sin(gl_FragCoord.y * 1.3 - TAU * uTime * 1.2));
 #endif
+    // the faces stay under the bloom threshold, front and back together; only the edges glow
+    float k = edge * 2.0 + min(glow, 0.45);
     col = tint * k * 1.1 + vec3(edge * edge * 0.3);
     alpha = 0.42 + 0.45 * edge;
     // a taken box leaves a faint outline where it will return
@@ -121,9 +123,11 @@ void main() {
   }
   float fade = mix(smoothstep(0.0, 0.3, vState.x), max(vState.x * vState.x, ghost), vState.y);
   // A box has to be found from 80 m, and must be a coloured prism, not a white blob, at 10 m: its
-  // light is held back as it comes close, and a box about to be driven through fades further.
-  fade *= (0.4 + 0.6 * smoothstep(1.5, 7.0, -vViewPos.z)) * (0.62 + 0.38 * smoothstep(9.0, 34.0, -vViewPos.z));
-  col *= fade * (1.0 + 0.9 * vState.y * sin((1.0 - vState.x) * PI));
+  // light is held back as it comes close.
+  // All there from 7 m on, gone at 3 m, where it would fill the picture.
+  float away = -vViewPos.z;
+  fade *= smoothstep(3.0, 7.0, away);
+  col *= fade * (0.6 + 0.4 * smoothstep(9.0, 34.0, away)) * (1.0 + 0.5 * vState.y * sin((1.0 - vState.x) * PI));
   gl_FragColor = vec4(col, alpha * fade);
   #include <colorspace_fragment>
   #include <fog_fragment>

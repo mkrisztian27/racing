@@ -15,7 +15,7 @@ import { buildBackdrop, type Docked } from './backdrop';
 import { cargoCrane, cargoFloor, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
 import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
 import { bridgeFittings, holoSigns, outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
-import { at, moved, vec } from './geo';
+import { at, moved, splitByPlace, vec } from './geo';
 import { airlockFrame, hangarBay, startGantry } from './hangar';
 import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
 import { createKit, deckBasis, N, placeAt, tagS } from './kit';
@@ -59,9 +59,7 @@ const SKY = { top: 0x000003, horizon: 0x02060f, fog: 0x010206, fogDensity: 0.000
 
 export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   const { track } = ctx;
-  // reduced motion: the renderer does not pass its flag to scenery, so the system setting decides
-  const asked = (ctx as { reducedMotion?: boolean }).reducedMotion;
-  const calm = asked ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const calm = ctx.reducedMotion ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const kit = createKit(track, ctx.quality, calm);
   const group = new Group();
   group.name = 'halo-station';
@@ -188,7 +186,19 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
       materials[i]!.dispose();
       return;
     }
-    const mesh = new Mesh(layer.geo.toGeometry(), materials[i]);
+    const whole = layer.geo.toGeometry();
+    // Medium is where every phone starts: there the solid hull goes up in parts, and a frame draws
+    // those in view. (Low has little to leave out, and High runs where it does not matter.)
+    if (layer.name === 'station' && ctx.quality === 'medium') {
+      for (const part of splitByPlace(whole, 3)) {
+        const mesh = new Mesh(part, materials[i]);
+        mesh.name = layer.name;
+        mesh.matrixAutoUpdate = false;
+        group.add(mesh);
+      }
+      return;
+    }
+    const mesh = new Mesh(whole, materials[i]);
     mesh.name = layer.name;
     mesh.matrixAutoUpdate = false;
     // parts move in the vertex shader, cards turn to the camera: the resting bounds mean little

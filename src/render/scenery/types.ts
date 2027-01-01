@@ -6,6 +6,8 @@ import type { Quality } from '@/core/types';
 export interface SceneryContext {
   track: TrackRuntime;
   quality: Quality;
+  /** The player's choice in Settings; left out, the system's own setting decides. */
+  reducedMotion?: boolean;
 }
 
 export interface Scenery {

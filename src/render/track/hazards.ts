@@ -12,7 +12,7 @@
  */
 import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, SphereGeometry, Vector3, type Material } from 'three';
 import { GEYSER_ERUPT_TIME, gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
-import { damp } from '@/core/math';
+import { clamp01, damp } from '@/core/math';
 import { makeFrame, type GateRuntime, type GeyserRuntime, type SweeperRuntime, type TrackRuntime } from '@/core/track';
 import type { SurfaceContext } from '../surface/context';
 import { WARN_TIME, createHazardMaterial, lampLit, ventLevel } from '../surface/hazards';
@@ -35,6 +35,47 @@ function fract(x: number): number {
 /** How deep a gate's door is along the track, and the force field that stands just proud of it. */
 const DOOR_DEPTH = 0.6;
 const FIELD_DEPTH = 0.72;
+
+/** Where a leaf ends, metres from the centre line: a kart's half width short of it, because a kart in the middle gets past. */
+const LEAF_END = 1;
+/** … and where two gates stand on one spot: both leaves can be shut at once there, with no way between them. */
+const LEAF_END_JOINT = 0.125;
+/** How far a hover-bus rises to clear the barriers it crosses. */
+const BUS_HOP = 0.7;
+
+/**
+ * Gates that stand on one and the same spot are one door in the picture, in the order of the
+ * track's features: drawn one inside the other, their leaves and lamps would fight for the same pixels.
+ */
+export function gateDoors(gates: readonly GateRuntime[]): GateRuntime[][] {
+  const doors: GateRuntime[][] = [];
+  for (const g of gates) {
+    const same = doors.find((d) => d[0]!.ribbon === g.ribbon && Math.abs(d[0]!.s - g.s) < 0.5);
+    if (same) same.push(g);
+    else doors.push([g]);
+  }
+  return doors;
+}
+
+/** Whether a door's leaf on this side is shut: any one of its gates shuts it. */
+export function leafShut(door: readonly GateRuntime[], side: -1 | 1, time: number): boolean {
+  return door.some((g) => gateBlockedSide(g, time) === side);
+}
+
+/** Whether that leaf opens or shuts within the next `within` seconds. */
+export function leafSwaps(door: readonly GateRuntime[], side: -1 | 1, time: number, within: number): boolean {
+  const shut = leafShut(door, side, time);
+  return door.some((g) => {
+    const t = gateTimeToSwap(g, time);
+    return t < within && leafShut(door, side, time + t + 1e-3) !== shut;
+  });
+}
+
+/** How far a bus hovers above its usual height at lateral position d, for a barrier `edge` metres out. */
+export function busHop(d: number, edge: number, radius: number): number {
+  const k = clamp01((Math.abs(d) - (edge - 2 * radius)) / radius);
+  return BUS_HOP * k * k * (3 - 2 * k);
+}
 
 /**
  * A warning lamp: a glass dome in a socket with a cap on top. The housing is marked for the lamp
@@ -98,7 +139,7 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
   };
 
   const sweepers = track.features.filter((f): f is SweeperRuntime => f.type === 'sweeper');
-  const gates = track.features.filter((f): f is GateRuntime => f.type === 'gate');
+  const gates = gateDoors(track.features.filter((f): f is GateRuntime => f.type === 'gate'));
   const geysers = track.features.filter((f): f is GeyserRuntime => f.type === 'geyser');
 
   const frame = makeFrame();
@@ -146,6 +187,7 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
     list.forEach((f, i) => {
       track.frameAt(f.ribbon, f.s, frame);
       const edge = frame.halfWidth + 0.25;
+      const wall = frame.halfWidth + Math.min(frame.shoulderL, frame.shoulderR);
       const lampIndex = nextLamp;
       nextLamp += 2;
       for (const side of [-1, 1]) lamps!.setMatrixAt(lampIndex + (side < 0 ? 0 : 1), at(f.ribbon, f.s, side * edge, WALL_HEIGHT + 0.5, 0, 1.4, 1.4, 1.4));
@@ -155,7 +197,8 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
         const active = sweeperActive(f, time);
         if (active) {
           const d = sweeperD(f, time);
-          const bob = look === 'tail' ? 0 : 0.06 * f.radius * Math.sin(time * 3 + f.id);
+          const hop = look === 'bus' && f.motion === 'cross' ? busHop(d, wall, f.radius) : 0;
+          const bob = look === 'tail' ? 0 : 0.06 * f.radius * Math.sin(time * 3 + f.id) + hop;
           const turn = look === 'drone' ? time * 1.3 + f.id : look === 'tail' ? 0.12 * Math.sin(time * 1.7) : heading;
           mesh.setMatrixAt(i, at(f.ribbon, f.s, d, bob, 0, f.radius, f.radius, f.radius, turn));
         } else {
@@ -186,9 +229,15 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
     fieldGeometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
     const fieldState = stateOf(fieldGeometry, gates.length * 2);
     const fields = instanced(fieldGeometry, mat(createHazardMaterial(ctx, 'field')), gates.length * 2, 4);
-    gates.forEach((f, g) => {
+    gates.forEach((door, g) => {
+      const f = door[0]!;
       track.frameAt(f.ribbon, f.s, frame);
       const half = frame.halfWidth;
+      // each leaf runs from its inner end to just short of the post; the field is a touch wider
+      const inner = door.length > 1 ? LEAF_END_JOINT : LEAF_END;
+      const leaf = half - 0.125 - inner;
+      const middle = inner + leaf / 2;
+      const skin = leaf + 0.08;
       const lampIndex = nextLamp;
       nextLamp += 2;
       const shut = [0, 0];
@@ -196,26 +245,25 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
         const side = i === 0 ? -1 : 1;
         lamps!.setMatrixAt(lampIndex + i, at(f.ribbon, f.s, (side * half) / 2, GATE_TOP - 0.1, -0.75, 1.8, 1.8, 1.8));
         // just proud of the door on both faces, and fixed in the frame: the door moves, the field fades
-        fields.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, GATE_HEIGHT / 2, 0, half - 0.17, GATE_HEIGHT + 0.08, FIELD_DEPTH));
-        fieldState.set([0, half - 0.17, GATE_HEIGHT + 0.08, g * 2 + i], (g * 2 + i) * 4);
+        fields.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, side * middle, GATE_HEIGHT / 2, 0, skin, GATE_HEIGHT + 0.08, FIELD_DEPTH));
+        fieldState.set([0, skin, GATE_HEIGHT + 0.08, g * 2 + i], (g * 2 + i) * 4);
       }
       updaters.push((time, dt) => {
-        const blocked = gateBlockedSide(f, time);
-        // about to swap: both lamps blink; with reduced motion they simply go dark until it has swapped
-        const swapping = gateTimeToSwap(f, time) < WARN_TIME;
-        const dark = swapping && (reduced() || !lampLit(true, time, 14, false));
-        // ... and the doors' status bars turn amber (steady with reduced motion, else in step with the lamps)
-        const amber = swapping ? (dark && !reduced() ? 0.35 : 1) : 0;
         for (let i = 0; i < 2; i++) {
           const side = i === 0 ? -1 : 1;
-          const isBlocked = side === blocked;
+          const isBlocked = leafShut(door, side, time);
+          // about to swap: its lamp blinks; with reduced motion it simply goes dark until it has swapped
+          const swapping = leafSwaps(door, side, time, WARN_TIME);
+          const dark = swapping && (reduced() || !lampLit(true, time, 14, false));
+          // ... and the door's status bar turns amber (steady with reduced motion, else in step with the lamp)
+          const amber = swapping ? (dark && !reduced() ? 0.35 : 1) : 0;
           shut[i] = damp(shut[i]!, isBlocked ? 1 : 0, 14, dt > 0 ? dt : 1);
           // an open door waits overhead, clear of karts and of the camera behind them
           const lift = GATE_DOOR_LIFT * (1 - shut[i]!);
-          doors.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, lift + GATE_HEIGHT / 2, 0, half - 0.25, GATE_HEIGHT, DOOR_DEPTH));
+          doors.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, side * middle, lift + GATE_HEIGHT / 2, 0, leaf, GATE_HEIGHT, DOOR_DEPTH));
           const o = (g * 2 + i) * 4;
           doorState[o] = shut[i]!;
-          doorState[o + 1] = half - 0.25;
+          doorState[o + 1] = leaf;
           doorState[o + 2] = GATE_HEIGHT;
           doorState[o + 3] = amber;
           fieldState[o] = shut[i]!;

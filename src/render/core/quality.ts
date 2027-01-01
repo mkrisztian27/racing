@@ -11,6 +11,9 @@
  *   - clear headroom on a desktop (full resolution, no slow frames and little work per frame for
  *     ten seconds): one step up to High. If High then proves too slow the tier goes straight back
  *     to Medium and stays there for the rest of the session.
+ *   - held at 30 frames a second by the browser (a phone's low power mode, a laptop's energy
+ *     saver): the scale goes down, nothing gets faster, and so the resolution comes back and the
+ *     tier stays. From then on 30 a second counts as full speed.
  * What a device settled on is kept from race to race: nothing is measured on the home screen,
  * and a new race starts on the tier and scale the last one ended on.
  *
@@ -48,12 +51,24 @@ const SLOW_MS = 21;
 const FAST_MS = 17.2;
 /** The frame time the scale steers towards when it has to give. */
 const TARGET_MS = 16.7;
-/** A single frame longer than this is a hitch (a shader compiling, a buffer resized), not the frame rate … */
+/**
+ * A single frame this long is a hitch (a shader compiling, a buffer resized), not the frame rate …
+ * The game's loop hands over at most exactly this much, however long the stall was.
+ */
 const HITCH_MS = 250;
 /** … unless this many come in a row: then the device really is that slow. */
 const HITCH_RUN = 3;
 /** Longer than this is a pause or a tab switch, whatever came before. */
 const PAUSE_MS = 1000;
+/** A browser that saves power draws every other frame: 33.3 ms on average, give or take the timer. */
+const CAP_MIN_MS = 31;
+const CAP_MAX_MS = 36;
+/** Under such a cap, frames slower than this are "too slow". */
+const CAP_SLOW_MS = 40;
+/** Lowering the resolution "bought nothing" when frames still take this share of the time they took before. */
+const NO_GAIN = 0.85;
+/** … which only says something when the scale came down at least this far. */
+const NO_GAIN_SCALE = 0.75;
 /** Seconds of frames averaged for one decision. */
 export const DECIDE_EVERY = 0.5;
 /** Slow decisions in a row before anything changes, so one bad half second changes nothing. */
@@ -87,6 +102,13 @@ export class QualityGovernor {
   private busyFrames = 0;
   private slowStreak = 0;
   private slowAtFloor = 0;
+  /** Where the present slow spell began: the best half second before anything was lowered, and its scale. */
+  private slowFromMs = Infinity;
+  private slowFromScale = 1;
+  /** The best half second at the minimum scale. */
+  private floorMs = Infinity;
+  /** The browser holds the page at 30 frames a second, whatever is drawn. */
+  private capped = false;
   private headroom = 0;
   private hitches = 0;
   /** High was tried by Auto and given up (or must not be tried): never again this session. */
@@ -121,6 +143,7 @@ export class QualityGovernor {
     this.resetWindow();
     this.slowStreak = 0;
     this.slowAtFloor = 0;
+    this.capped = false;
     this.headroom = 0;
   }
 
@@ -144,7 +167,7 @@ export class QualityGovernor {
   frame(dt: number, busyMs?: number): boolean {
     if (!this.measuring || !this.dynamic) return false;
     if (!(dt > 0) || dt * 1000 > PAUSE_MS) return false; // a pause or a tab switch is not a slow frame
-    if (dt * 1000 > HITCH_MS) {
+    if (dt * 1000 >= HITCH_MS) {
       if (++this.hitches < HITCH_RUN) return false;
     } else {
       this.hitches = 0;
@@ -170,14 +193,20 @@ export class QualityGovernor {
 
     const scaleBefore = this.scale;
     const tierBefore = this.quality;
-    if (avgMs > SLOW_MS) {
+    if (avgMs > (this.capped ? CAP_SLOW_MS : SLOW_MS)) {
       this.headroom = 0;
       this.slowStreak++;
+      if (this.slowStreak === 1) {
+        this.slowFromMs = avgMs;
+        this.slowFromScale = this.scale;
+      } else if (this.scale === this.slowFromScale) {
+        this.slowFromMs = Math.min(this.slowFromMs, avgMs);
+      }
       if (this.slowStreak >= SLOW_STREAK) this.slower(avgMs, span);
     } else {
       this.slowStreak = 0;
       this.slowAtFloor = 0;
-      if (avgMs < FAST_MS) {
+      if (avgMs < (this.capped ? CAP_MAX_MS : FAST_MS)) {
         if (this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);
         const clear = this.scale >= 1 && worstMs < HEADROOM_WORST_MS && busy < HEADROOM_BUSY_MS;
         this.headroom = clear ? this.headroom + span : 0;
@@ -212,7 +241,15 @@ export class QualityGovernor {
       return;
     }
     if (this.scale <= MIN_SCALE + 1e-6) {
+      this.floorMs = Math.min(this.floorMs, avgMs);
       this.slowAtFloor += span;
+      if (this.slowAtFloor >= DROP_AFTER && this.heldByBrowser()) {
+        this.capped = true;
+        this.scale = this.settings.startScale;
+        this.slowStreak = 0;
+        this.slowAtFloor = 0;
+        return;
+      }
       if (this.auto && this.quality === 'medium' && this.slowAtFloor >= DROP_AFTER) {
         this.quality = 'low';
         this.scale = DROPPED_SCALE;
@@ -222,9 +259,22 @@ export class QualityGovernor {
     }
     // Pixels are most of a frame's cost and go with the square of the scale: aim straight at the
     // budget instead of creeping towards it, but never by more than 40 % in one step.
-    const wanted = Math.sqrt(TARGET_MS / avgMs);
+    const wanted = Math.sqrt((this.capped ? 2 * TARGET_MS : TARGET_MS) / avgMs);
     this.scale = Math.max(MIN_SCALE, this.scale * Math.min(0.93, Math.max(0.6, wanted)));
-    if (this.scale <= MIN_SCALE + 1e-6) this.slowAtFloor = 0;
+    if (this.scale <= MIN_SCALE + 1e-6) {
+      this.slowAtFloor = 0;
+      this.floorMs = Infinity;
+    }
+  }
+
+  /**
+   * True when a far smaller picture still takes the same 33 ms: then it is not the GPU that is
+   * slow. A GPU that is gets much faster with a quarter of the pixels, and a device held up by
+   * something else entirely (20 frames a second at any size) is better off on Low.
+   */
+  private heldByBrowser(): boolean {
+    if (this.capped || this.floorMs < CAP_MIN_MS || this.floorMs > CAP_MAX_MS) return false;
+    return this.scale <= this.slowFromScale * NO_GAIN_SCALE && this.floorMs > this.slowFromMs * NO_GAIN;
   }
 
   private resetWindow(): void {

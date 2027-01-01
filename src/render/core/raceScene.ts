@@ -87,7 +87,7 @@ function* raceSceneSteps(o: RaceSceneOptions): Generator<void, SceneContent, voi
   const pal = PALETTES[track.def.theme] ?? PALETTES.megacity;
   const scene = new Scene();
 
-  const scenery: Scenery = buildScenery({ track, quality });
+  const scenery: Scenery = buildScenery({ track, quality, reducedMotion: o.reducedMotion });
   yield;
   // An empty scenery group means the theme's builder has not landed: nothing to share the sky with.
   const themed = scenery.group.children.length > 0;

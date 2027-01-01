@@ -17,8 +17,11 @@ import { MeshBuilder, type V3 } from './meshBuilder';
 
 export const WALL_HEIGHT = 1.1;
 export const WALL_THICKNESS = 0.5;
-/** Where traffic crosses the road the barrier drops to a striped kerb the hover-buses clear. */
-export const LOW_WALL_HEIGHT = 0.4;
+/**
+ * Where traffic crosses the road the barrier wears the stripes of a kerb. It is as solid there as
+ * anywhere, so it is drawn as tall as anywhere but for a finger's width; the hover-buses rise over it.
+ */
+export const LOW_WALL_HEIGHT = 1.08;
 /** Thickness of the slab under the road: what you see of an elevated road from below. */
 export const SLAB = 0.6;
 export const TUNNEL_HEIGHT = 6.5;
@@ -117,7 +120,7 @@ export const SHELL_CYCLE = 8;
 
 /** Per-sample flags the track builder adds on top of the ribbon's own codes. */
 export interface RibbonMarks {
-  /** 1 where the left / right wall is lowered for crossing traffic. */
+  /** 1 where the left / right wall is striped for crossing traffic. */
   lowL: Uint8Array;
   lowR: Uint8Array;
 }
@@ -286,7 +289,7 @@ const ZERO: V3 = [0, 0, 0];
  *   ctx   = (left shoulder width, right shoulder width, wall on the left 0/1, wall on the right 0/1)
  *   ctx2  = (corner ahead -1..1, roof: 0 none / 0.5 glass / 1 tunnel, open edge left 0/1, right 0/1)
  *
- * A wall lowered for cross-traffic counts as neither wall nor open edge: it has its own striped kerb.
+ * A wall striped for cross-traffic counts as neither wall nor open edge: it has its own striped kerb.
  */
 function addRoad(r: RibbonReader, out: MeshBuilder): void {
   const white: V3 = [1, 1, 1];
@@ -356,7 +359,7 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
         const n1 = r.nose(next, side);
         const h0 = H * n0;
         const h1 = H * n1;
-        // a lowered wall wears the warning stripes of a kerb: something crosses here
+        // the wall at a crossing wears the warning stripes of a kerb: something crosses here
         const glow = low ? (stripe ? kerbA : kerbB) : neon(side < 0 ? pal.glowL : pal.glowR);
         // The neon cap wraps a little way down both faces, so the glow shows from the low chase
         // camera and turns far-away stretches of track into bright ribbons.

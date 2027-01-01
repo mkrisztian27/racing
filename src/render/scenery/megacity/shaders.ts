@@ -45,12 +45,11 @@ export interface Shared {
   uRing: IUniform<Vector3>;
 }
 
-export function makeShared(fog: number, horizon: number, top: number, floorY: number, roadY: number): Shared {
+export function makeShared(fog: number, horizon: number, top: number, floorY: number, roadY: number, reducedMotion?: boolean): Shared {
   const near = new Color(fog);
   const far = new Color(fog).lerp(new Color(horizon), 0.45);
   const sky = new Color(top).lerp(new Color(fog), 0.5);
-  let calm = 0;
-  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) calm = 1;
+  const calm = (reducedMotion ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) ? 1 : 0;
   return {
     uTime: { value: 0 },
     uCalm: { value: calm },

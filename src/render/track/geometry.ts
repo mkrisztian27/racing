@@ -22,8 +22,8 @@ export interface TrackGeometry {
 }
 
 /**
- * Where the walls are lowered: cross-traffic comes from beyond one wall and leaves beyond the
- * other, so the barrier drops to a striped kerb along the stretch each crossing lane covers.
+ * Where the walls are striped: cross-traffic comes from beyond one wall and leaves beyond the
+ * other, so the barrier warns of it along the stretch each crossing lane covers.
  */
 export function wallMarks(track: TrackRuntime): RibbonMarks[] {
   const marks = track.ribbons.map((rb) => ({ lowL: new Uint8Array(rb.n), lowR: new Uint8Array(rb.n) }));

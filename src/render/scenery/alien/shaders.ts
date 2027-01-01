@@ -197,7 +197,7 @@ void main() {
   float facing = min(abs(dot(N, V)), 1.0);
   #ifdef CRYSTAL
   // bright edges, and a glint that jumps from facet to facet as the camera moves
-  float fres = pow(1.0 - facing, 2.0);
+  float fres = (1.0 - facing) * (1.0 - facing);
   vec3 R = reflect(-V, N * sign(dot(N, V)));
   float glint = pow(max(dot(R, normalize(vec3(0.35, 0.75, -0.55))), 0.0), 28.0);
   col += (vCol * 0.9 + 0.25) * fres * 0.9 + vec3(1.8, 2.0, 2.2) * glint;
