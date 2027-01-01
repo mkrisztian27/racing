@@ -213,6 +213,40 @@ export function createTouchControls(root: HTMLElement): TouchControls {
     zone.style.height = `${rect.height}px`;
   }
   window.addEventListener('resize', layout, on);
+  // Turning the phone, or a toolbar sliding away, does not always raise 'resize' on the window once
+  // the final size is known: follow the box the zone is laid out in as well.
+  window.visualViewport?.addEventListener('resize', layout, on);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => layout());
+    observer.observe(root);
+    listeners.signal.addEventListener('abort', () => observer.disconnect());
+  }
+
+  // A thumb that is down when the page is hidden (the screen locks, another app comes up) or when
+  // the phone is turned may never be reported as lifted: let go of everything, so that the next
+  // touch is not ignored in favour of one that no longer exists.
+  const letGo = (): void => {
+    state.releaseAll();
+    refreshPressed();
+    placeSlider();
+  };
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) letGo();
+    },
+    on,
+  );
+  window.addEventListener('pagehide', letGo, on);
+  window.addEventListener('blur', letGo, on);
+  window.addEventListener(
+    'orientationchange',
+    () => {
+      letGo();
+      layout();
+    },
+    on,
+  );
 
   let visible = false;
   let pauseShown = false;

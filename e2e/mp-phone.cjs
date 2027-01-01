@@ -14,8 +14,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { OUT_DIR, run } = require('./lib/harness.cjs');
-const { gameUrl, waitForScreen, readState, readRace, waitForRaceTime, act, readErrors } = require('./lib/game.cjs');
-const { flags, waitStates, sleep } = require('./lib/mp.cjs');
+const { gameUrl, waitForScreen, readState, readRace, waitForRaceTime, act, readErrors, setHidden } = require('./lib/game.cjs');
+const { waitStates, sleep } = require('./lib/mp.cjs');
 
 const SIZES = process.argv.filter((a) => /^\d+x\d+$/.test(a));
 const ALL = SIZES.length > 0 ? SIZES : ['750x340', '390x664'];
@@ -102,6 +102,13 @@ async function onePhone({ browser, url }, size) {
     const join = phone.getByRole('button', { name: /join/i }).filter({ visible: true }).first();
     await join.tap({ timeout: 10_000 });
     await waitForScreen(phone, 'lobby', 40_000);
+    // A first visit: the how-to card is up. It must fit the phone, and one tap puts it away.
+    if ((await readState(phone)).overlay === 'howto') {
+      await reachable(phone, `${size} how-to card`);
+      await shot(phone, 'howto');
+      await phone.getByRole('button', { name: 'Got it!' }).filter({ visible: true }).first().tap({ timeout: 10_000 });
+      await phone.waitForFunction(() => window.__nd.state().overlay === 'none', null, { timeout: 10_000 });
+    }
     const lobbyButtons = await reachable(phone, `${size} lobby`);
     assert.ok(lobbyButtons.some((l) => /leave/i.test(l)), `the lobby has a Leave button: ${lobbyButtons.join(' | ')}`);
     await shot(phone, 'lobby');
@@ -117,6 +124,45 @@ async function onePhone({ browser, url }, size) {
     assert.ok(racing.length >= 4, `driving buttons while racing: ${racing.join(', ')}`);
     await reachable(phone, `${size} race`);
     await shot(phone, 'race');
+
+    // A thumb that is down when the page is hidden is never reported as lifted: the button must be let go.
+    const drift = await phone.locator('.nd-tbtn-drift').boundingBox();
+    const cdp = await context.newCDPSession(phone);
+    const point = { x: Math.round(drift.x + drift.width / 2), y: Math.round(drift.y + drift.height / 2), id: 7 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await phone.waitForFunction(() => document.querySelector('.nd-tbtn-drift').classList.contains('is-down'), null, { timeout: 5000 });
+    await setHidden(phone, true);
+    await sleep(100);
+    assert.equal(
+      await phone.evaluate(() => document.querySelectorAll('.nd-touch .is-down').length),
+      0,
+      'a button held when the page is hidden is let go',
+    );
+    await setHidden(phone, false);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await cdp.detach();
+    // The phone is turned: the steering zone is laid out for the new screen, and back again.
+    const zoneBox = () =>
+      phone.evaluate(() => {
+        const zone = [...document.querySelectorAll('.nd-touch *')].find((e) => /zone/.test(e.className.toString()));
+        const r = zone.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: window.innerWidth, h: window.innerHeight };
+      });
+    await phone.setViewportSize({ width: height, height: width });
+    await phone.waitForFunction(
+      () => {
+        const zone = [...document.querySelectorAll('.nd-touch *')].find((e) => /zone/.test(e.className.toString()));
+        const r = zone.getBoundingClientRect();
+        return r.width > 40 && r.height > 40 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1 && r.right <= window.innerWidth * 0.75;
+      },
+      null,
+      { timeout: 5000 },
+    ).catch(async () => assert.fail(`the steering zone does not fit the turned screen: ${JSON.stringify(await zoneBox())}`));
+    await phone.setViewportSize({ width, height });
+    await sleep(300);
+    const zone = await zoneBox();
+    assert.ok(zone.right <= zone.w + 1 && zone.bottom <= zone.h + 1 && zone.bottom > zone.h * 0.6, `the steering zone fits the screen again: ${JSON.stringify(zone)}`);
+
     // The pause button opens the race menu; the race goes on underneath (nobody can stop a shared race).
     await phone.locator('.nd-tbtn-pause').tap({ timeout: 10_000 });
     await phone.waitForFunction(() => window.__nd.state().overlay === 'pause', null, { timeout: 10_000 });
