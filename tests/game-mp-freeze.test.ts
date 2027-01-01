@@ -43,11 +43,16 @@ describe('a host whose track takes long to load', () => {
       const { net, host, ann, bo } = await room(1, 0);
       host.loadBlockMs = block;
       host.app.actions.startRace();
-      await net.run(block + 500);
+      await net.run(block - 200);
       for (const d of [ann, bo]) {
         expect(d.app.store.get().mode).toBe('guest');
         expect(['loading', 'race']).toContain(screen(d.app));
       }
+      // The guests loaded long ago and said so while the host could not listen: the host hears
+      // them out before it decides who is ready, and nobody's kart goes to a computer driver.
+      await net.runUntil(() => host.app.store.get().room!.phase === 'racing', 3000);
+      expect(host.app.store.get().room!.phase).toBe('racing');
+      expect(host.app.race()!.karts.filter((k) => k.control === 'remote').length).toBe(2);
       await net.runUntil(() => [host, ann, bo].every((d) => (d.app.race()?.time ?? -9) > 2), 30_000);
       const race = host.app.race()!;
       expect(race.karts.filter((k) => k.control === 'remote').length).toBe(2);
@@ -77,15 +82,15 @@ describe('a guest whose track takes long to load', () => {
     expect(Math.abs(progress(host, kart) - progress(ann, kart))).toBeLessThan(8);
   });
 
-  it('starts without a device that takes 20 s: a computer driver has the kart until it is there, and nothing jumps back', async () => {
+  it('starts without a device that takes 40 s: a computer driver has the kart until it is there, and nothing jumps back', async () => {
     const { net, host, ann, bo } = await room(3, 0);
-    ann.loadBlockMs = 20_000;
+    ann.loadBlockMs = 40_000;
     host.app.actions.startRace();
     await net.runUntil(() => (host.app.race()?.time ?? -9) > 0.5, 20_000);
     const kart = host.app.race()!.karts.find((k) => k.entrant === ann.app.store.get().myPlayerId)!.id;
     expect(control(host, kart)).toBe('ai');
     // From here until well after she is back, the others never see her kart go backwards.
-    const back = await watch(net, [host, bo], kart, 16_000);
+    const back = await watch(net, [host, bo], kart, 36_000);
     expect(back).toBeLessThan(3);
     expect(screen(ann.app)).toBe('race');
     expect(control(ann, kart)).not.toBe('remote');

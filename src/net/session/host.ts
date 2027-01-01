@@ -90,6 +90,8 @@ interface Race {
   /** Host time of GO; 0 until everyone has loaded. */
   goAt: number;
   hostLoaded: boolean;
+  /** When the host itself finished loading (host time). */
+  hostLoadedAt: number;
   ended: boolean;
   /** Laps and finishes so far, replayed to anyone who joins the race late. */
   log: NetEvent[];
@@ -450,6 +452,7 @@ export function createRoomSession(
       startedAt: now(),
       goAt: 0,
       hostLoaded: false,
+      hostLoadedAt: 0,
       ended: false,
       log: [],
     };
@@ -483,7 +486,10 @@ export function createRoomSession(
   const maybeGo = (): void => {
     if (!race || race.goAt !== 0 || race.ended || !race.hostLoaded) return;
     const waiting = guests.some((g) => g.link && g.kart >= 0 && !g.loaded);
-    if (waiting && now() - race.startedAt < NET.loadTimeoutMs) return;
+    // Not for ever — but a host whose own load was the slow one could not hear anyone meanwhile:
+    // whatever the guests said while it was busy gets a moment to be heard first.
+    const t = now();
+    if (waiting && (t - race.startedAt < NET.loadTimeoutMs || t - race.hostLoadedAt < NET.loadHearMs)) return;
     // Starting without someone who is still loading: a computer driver has their kart from the
     // grid until their device is in step, instead of the kart standing on the line.
     for (const g of guests) {
@@ -652,6 +658,7 @@ export function createRoomSession(
     },
     raceLoaded(raceId) {
       if (!race || raceId !== race.raceId) return;
+      if (!race.hostLoaded) race.hostLoadedAt = now();
       race.hostLoaded = true;
       maybeGo();
     },

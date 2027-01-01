@@ -100,7 +100,15 @@ function noRenderer(): GameRenderer {
   };
 }
 
+/**
+ * ?render=off — no graphics at all: nothing is built, compiled or drawn. For browser tests of the
+ * game's logic on a machine without a GPU, where compiling a race scene takes many seconds.
+ * (?render=0 builds and loads every scene and only skips drawing the frames.)
+ */
+const NO_GRAPHICS = new URLSearchParams(window.location.search).get('render') === 'off';
+
 function makeRenderer(): GameRenderer | null {
+  if (NO_GRAPHICS) return noRenderer();
   try {
     const renderer = createRenderer(canvas, { quality: flags.quality ?? 'auto', reducedMotion: false });
     hook.webgl2 = canvas.getContext('webgl2') !== null;

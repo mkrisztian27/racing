@@ -43,10 +43,15 @@ export const NET = {
   frozenMs: 1500,
   /** A freeze this recent is remembered when the host says its computer driver has our kart. */
   frozeMemoryMs: 20000,
-  /** Between "load this race" and GO the host may stay silent for the loading time plus this. */
-  loadSilenceExtraMs: 5000,
+  /**
+   * Between "load this race" and GO the host may stay silent for the loading time plus this:
+   * building a track keeps a slow phone busy for many seconds, and it can say nothing meanwhile.
+   */
+  loadSilenceExtraMs: 15000,
   /** A guest that has not finished loading is kept this long past the loading time before it is dropped. */
-  loadGuestExtraMs: 5000,
+  loadGuestExtraMs: 15000,
+  /** After its own load a host listens this long for "loaded" from the others before starting without them. */
+  loadHearMs: 1500,
   /** A guest whose load ends this long after GO takes its kart over from the host instead of the grid. */
   lateStartMs: 500,
   /** A guest waiting to take its kart over takes it anyway after this long without a sign of it. */
