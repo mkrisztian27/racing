@@ -247,15 +247,17 @@ async function frameError(context, address) {
   assert.equal(await card.count(), 0);
 
   // The main loop reads the canvas size every frame: make that throw, as a bug anywhere in a frame would.
-  await page.evaluate(() => {
-    const canvas = document.querySelector('#game');
-    Object.defineProperty(canvas, 'clientWidth', {
-      configurable: true,
-      get() {
-        throw new Error('boom inside a frame');
-      },
+  const breakFrames = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector('#game');
+      Object.defineProperty(canvas, 'clientWidth', {
+        configurable: true,
+        get() {
+          throw new Error('boom inside a frame');
+        },
+      });
     });
-  });
+  await breakFrames();
   await card.waitFor({ state: 'visible', timeout: 10_000 });
   assert.match(await card.innerText(), /Something went wrong/);
   assert.equal(
@@ -282,13 +284,29 @@ async function frameError(context, address) {
   await page.waitForTimeout(700);
   assert.ok((await readRace(page)).time > before.time, 'the game loop survived the failing frames');
 
-  // Reload gives a healthy page.
+  // A script that is not the game's (in-app browsers inject some) may fail without a card over the race.
   await page.evaluate(
     () =>
       void setTimeout(() => {
-        throw new Error('one more');
+        throw new Error('not the game');
       }, 0),
   );
+  await page.waitForTimeout(500);
+  assert.equal(await card.count(), 0, 'a fault in a foreign script puts up no card');
+  assert.ok(
+    (await readErrors(page)).some((e) => e.includes('not the game')),
+    'but it is recorded',
+  );
+
+  // "Keep playing" means it: for the next half minute the game's own faults are only recorded too.
+  await breakFrames();
+  await page.waitForTimeout(500);
+  assert.equal(await card.count(), 0, 'no second card right after "Keep playing"');
+
+  // Reload gives a healthy page.
+  await page.reload({ waitUntil: 'load' });
+  await waitForScreen(page, 'race', 60_000);
+  await breakFrames();
   await card.waitFor({ state: 'visible', timeout: 10_000 });
   await Promise.all([page.waitForEvent('load'), card.getByRole('button', { name: 'Reload' }).click()]);
   await waitForScreen(page, 'race', 60_000);
