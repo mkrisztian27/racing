@@ -385,7 +385,15 @@ export class EntityPainter {
     const ex = pos.x + dir.x * 0.95;
     const ey = pos.y + dir.y * 0.95;
     const ez = pos.z + dir.z * 0.95;
-    sprites.sprite(SHAPE.glow, ex, ey, ez, 1.3 + blink * 0.9, blink ? YELLOW : ORANGE, (0.45 + blink * 0.25) * halo);
+    sprites.sprite(
+      SHAPE.glow,
+      ex,
+      ey,
+      ez,
+      1.3 + blink * 0.9,
+      blink ? YELLOW : ORANGE,
+      (0.45 + blink * 0.25) * halo,
+    );
 
     // Exhaust flames: two from the pods, a longer one from the main nozzle.
     const flick = 0.8 + 0.2 * Math.sin(this.time * 61 + v.id * 3);
@@ -408,14 +416,7 @@ export class EntityPainter {
     this.trail(ctx, v, speed, dt, 1.6, color, 0.85);
   }
 
-  private drawMine(
-    ctx: FxContext,
-    e: EntityState,
-    v: EntityVisual,
-    n: Vec3,
-    t: Vec3,
-    r: Vec3,
-  ): void {
+  private drawMine(ctx: FxContext, e: EntityState, v: EntityVisual, n: Vec3, t: Vec3, r: Vec3): void {
     const sprites = ctx.sprites;
     const color = ENTITY.mine;
     const halo = ctx.budget.halo;
@@ -454,7 +455,15 @@ export class EntityPainter {
       armFlash * 0.8,
     );
 
-    sprites.sprite(SHAPE.glow, pos.x, pos.y, pos.z, 3.4 + beat * 0.8, color, (armed ? 0.5 + 0.25 * beat : 0.3) * halo);
+    sprites.sprite(
+      SHAPE.glow,
+      pos.x,
+      pos.y,
+      pos.z,
+      3.4 + beat * 0.8,
+      color,
+      (armed ? 0.5 + 0.25 * beat : 0.3) * halo,
+    );
     // Beacon on the mast: slow while arming, quick and red once live.
     const blinkRate = armed ? 5 : 1.5;
     const on = e.age * blinkRate - Math.floor(e.age * blinkRate) < 0.5;
@@ -470,7 +479,10 @@ export class EntityPainter {
       );
     // The projector beam under it, and what it throws on the road: the danger radius.
     const reach = e.radius > 0 ? e.radius : 1.3;
-    const h = Math.max(0.2, (pos.x - ground.x) * n.x + (pos.y - ground.y) * n.y + (pos.z - ground.z) * n.z - 0.6);
+    const h = Math.max(
+      0.2,
+      (pos.x - ground.x) * n.x + (pos.y - ground.y) * n.y + (pos.z - ground.z) * n.z - 0.6,
+    );
     sprites.streak(
       ground.x + n.x * h * 0.5,
       ground.y + n.y * h * 0.5,
@@ -484,10 +496,35 @@ export class EntityPainter {
     );
     if (armed) {
       const ring = ctx.rings;
-      ring.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach, 0.16, color, 0.6 + 0.4 * beat, 10, this.time * 1.5, 0.16 + 0.12 * beat);
+      ring.ring(
+        ground.x,
+        ground.y,
+        ground.z,
+        n.x,
+        n.y,
+        n.z,
+        reach,
+        0.16,
+        color,
+        0.6 + 0.4 * beat,
+        10,
+        this.time * 1.5,
+        0.16 + 0.12 * beat,
+      );
       // A sonar ping that keeps sweeping outward.
       const ping = (e.age * 0.9) % 1;
-      ring.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach * (0.3 + 1.1 * ping), 0.1, WHITE, (1 - ping) * 0.7);
+      ring.ring(
+        ground.x,
+        ground.y,
+        ground.z,
+        n.x,
+        n.y,
+        n.z,
+        reach * (0.3 + 1.1 * ping),
+        0.1,
+        WHITE,
+        (1 - ping) * 0.7,
+      );
     } else {
       // Not live yet: a thin ring closing in as it arms.
       const k = clamp01(e.age / MINE_ARM_TIME);
@@ -509,14 +546,54 @@ export class EntityPainter {
       // Tracking: a reticle — spinning dashes closing onto the blast radius, four brackets
       // turning the other way, and a bead in the middle.
       const k = clamp01(e.age / Math.max(0.1, e.ttl - COMET_LOCK_TIME));
-      rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach * (2.3 - 1.3 * k), 0.7, color, 1, 12, this.time * 2.5, 0.07);
-      rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach * (1.1 - 0.5 * k), 1.0, ICE, 0.9, 4, -this.time * 1.8);
+      rings.ring(
+        ground.x,
+        ground.y,
+        ground.z,
+        n.x,
+        n.y,
+        n.z,
+        reach * (2.3 - 1.3 * k),
+        0.7,
+        color,
+        1,
+        12,
+        this.time * 2.5,
+        0.07,
+      );
+      rings.ring(
+        ground.x,
+        ground.y,
+        ground.z,
+        n.x,
+        n.y,
+        n.z,
+        reach * (1.1 - 0.5 * k),
+        1.0,
+        ICE,
+        0.9,
+        4,
+        -this.time * 1.8,
+      );
       rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach * 0.14, 0.3, WHITE, 0.9, 0, 0, 0.5);
     } else {
       // Locked: solid, red-hot, flashing, with an inner ring closing on the centre as it arrives.
       const flash = Math.sin(this.time * 38) > 0 ? 1 : 0.55;
       rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach, 1.1, HOT, flash, 0, 0, 0.3 * flash);
-      rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, reach * 0.62, 0.9, ORANGE, flash, 4, this.time * 4);
+      rings.ring(
+        ground.x,
+        ground.y,
+        ground.z,
+        n.x,
+        n.y,
+        n.z,
+        reach * 0.62,
+        0.9,
+        ORANGE,
+        flash,
+        4,
+        this.time * 4,
+      );
       rings.ring(
         ground.x,
         ground.y,
@@ -546,9 +623,40 @@ export class EntityPainter {
     dir.z /= len;
     const shimmer = 0.9 + 0.1 * Math.sin(this.time * 40 + v.id);
     // It tumbles about its line of fall.
-    this.bodies.comet.add(pos.x, pos.y, pos.z, dir.x, dir.y, dir.z, t.x, t.y, t.z, 1, shimmer, 0, 1.06, this.time * 2.6);
-    sprites.sprite(SHAPE.glow, pos.x + dir.x * 0.8, pos.y + dir.y * 0.8, pos.z + dir.z * 0.8, 8.5, color, 0.6 * halo);
-    sprites.sprite(SHAPE.glow, pos.x + dir.x * 1.2, pos.y + dir.y * 1.2, pos.z + dir.z * 1.2, 4, WHITE, 0.55 * halo);
+    this.bodies.comet.add(
+      pos.x,
+      pos.y,
+      pos.z,
+      dir.x,
+      dir.y,
+      dir.z,
+      t.x,
+      t.y,
+      t.z,
+      1,
+      shimmer,
+      0,
+      1.06,
+      this.time * 2.6,
+    );
+    sprites.sprite(
+      SHAPE.glow,
+      pos.x + dir.x * 0.8,
+      pos.y + dir.y * 0.8,
+      pos.z + dir.z * 0.8,
+      8.5,
+      color,
+      0.6 * halo,
+    );
+    sprites.sprite(
+      SHAPE.glow,
+      pos.x + dir.x * 1.2,
+      pos.y + dir.y * 1.2,
+      pos.z + dir.z * 1.2,
+      4,
+      WHITE,
+      0.55 * halo,
+    );
     // Tail: a broad blue plume, a pale core, and two thin streamers that flutter.
     const tail = 22;
     sprites.streak(
@@ -611,9 +719,52 @@ export class EntityPainter {
     const fade = 1 - 0.6 * k * k;
     const wobble = ctx.reducedMotion ? 0 : 0.35 + radius * 0.02;
     // The wavefront: a fat rippling band, a white lip just inside it, and a faint echo behind.
-    ctx.rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, radius, 1.1, color, fade, 0, this.time * 6, 0.05, wobble);
-    ctx.rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, radius * 0.8, 0.3, WHITE, fade * 0.7, 0, -this.time * 4, 0, wobble * 0.6);
-    ctx.rings.ring(ground.x, ground.y, ground.z, n.x, n.y, n.z, radius * 0.55, 0.25, WHITE, fade * 0.4, 18, this.time * 3);
+    ctx.rings.ring(
+      ground.x,
+      ground.y,
+      ground.z,
+      n.x,
+      n.y,
+      n.z,
+      radius,
+      1.1,
+      color,
+      fade,
+      0,
+      this.time * 6,
+      0.05,
+      wobble,
+    );
+    ctx.rings.ring(
+      ground.x,
+      ground.y,
+      ground.z,
+      n.x,
+      n.y,
+      n.z,
+      radius * 0.8,
+      0.3,
+      WHITE,
+      fade * 0.7,
+      0,
+      -this.time * 4,
+      0,
+      wobble * 0.6,
+    );
+    ctx.rings.ring(
+      ground.x,
+      ground.y,
+      ground.z,
+      n.x,
+      n.y,
+      n.z,
+      radius * 0.55,
+      0.25,
+      WHITE,
+      fade * 0.4,
+      18,
+      this.time * 3,
+    );
     // Arcs standing on the wavefront, so the wave has height as well as reach.
     const arcs = ctx.reducedMotion ? 0 : ctx.budget.density < 0.6 ? 5 : 9;
     const turn = v.id + this.time * 2;

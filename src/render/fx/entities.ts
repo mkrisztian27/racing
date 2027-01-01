@@ -43,9 +43,14 @@ export class EntityLayer {
 
   /** Triangles the bodies will draw this frame. */
   get triangles(): number {
-    let sum = 0;
-    for (const pool of Object.values(this.bodies)) sum += pool.count * pool.triangles;
-    return sum;
+    const b = this.bodies;
+    return (
+      b.bolt.count * b.bolt.triangles +
+      b.seeker.count * b.seeker.triangles +
+      b.mine.count * b.mine.triangles +
+      b.comet.count * b.comet.triangles +
+      b.rock.count * b.rock.triangles
+    );
   }
 
   /** Rocks thrown out of a comet impact. */

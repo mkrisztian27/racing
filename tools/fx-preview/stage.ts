@@ -47,7 +47,10 @@ export function tiltedOval(degrees: number): TrackDef {
 /** Stand-ins for the three worlds: what the effects have to read against. */
 export type Backdrop = 'city' | 'space' | 'jungle';
 
-export const BACKDROPS: Record<Backdrop, { sky: number; dark: number; light: number; edges: [number, number] }> = {
+export const BACKDROPS: Record<
+  Backdrop,
+  { sky: number; dark: number; light: number; edges: [number, number] }
+> = {
   // Dark neon megacity: navy road, neon kerbs.
   city: { sky: 0x070a1a, dark: 0x141a38, light: 0x1d2650, edges: [0x29e6ff, 0xff4fd8] },
   // Orbital station: black space, a white deck.
@@ -101,9 +104,7 @@ function roadMesh(track: TrackRuntime, backdrop: Backdrop): Group {
     const strip = new BufferGeometry();
     strip.setAttribute('position', new BufferAttribute(positions, 3));
     strip.setIndex(index);
-    group.add(
-      new Mesh(strip, new MeshBasicMaterial({ color: look.edges[side]!, side: DoubleSide })),
-    );
+    group.add(new Mesh(strip, new MeshBasicMaterial({ color: look.edges[side]!, side: DoubleSide })));
   });
   return group;
 }

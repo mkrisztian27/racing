@@ -93,7 +93,8 @@ export function handleEvent(
       spray(ctx, EMBER, at, k.up, 6 * big, 6, WARM_WHITE, back, 1.2, k.vel);
       if (!ctx.reducedMotion)
         karts.showKick(ev.kart, 0.8 + 0.5 * big, ev.kind === 'turbo' && karts.takeTriple(ev.kart) ? 3 : 1);
-      if (ev.kind === 'drift' && ev.tier >= 2) spray(ctx, TWINKLE, at, k.up, 3 * ev.tier, 6, WHITE, back, 1, k.vel);
+      if (ev.kind === 'drift' && ev.tier >= 2)
+        spray(ctx, TWINKLE, at, k.up, 3 * ev.tier, 6, WHITE, back, 1, k.vel);
       if (ev.kind === 'trick') spray(ctx, STAR, at, k.up, 8, 7, GOLD, k.up, 1, k.vel);
       if (ev.kind === 'start') {
         // The start boost: a gold starburst as well.
@@ -325,13 +326,48 @@ export function handleEvent(
         spray(ctx, ARC, ev.pos, up, 10, 16, color, up, 0.4);
         spray(ctx, ARC, ev.pos, up, 4, 12, WHITE, up, 0.4);
         sparks(ctx, ev.pos, up, 8, 11, color, up, 0.5);
-        ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 0.4, 3, 0.5, 0.06, 0.35, color, 0.9, 0, 0, 0, 0.12);
+        ctx.rings.spawn(
+          ev.pos.x,
+          ev.pos.y,
+          ev.pos.z,
+          up.x,
+          up.y,
+          up.z,
+          0.4,
+          3,
+          0.5,
+          0.06,
+          0.35,
+          color,
+          0.9,
+          0,
+          0,
+          0,
+          0.12,
+        );
       } else if (ev.kind === 'mine') {
         // Grav mine: everything is sucked in for a blink, then thrown out.
         ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 4.5, 0.4, 0.2, 0.5, 0.16, WHITE, 0.9);
         explosion(ctx, ev.pos, up, 1.5, color);
         shards(ctx, ev.pos, up, 8, 11, PALE_VIOLET);
-        ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 0.6, 5, 0.9, 0.1, 0.5, color, 0.9, 0, 0, 0.3);
+        ctx.rings.spawn(
+          ev.pos.x,
+          ev.pos.y,
+          ev.pos.z,
+          up.x,
+          up.y,
+          up.z,
+          0.6,
+          5,
+          0.9,
+          0.1,
+          0.5,
+          color,
+          0.9,
+          0,
+          0,
+          0.3,
+        );
       } else {
         // Seeker: a proper fireball, with its fins thrown clear.
         explosion(ctx, ev.pos, up, 1.3, color);
@@ -458,8 +494,41 @@ export function handleEvent(
       );
       ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 0.5, 10, 1.2, 0.2, 0.8, color, 0.9);
       // The crater: a pool of heat that cools from white through orange, inside a glowing lip.
-      ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 5.5, 6.5, 5.5, 6.5, 1.6, ORANGE, 0.9, 0, 0, -1.4);
-      ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 3.2, 3.6, 0.5, 0.3, 1.4, ICE, 0.8, 14, 0.4);
+      ctx.rings.spawn(
+        ev.pos.x,
+        ev.pos.y,
+        ev.pos.z,
+        up.x,
+        up.y,
+        up.z,
+        5.5,
+        6.5,
+        5.5,
+        6.5,
+        1.6,
+        ORANGE,
+        0.9,
+        0,
+        0,
+        -1.4,
+      );
+      ctx.rings.spawn(
+        ev.pos.x,
+        ev.pos.y,
+        ev.pos.z,
+        up.x,
+        up.y,
+        up.z,
+        3.2,
+        3.6,
+        0.5,
+        0.3,
+        1.4,
+        ICE,
+        0.8,
+        14,
+        0.4,
+      );
       groundRing(ctx, PUFF, ev.pos, up, 9, 14, 15, DUST_RGB, ICE);
       shards(ctx, ev.pos, up, 12, 16, ICE);
       spray(ctx, EMBER, ev.pos, up, 10, 12, ICE, up, 1.2, null, 1.4);

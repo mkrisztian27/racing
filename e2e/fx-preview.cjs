@@ -71,17 +71,61 @@ const SHOTS = [
   ['lap', { scene: 'lap', t: 0.6, cam: 'chase' }],
   // The item bodies close up (from ahead and from behind), and as the player meets them: 15 m
   // ahead of the chase camera, against each of the three worlds.
-  ['close-mine', { scene: 'showcase', t: 1.3, cam: 'close', look: 0, lookUp: 0.2, big: true , speed: 0 }],
-  ['close-seeker', { scene: 'showcase', t: 1.3, cam: 'close', look: 1, lookUp: 0.1, big: true , speed: 0 }],
-  ['close-bolt', { scene: 'showcase', t: 1.3, cam: 'close', look: 2, lookUp: -0.2, big: true , speed: 0 }],
-  ['close-comet', { scene: 'showcase-comet', t: 0.5, cam: 'close', look: 0, lookUp: 7.2, lookBack: 2.4, dist: 2, big: true }],
-  ['rear-mine', { scene: 'showcase', t: 2.45, cam: 'rear', look: 0, lookUp: 0.2, big: true , speed: 0 }],
-  ['rear-seeker', { scene: 'showcase', t: 1.55, cam: 'rear', look: 1, lookUp: 0.1, big: true , speed: 0 }],
-  ['rear-bolt', { scene: 'showcase', t: 1.55, cam: 'rear', look: 2, lookUp: -0.2, big: true , speed: 0 }],
-  ['low-mine', { scene: 'showcase', t: 1.3, cam: 'close', look: 0, lookUp: 0.2, quality: 'low', big: true , speed: 0 }],
-  ['low-seeker', { scene: 'showcase', t: 1.3, cam: 'close', look: 1, lookUp: 0.1, quality: 'low', big: true , speed: 0 }],
-  ['light-mine', { scene: 'showcase', t: 2.45, cam: 'rear', look: 0, lookUp: 0.2, world: 'space', quality: 'medium', big: true , speed: 0 }],
-  ['jungle-seeker', { scene: 'showcase', t: 1.3, cam: 'close', look: 1, lookUp: 0.1, world: 'jungle', quality: 'medium', big: true , speed: 0 }],
+  ['close-mine', { scene: 'showcase', t: 1.3, cam: 'close', look: 0, lookUp: 0.2, big: true, speed: 0 }],
+  ['close-seeker', { scene: 'showcase', t: 1.3, cam: 'close', look: 1, lookUp: 0.1, big: true, speed: 0 }],
+  ['close-bolt', { scene: 'showcase', t: 1.3, cam: 'close', look: 2, lookUp: -0.2, big: true, speed: 0 }],
+  [
+    'close-comet',
+    {
+      scene: 'showcase-comet',
+      t: 0.5,
+      cam: 'close',
+      look: 0,
+      lookUp: 7.2,
+      lookBack: 2.4,
+      dist: 2,
+      big: true,
+    },
+  ],
+  ['rear-mine', { scene: 'showcase', t: 2.45, cam: 'rear', look: 0, lookUp: 0.2, big: true, speed: 0 }],
+  ['rear-seeker', { scene: 'showcase', t: 1.55, cam: 'rear', look: 1, lookUp: 0.1, big: true, speed: 0 }],
+  ['rear-bolt', { scene: 'showcase', t: 1.55, cam: 'rear', look: 2, lookUp: -0.2, big: true, speed: 0 }],
+  [
+    'low-mine',
+    { scene: 'showcase', t: 1.3, cam: 'close', look: 0, lookUp: 0.2, quality: 'low', big: true, speed: 0 },
+  ],
+  [
+    'low-seeker',
+    { scene: 'showcase', t: 1.3, cam: 'close', look: 1, lookUp: 0.1, quality: 'low', big: true, speed: 0 },
+  ],
+  [
+    'light-mine',
+    {
+      scene: 'showcase',
+      t: 2.45,
+      cam: 'rear',
+      look: 0,
+      lookUp: 0.2,
+      world: 'space',
+      quality: 'medium',
+      big: true,
+      speed: 0,
+    },
+  ],
+  [
+    'jungle-seeker',
+    {
+      scene: 'showcase',
+      t: 1.3,
+      cam: 'close',
+      look: 1,
+      lookUp: 0.1,
+      world: 'jungle',
+      quality: 'medium',
+      big: true,
+      speed: 0,
+    },
+  ],
   ['ahead-city', { scene: 'ahead', t: 0.25, cam: 'chase', world: 'city', quality: 'medium', big: true }],
   ['ahead-space', { scene: 'ahead', t: 0.25, cam: 'chase', world: 'space', quality: 'medium', big: true }],
   ['ahead-jungle', { scene: 'ahead', t: 0.25, cam: 'chase', world: 'jungle', quality: 'medium', big: true }],
@@ -172,7 +216,10 @@ async function main() {
       const r = results[name];
       if (!r) continue;
       assert.ok(r.drawCalls <= calls, `${name}: ${r.drawCalls} effect draw calls (budget ${calls})`);
-      assert.ok(r.fxTriangles <= triangles, `${name}: ${r.fxTriangles} effect triangles (budget ${triangles})`);
+      assert.ok(
+        r.fxTriangles <= triangles,
+        `${name}: ${r.fxTriangles} effect triangles (budget ${triangles})`,
+      );
       assert.ok(r.entities >= 6, `${name}: the busy scenario should have at least six item entities alive`);
     }
     if (results['comet-impact'] && results['comet-impact-calm']) {

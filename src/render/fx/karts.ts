@@ -317,7 +317,7 @@ export class KartEffects {
           WARM_WHITE,
           0.95,
         );
-        sprites.sprite(SHAPE.glow, ox, oy, oz, 1.5 * power * flick, tint, 0.7 * ctx.budget.halo);
+        sprites.sprite(SHAPE.glow, ox, oy, oz, 1.3 * power * flick, tint, 0.55 * ctx.budget.halo);
       }
       // Shock diamonds: hoops sliding back down the plume, shrinking as they go. They ride with
       // the kart, so the chase camera never flies through one.
@@ -332,10 +332,10 @@ export class KartEffects {
             F.x,
             F.y,
             F.z,
-            0.72 * power * (1 - f * 0.55),
-            0.1,
+            0.58 * power * (1 - f * 0.55),
+            0.08,
             tint,
-            (1 - f) * 0.8,
+            (1 - f) * 0.6,
           );
         }
       }

@@ -151,7 +151,9 @@ function mineGeometry(detail: Detail): BufferGeometry {
   // Eyes on the front (-Z), between two of the upper spikes: slanted slits under heavy brows.
   for (let side = -1; side <= 1; side += 2) {
     const dir = polar(-HALF + side * 0.4, 0.2);
-    const eye = aim(dir, R * 0.985, AXIS_Z, 1, side * -0.5).multiply(new Matrix4().makeScale(0.15, 0.085, 0.05));
+    const eye = aim(dir, R * 0.985, AXIS_Z, 1, side * -0.5).multiply(
+      new Matrix4().makeScale(0.15, 0.085, 0.05),
+    );
     s.add(new SphereGeometry(1, detail ? 7 : 5, 3), GLOW, eye);
     if (detail) {
       const brow = aim(polar(-HALF + side * 0.4, 0.4), R * 1.0, AXIS_Z, 1, side * -0.5 + HALF);
@@ -162,7 +164,11 @@ function mineGeometry(detail: Detail): BufferGeometry {
   // Rivets round the crown.
   if (detail) {
     for (let i = 0; i < 4; i++)
-      s.add(new OctahedronGeometry(0.05), { ...PALE, occludes: false, inset: true, crease: 80 }, aim(polar((i / 4) * TAU, 1.08), R));
+      s.add(
+        new OctahedronGeometry(0.05),
+        { ...PALE, occludes: false, inset: true, crease: 80 },
+        aim(polar((i / 4) * TAU, 1.08), R),
+      );
   }
   return s.build();
 }
@@ -232,14 +238,23 @@ function seekerGeometry(detail: Detail): BufferGeometry {
 
   // The eye: visor ring, eyeball, glowing iris, slit pupil, glint, and a lid that scowls.
   s.add(new TorusGeometry(0.31, 0.07, detail ? 5 : 4, around), DARK, at(0, 0, -0.6));
-  s.add(new SphereGeometry(0.29, around, detail ? 4 : 3, 0, TAU, 0, HALF * 1.1), PALE, at(0, 0, -0.58, -HALF));
+  s.add(
+    new SphereGeometry(0.29, around, detail ? 4 : 3, 0, TAU, 0, HALF * 1.1),
+    PALE,
+    at(0, 0, -0.58, -HALF),
+  );
   s.add(new SphereGeometry(0.298, around, 2, 0, TAU, 0, 0.66), GLOW, at(0, 0, -0.58, -HALF));
   s.add(
     new SphereGeometry(0.305, detail ? 8 : 5, 2, 0, TAU, 0, 0.36),
     { ...DARK, occludes: false, inset: true },
     at(0, 0, -0.58, -HALF, 0, 0, 0.55, 1, 1),
   );
-  if (detail) s.add(new OctahedronGeometry(0.05), { ...PALE, occludes: false, inset: true, crease: 80 }, at(0.09, 0.1, -0.855));
+  if (detail)
+    s.add(
+      new OctahedronGeometry(0.05),
+      { ...PALE, occludes: false, inset: true, crease: 80 },
+      at(0.09, 0.1, -0.855),
+    );
   s.add(new SphereGeometry(0.33, around, 3, 0, TAU, 0, 0.8), LID, at(0, 0.0, -0.58, -0.78));
 
   // Three swept fins at the tail: one dorsal, two below.
@@ -261,7 +276,11 @@ function seekerGeometry(detail: Detail): BufferGeometry {
 
   // Thruster pods hugging the flanks, each with a pale nose and a glowing exhaust.
   for (let side = -1; side <= 1; side += 2) {
-    s.add(new CapsuleGeometry(0.13, 0.46, detail ? 2 : 1, detail ? 7 : 5), DARK, at(side * 0.58, -0.04, 0.16, HALF));
+    s.add(
+      new CapsuleGeometry(0.13, 0.46, detail ? 2 : 1, detail ? 7 : 5),
+      DARK,
+      at(side * 0.58, -0.04, 0.16, HALF),
+    );
     s.add(new SphereGeometry(0.105, 6, 3), GLOW, at(side * 0.58, -0.04, 0.5, 0, 0, 0, 1, 1, 0.6));
     if (detail)
       s.add(new SphereGeometry(0.135, 8, 2, 0, TAU, 0, 1.0), PALE, at(side * 0.58, -0.04, -0.075, -HALF));
@@ -363,7 +382,11 @@ function cometGeometry(detail: Detail): BufferGeometry {
     const dir = polar(azimuth, elevation);
     const flat = new Matrix4().makeScale(size, size, size * 0.3);
     s.add(new SphereGeometry(1, 6, 3), PIT, aim(dir, R * 1.0, AXIS_Z).multiply(flat));
-    s.add(new TorusGeometry(size, size * 0.2, 3, 8), { ...ROCK, color: 0x8fb2ff, inset: true, occludes: false }, aim(dir, R * 1.03, AXIS_Z));
+    s.add(
+      new TorusGeometry(size, size * 0.2, 3, 8),
+      { ...ROCK, color: 0x8fb2ff, inset: true, occludes: false },
+      aim(dir, R * 1.03, AXIS_Z),
+    );
   }
 
   // Ice crystals: hexagonal, pointed, leaning back along the tail.
@@ -380,7 +403,7 @@ function cometGeometry(detail: Detail): BufferGeometry {
     s.add(lathe(CRYSTAL, 6), ICE, aim(polar(azimuth, elevation), R * 0.85, AXIS_Y, size));
 
   // The glowing bow: a cap hugging the rock's leading face, inside a ring of hot gas.
-  s.add(new SphereGeometry(R * 1.09, detail ? 14 : 9, 3, 0, TAU, 0, 0.8), HOT, at(0, 0, 0, -HALF));
+  s.add(new SphereGeometry(R * 1.03, detail ? 14 : 9, 3, 0, TAU, 0, 0.95), HOT, at(0, 0, -0.06, -HALF));
   s.add(new TorusGeometry(R * 1.02, 0.1, 3, detail ? 14 : 8), HOT, at(0, 0, -R * 0.45));
   return s.build();
 }
@@ -389,7 +412,11 @@ function cometGeometry(detail: Detail): BufferGeometry {
 function rockGeometry(detail: Detail): BufferGeometry {
   const s = new Sculpt();
   s.add(lumpy(1, detail ? 1 : 0), { color: 0x5a8dff, gloss: 0.35, crease: 30 });
-  s.add(lathe(CRYSTAL, detail ? 6 : 4), { color: 0xe8f2ff, gloss: 1, crease: 20 }, aim(polar(0.6, 0.7), 0.6, AXIS_Y, 0.8));
+  s.add(
+    lathe(CRYSTAL, detail ? 6 : 4),
+    { color: 0xe8f2ff, gloss: 1, crease: 20 },
+    aim(polar(0.6, 0.7), 0.6, AXIS_Y, 0.8),
+  );
   s.add(new OctahedronGeometry(0.45), { color: 0xcfe0ff, glow: 1 }, at(-0.45, -0.3, 0.6));
   return s.build();
 }
