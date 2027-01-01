@@ -93,6 +93,17 @@ export interface AppActions {
   /** Share or copy the room link. Resolves with what happened, for the toast. */
   share(): Promise<'shared' | 'copied' | 'failed'>;
   dismissToast(): void;
+  /**
+   * Optional. The host's clock in ms (NetSession.hostNow), for the draft countdown. Without it the
+   * UI estimates the time left from the moment it first saw each pick begin.
+   */
+  hostNow?(): number;
+  /**
+   * Optional. The diagnostics readout as plain text (frame rate, quality tier, resolution scale,
+   * connection, round trip, browser). The UI copies it to the clipboard from Settings; without
+   * it the UI copies only what it can see itself (connection, settings, browser, screen).
+   */
+  diagnostics?(): string;
 }
 
 export interface AppStore {
