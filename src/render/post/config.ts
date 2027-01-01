@@ -57,8 +57,8 @@ export interface PlanOptions {
   lowGlow?: boolean;
   /** Low only, without lowGlow: set false to skip the overlay quad as well (zero passes). */
   lowOverlay?: boolean;
-  /** Overrides the tier's multisampling of the scene buffer (for example 2 on a desktop Medium). */
-  samples?: number;
+  /** Overrides the multisampling of the scene buffer: one number for every tier, or per tier (for example { medium: 2 } on a desktop). */
+  samples?: number | Partial<Record<Quality, number>>;
   /** False leaves the speed lines to whoever else draws them (the effects module has its own overlay). */
   speedLines?: boolean;
 }
@@ -70,7 +70,8 @@ export function planFor(quality: Quality, options: PlanOptions = {}): TierPlan {
     else if (options.lowOverlay === false) plan = { ...plan, overlay: false };
   }
   if (options.speedLines === false && plan.speedLines) plan = { ...plan, speedLines: false };
-  if (plan.chain && options.samples !== undefined) plan = { ...plan, samples: Math.max(0, Math.floor(options.samples)) };
+  const samples = typeof options.samples === 'number' ? options.samples : options.samples?.[quality];
+  if (plan.chain && samples !== undefined) plan = { ...plan, samples: Math.max(0, Math.floor(samples)) };
   return plan;
 }
 

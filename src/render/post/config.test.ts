@@ -68,6 +68,8 @@ describe('tier plans', () => {
     expect(planFor('medium', { samples: 2 }).samples).toBe(2);
     expect(planFor('low', { samples: 4 }).samples).toBe(0);
     expect(planFor('medium', { samples: -3 }).samples).toBe(0);
+    expect(planFor('medium', { samples: { medium: 2 } }).samples).toBe(2);
+    expect(planFor('high', { samples: { medium: 2 } }).samples).toBe(TIER_PLANS.high.samples);
   });
 });
 
