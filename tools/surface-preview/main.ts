@@ -71,7 +71,7 @@ const readout = document.getElementById('readout') as HTMLElement;
 if (params.get('hud') === '0') readout.style.display = 'none';
 
 /** Interesting places on the main road, as the kart's s a little before each. */
-function findPlaces(track: TrackRuntime): Record<string, number> {
+function findPlaces(track: TrackRuntime, onRibbon: Record<string, number>): Record<string, number> {
   const rb = track.ribbons[0]!;
   const out: Record<string, number> = { start: track.startS - 14 };
   const firstWith = (test: (i: number) => boolean): number | null => {
@@ -114,6 +114,21 @@ function findPlaces(track: TrackRuntime): Record<string, number> {
   out.straight = (bestAt % rb.n) * rb.step + 12;
   const branch = rb.links[0];
   if (branch) out.branch = branch.from - 14;
+  // surfaces that only a shortcut has: look on the branches too
+  const kinds: [string, number, number][] = [['rough', SURF_ROUGH, 6], ['tunnel', SURF_TUNNEL, 4], ['glass', SURF_GLASS, 4], ['lowgrav', SURF_LOWGRAV, 6], ['ramp', SURF_LAUNCH, 8]];
+  for (const [name, bit, lead] of kinds) {
+    if (name in out) continue;
+    for (const other of track.ribbons) {
+      if (other.index === 0) continue;
+      let i = 0;
+      while (i < other.n && (other.surface[i]! & bit) === 0) i++;
+      if (i < other.n) {
+        out[name] = Math.max(0, i * other.step - lead);
+        onRibbon[name] = other.index;
+        break;
+      }
+    }
+  }
   return out;
 }
 
@@ -121,9 +136,10 @@ function run(): void {
   const def = TRACK_DEFS[trackName];
   const track = buildTrack(def);
   const pal = PALETTES[def.theme];
-  const places = findPlaces(track);
+  const onRibbon: Record<string, number> = {};
+  const places = findPlaces(track, onRibbon);
   const placeName = params.get('place') ?? '';
-  const ribbon = Math.max(0, Math.min(track.ribbons.length - 1, Math.round(num('ribbon', 0))));
+  const ribbon = Math.max(0, Math.min(track.ribbons.length - 1, Math.round(num('ribbon', onRibbon[placeName] ?? 0))));
   const s = params.has('s') ? num('s', 0) : (places[placeName] ?? places.start!);
 
   const gl = new WebGLRenderer({ canvas, antialias: quality !== 'high', alpha: false, stencil: false, powerPreference: 'high-performance' });
