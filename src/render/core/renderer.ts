@@ -2,7 +2,7 @@
  * The renderer behind createRenderer(): owns the WebGL context, the quality tier and dynamic
  * resolution, and shows one scene at a time (the menu pad or a race).
  */
-import { NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
+import { NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { PilotId } from '@/core/types';
@@ -12,7 +12,7 @@ import type { CameraRig } from '../camera/rig';
 import { createPostPipeline, type PostInfo, type PostPipeline, type PostTheme } from '../post';
 import { createMenuScene } from './menuScene';
 import { QualityGovernor, pixelRatioFor } from './quality';
-import { createRaceScene, type SceneContent } from './raceScene';
+import { createRaceSceneInSteps, type SceneContent } from './raceScene';
 
 export interface RendererMemory {
   geometries: number;
@@ -44,6 +44,26 @@ const FULL_SPEED = 30;
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
 
+/**
+ * Hands the page back to the browser for a moment, so timers, input and network messages that
+ * came due during a long piece of work are served before the next piece. A message channel is
+ * used because timeouts are held back to one a second while the page is hidden.
+ */
+function breathe(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof MessageChannel === 'undefined') {
+      setTimeout(resolve, 0);
+      return;
+    }
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(0);
+  });
+}
+
 function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
   const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -61,6 +81,10 @@ export class NebulaRenderer implements GameRenderer {
   /** The effects chain could not be built or drew an error: the game goes on without it. */
   private postFailed = false;
   private race: { world: IWorld; localKart: number } | null = null;
+  /** Counts scene changes, so a race that finishes building after the player has left is thrown away. */
+  private sceneTicket = 0;
+  /** A one-pixel buffer to bind while shaders are compiled for the effects' buffer. */
+  private compileTarget: WebGLRenderTarget | null = null;
   private readonly postState = { boost: 0, speed: 0, warp: 0 };
   private mode: CameraMode = 'chase';
   private width = 1;
@@ -117,6 +141,7 @@ export class NebulaRenderer implements GameRenderer {
   }
 
   showMenu(lineup: { pilot: PilotId; seat: number; name: string }[]): void {
+    this.sceneTicket++;
     this.race = null;
     // nothing is measured on the home screen: the tier and scale a race settled on wait for the next one
     this.governor.setMeasuring(false);
@@ -125,7 +150,19 @@ export class NebulaRenderer implements GameRenderer {
   }
 
   async loadRace(track: TrackRuntime, world: IWorld, localKart: number): Promise<void> {
-    const content = createRaceScene({ track, world, localKart, quality: this.governor.quality, reducedMotion: this.options.reducedMotion, renderer: this.gl });
+    const ticket = ++this.sceneTicket;
+    // The world is built a part at a time with a breath between the parts: in one piece it holds
+    // the page still for seconds on a phone, and the other players' devices take that silence
+    // for a lost connection. The scene on screen stays as it is until the new one is whole.
+    const content = await createRaceSceneInSteps(
+      { track, world, localKart, quality: this.governor.quality, reducedMotion: this.options.reducedMotion, renderer: this.gl },
+      breathe,
+    );
+    if (this.disposed || ticket !== this.sceneTicket) {
+      // the player left, or another race was asked for, while this one was being built
+      content.dispose();
+      return;
+    }
     content.rig?.setMode(this.mode);
     this.race = { world, localKart };
     this.setContent(content);
@@ -137,10 +174,46 @@ export class NebulaRenderer implements GameRenderer {
       // wanted wherever the tier may fall to Low in the middle of a race.
       content.update(0, 0, this.camera);
       const chain = this.post?.info.chain === true;
-      if (!chain || this.governor.auto) this.gl.compile(content.scene, this.camera);
-      if (chain) this.draw(content, 0);
+      if (!chain || this.governor.auto) {
+        await breathe();
+        if (this.usable(content)) await this.compileFor(content, false);
+      }
+      if (chain) {
+        await breathe();
+        if (this.usable(content)) await this.compileFor(content, true);
+        await breathe();
+        // one frame through the chain: its own passes, and the first upload of geometry and textures
+        if (this.usable(content)) this.draw(content, 0);
+      }
     }
-    this.governor.setMeasuring(true);
+    if (this.content === content) this.governor.setMeasuring(true);
+  }
+
+  /**
+   * Compiles the scene's shaders for the screen or for the effects' buffer (a material has one
+   * program for each) without holding the page still: the browser compiles in the background
+   * where it can and is only asked whether it has finished. A hidden page compiles at once
+   * instead, because its timers are held back and the asking would take minutes.
+   */
+  private async compileFor(content: SceneContent, buffer: boolean): Promise<void> {
+    const before = this.gl.getRenderTarget();
+    let ready: Promise<unknown> | null = null;
+    try {
+      // which kind of program is built depends only on whether a buffer is bound, not on which
+      if (buffer) this.gl.setRenderTarget((this.compileTarget ??= new WebGLRenderTarget(1, 1)));
+      else this.gl.setRenderTarget(null);
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (hidden) this.gl.compile(content.scene, this.camera);
+      else ready = this.gl.compileAsync(content.scene, this.camera);
+    } finally {
+      this.gl.setRenderTarget(before);
+    }
+    if (ready) await ready;
+  }
+
+  /** True while `content` is still the scene on screen and there is a context to draw it with. */
+  private usable(content: SceneContent): boolean {
+    return !this.disposed && !this.contextLost && this.content === content;
   }
 
   setCamera(mode: CameraMode): void {
@@ -250,11 +323,14 @@ export class NebulaRenderer implements GameRenderer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.sceneTicket++;
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.setContent(null);
     this.post?.dispose();
     this.post = null;
+    this.compileTarget?.dispose();
+    this.compileTarget = null;
     this.gl.dispose();
   }
 

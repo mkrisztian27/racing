@@ -58,12 +58,37 @@ export const SKY_LOOKS: Record<ThemeId, SkyLook> = {
   alien: { leaveOut: ['moons', 'spores', 'hills', 'ground'], brightness: 0.85, fogScale: 1, reflect: { top: 0x3a2a9a, horizon: 0x1f8f96 } },
 };
 
+/** Builds the scene in one go. */
 export function createRaceScene(o: RaceSceneOptions): SceneContent {
+  const steps = raceSceneSteps(o);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * Builds the same scene a part at a time and calls `pause` between the parts. Building a world is
+ * the longest stretch of work in the game; done in one piece it holds the page still long enough
+ * for timers and network messages to pile up, and the other players' devices read that silence as
+ * a dropped connection.
+ */
+export async function createRaceSceneInSteps(o: RaceSceneOptions, pause: () => Promise<void>): Promise<SceneContent> {
+  const steps = raceSceneSteps(o);
+  let step = steps.next();
+  while (!step.done) {
+    await pause();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+function* raceSceneSteps(o: RaceSceneOptions): Generator<void, SceneContent, void> {
   const { track, world, localKart, quality } = o;
   const pal = PALETTES[track.def.theme] ?? PALETTES.megacity;
   const scene = new Scene();
 
   const scenery: Scenery = buildScenery({ track, quality });
+  yield;
   // An empty scenery group means the theme's builder has not landed: nothing to share the sky with.
   const themed = scenery.group.children.length > 0;
   const look = SKY_LOOKS[track.def.theme] ?? SKY_LOOKS.megacity;
@@ -75,6 +100,7 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
     leaveOut: themed ? look.leaveOut : [],
     brightness: look.brightness,
   });
+  yield;
   // Fog and the clear colour are the painting's horizon, so the far road and scenery fade into the sky.
   scene.fog = new FogExp2(sky.horizon, themed ? scenery.sky.fogDensity * look.fogScale : pal.fogDensity);
   scene.background = new Color(sky.horizon);
@@ -87,7 +113,9 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
     reducedMotion: o.reducedMotion,
     sky: look.reflect,
   });
+  yield;
   const karts: KartLayer = createKartLayer(world, localKart, quality);
+  yield;
   scene.add(sky.group, hemi, sun, trackVisual.group, scenery.group, karts.group);
   const effects: Effects = createEffects(scene, quality, o.reducedMotion);
 
