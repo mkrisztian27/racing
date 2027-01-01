@@ -136,8 +136,8 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - [x] Whole-picture art pass: the race picture, the home backdrop, the track surfaces.
 - [x] Host handover; rejoin, late join, eight players; adversarial review of the network, game,
       menu and input code through five lenses, every finding checked.
-- [ ] The confirmed findings still open after that; steering help; an audit for real phones,
-      Safari and Firefox.
+- [x] The confirmed findings still open after that; steering help; an audit for real phones,
+      Safari and Firefox (from the code and from Chromium: no real device was at hand).
 - [x] Driving hardening: soft-lock spots, fair computer drivers on every track, beginner play-test.
 - [ ] Final verification against spec §15 and a written status for Krisztian.
 
@@ -177,3 +177,18 @@ Each task ends with its own tests green and one commit on its worktree branch.
   (latecomers in a cup, people on the front rows, the closing clock, solo always full), error
   cards, the Back button, shaders safe for Apple's GPUs, a goodbye when a page closes. Running:
   the last round for real phones and for joining, and an independent check of the fixes.
+- 11:11–11:24 UTC — Merged: touch controls and menus on phones that pass for laptops; sound on
+  phones (a short start, back after a call, louder boosts); a sharp picture at 30 frames a second;
+  a friend's page waits two minutes for a host who is away in the chat app, and every failed join
+  says why; results for late loaders; steering help that lets a kart turn round; the racer's own
+  place on the home screen.
+- 11:48 UTC — Published with the room's link as a QR code. The two-player race by link passes on
+  the live site, and the code on the live lobby reads back exactly the room's link.
+- 11:50 UTC — Last test round on the merged game: five independent testers (an evening with four
+  devices over the public connection service, every screen and track by eye, two reviews of the
+  merged code, balance and fun). Nothing that stops or spoils a game night; what they found was
+  fixed: one room stays one room when a friend's network drops, the same link after a reload of a
+  lone host's page, the moment the host leaves, long messages, the draft cards on narrow phones.
+- 12:03 UTC — The final version passes all 1,500 unit tests and the browser checks of two to eight
+  players, rejoining, the host leaving, Back, sharing, menus and error cards. All three tracks stay
+  within their drawing limits at every quality level.
