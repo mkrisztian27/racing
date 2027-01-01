@@ -287,4 +287,38 @@ describe('Halo Station scenery', () => {
     expect(live).toBe(0);
     expect(liveMaterials).toBe(0);
   });
+
+  it('keeps the big see-through layers on Low to two: the hangar door field and the airlock curtain', () => {
+    const fieldsOf = (quality: 'low' | 'high'): { shields: number; glass: number } => {
+      const scenery = buildOrbitalScenery({ track, quality });
+      const mesh = scenery.group.getObjectByName('station-fields') as Mesh;
+      const position = mesh.geometry.getAttribute('position');
+      const aux = mesh.geometry.getAttribute('aux');
+      const index = mesh.geometry.getIndex()!;
+      const a = new Vector3();
+      const b = new Vector3();
+      const c = new Vector3();
+      let shields = 0;
+      let glass = 0;
+      for (let i = 0; i < index.count; i += 3) {
+        const kind = Math.round(aux.getX(index.getX(i)));
+        if (kind !== 1 && kind !== 6) continue;
+        a.fromBufferAttribute(position, index.getX(i));
+        b.fromBufferAttribute(position, index.getX(i + 1));
+        c.fromBufferAttribute(position, index.getX(i + 2));
+        const area = b.sub(a).cross(c.sub(a)).length() / 2;
+        if (kind === 1 && area > 20) shields++;
+        else glass++;
+      }
+      scenery.dispose();
+      return { shields: shields / 2, glass };
+    };
+    const low = fieldsOf('low');
+    expect(low.shields).toBeLessThanOrEqual(2);
+    // on Low the only glass is the greenhouse domes and the glint lying on the solar panels, which
+    // are solid behind it: the skin round the glass tube is left to the tiers above
+    const high = fieldsOf('high');
+    expect(high.shields).toBeGreaterThanOrEqual(2);
+    expect(low.glass).toBeLessThan(high.glass * 0.6);
+  });
 });
