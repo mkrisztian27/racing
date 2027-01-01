@@ -9,7 +9,7 @@ import type { PilotId } from '@/core/types';
 import type { CameraMode, GameRenderer, RendererOptions, RenderStats } from '@/core/view';
 import { BASE_FOV } from '../camera/fov';
 import type { CameraRig } from '../camera/rig';
-import { createBloom, type Bloom } from './bloom';
+import { createPostPipeline, type PostInfo, type PostPipeline } from '../post';
 import { createMenuScene } from './menuScene';
 import { QualityGovernor, pixelRatioFor } from './quality';
 import { createRaceScene, type SceneContent } from './raceScene';
@@ -19,6 +19,23 @@ export interface RendererMemory {
   textures: number;
   programs: number;
 }
+
+/** Switches for the preview pages and the checks; the game passes none. */
+export interface RendererDebugOptions {
+  /** False forces the screen effects onto their 8-bit buffers, as on a device without half-float render targets. */
+  hdr?: boolean;
+  /** False draws straight to the screen on every tier, as after a failure to build the effects chain. */
+  post?: boolean;
+  /** Low: add the small glow chain. Off in the game: Low is where a device has already proved too slow for buffers. */
+  lowGlow?: boolean;
+}
+
+/** One exposure for the picture, whether it is tone mapped by the screen effects or by the renderer itself (Low). */
+const EXPOSURE = 1.15;
+/** Metres per second at which the speed effects are at full strength: a fast kart's top speed. */
+const FULL_SPEED = 30;
+
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
 
 function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -33,7 +50,11 @@ export class NebulaRenderer implements GameRenderer {
   private readonly governor: QualityGovernor;
   private options: RendererOptions;
   private content: SceneContent | null = null;
-  private bloom: Bloom | null = null;
+  private post: PostPipeline | null = null;
+  /** The effects chain could not be built or drew an error: the game goes on without it. */
+  private postFailed = false;
+  private race: { world: IWorld; localKart: number } | null = null;
+  private readonly postState = { boost: 0, speed: 0, warp: 0 };
   private mode: CameraMode = 'chase';
   private width = 1;
   private height = 1;
@@ -41,12 +62,14 @@ export class NebulaRenderer implements GameRenderer {
   private contextLost = false;
   private disposed = false;
   private fps = 60;
+  private busyMs = 0;
   private drawCalls = 0;
   private triangles = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     options: RendererOptions,
+    private readonly debug: RendererDebugOptions = {},
   ) {
     this.options = { ...options };
     this.governor = new QualityGovernor(options.quality, this.touch);
@@ -54,8 +77,8 @@ export class NebulaRenderer implements GameRenderer {
     this.gl = new WebGLRenderer({ canvas, antialias: !this.touch, alpha: false, stencil: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = SRGBColorSpace;
     this.gl.toneMapping = NeutralToneMapping;
-    this.gl.toneMappingExposure = 1.15;
-    // Bloom draws several passes per frame; count them all and reset once per frame ourselves.
+    this.gl.toneMappingExposure = EXPOSURE;
+    // The screen effects draw several passes per frame; count them all and reset once per frame ourselves.
     this.gl.info.autoReset = false;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -70,6 +93,7 @@ export class NebulaRenderer implements GameRenderer {
       this.applyResolution();
     }
     if (this.content?.rig) this.content.rig.reducedMotion = this.options.reducedMotion;
+    this.post?.setReducedMotion(this.options.reducedMotion);
   }
 
   resize(): void {
@@ -86,18 +110,32 @@ export class NebulaRenderer implements GameRenderer {
   }
 
   showMenu(lineup: { pilot: PilotId; seat: number; name: string }[]): void {
-    this.setContent(createMenuScene(lineup, this.governor.quality));
+    this.race = null;
+    // nothing is measured on the home screen: the tier and scale a race settled on wait for the next one
+    this.governor.setMeasuring(false);
+    this.setContent(createMenuScene(lineup, this.governor.quality, this.gl, this.options.reducedMotion));
+    this.post?.setTheme('menu');
+    this.resetPostState();
   }
 
   async loadRace(track: TrackRuntime, world: IWorld, localKart: number): Promise<void> {
-    const content = createRaceScene({ track, world, localKart, quality: this.governor.quality, reducedMotion: this.options.reducedMotion });
+    const content = createRaceScene({ track, world, localKart, quality: this.governor.quality, reducedMotion: this.options.reducedMotion, renderer: this.gl });
     content.rig?.setMode(this.mode);
+    this.race = { world, localKart };
     this.setContent(content);
+    this.post?.setTheme(track.def.theme);
+    this.resetPostState();
     if (!this.contextLost) {
-      // Compile every shader now so the first racing frame does not hitch.
+      // Compile every shader now so the first racing frame does not hitch. Materials have one
+      // program for the screen and another for the effects' buffer: with a chain, one frame drawn
+      // through it compiles the second kind and the chain's own passes; the first kind is still
+      // wanted wherever the tier may fall to Low in the middle of a race.
       content.update(0, 0, this.camera);
-      this.gl.compile(content.scene, this.camera);
+      const chain = this.post?.info.chain === true;
+      if (!chain || this.governor.auto) this.gl.compile(content.scene, this.camera);
+      if (chain) this.draw(content, 0);
     }
+    this.governor.setMeasuring(true);
   }
 
   setCamera(mode: CameraMode): void {
@@ -106,22 +144,69 @@ export class NebulaRenderer implements GameRenderer {
   }
 
   handleEvents(events: readonly SimEvent[]): void {
-    if (events.length > 0) this.content?.handleEvents(events);
+    if (events.length === 0) return;
+    this.content?.handleEvents(events);
+    // The picture loses its colour for a moment when the local kart is hit. The white flash of a
+    // comet and the speed lines belong to the effects module's own overlay.
+    const local = this.race?.localKart;
+    if (this.post && local !== undefined) {
+      for (const ev of events) if (ev.type === 'hit' && ev.kart === local) this.post.pulse('hit');
+    }
   }
 
   render(alpha: number, dt: number): void {
     if (this.disposed || this.contextLost) return;
     if (dt > 0 && dt < 1) this.fps += (1 / dt - this.fps) * 0.05;
-    if (this.governor.frame(dt)) this.applyResolution();
+    if (this.governor.frame(dt, this.busyMs)) this.applyResolution();
     const content = this.content;
     if (!content) return;
     if (this.canvas.clientWidth > 0 && (this.canvas.clientWidth !== this.width || this.canvas.clientHeight !== this.height)) this.resize();
+    const started = now();
     content.update(alpha, dt, this.camera);
     this.gl.info.reset();
-    if (this.bloom) this.bloom.render(content.scene, this.camera, dt);
-    else this.gl.render(content.scene, this.camera);
+    this.draw(content, dt);
     this.drawCalls = this.gl.info.render.calls;
     this.triangles = this.gl.info.render.triangles;
+    this.busyMs = now() - started;
+  }
+
+  /** Draws the scene through the screen effects, or straight to the screen without them. */
+  private draw(content: SceneContent, dt: number): void {
+    const post = this.post;
+    if (!post) {
+      this.gl.render(content.scene, this.camera);
+      return;
+    }
+    const state = this.postState;
+    const kart = this.race?.world.karts[this.race.localKart];
+    state.boost = kart && kart.boostT > 0 ? 1 : 0;
+    state.warp = kart && kart.warpT > 0 ? 1 : 0;
+    state.speed = kart ? Math.min(1, Math.abs(kart.speed) / FULL_SPEED) : 0;
+    post.setState(state);
+    try {
+      post.render(content.scene, this.camera, dt);
+    } catch (error) {
+      this.dropPost(error);
+      this.gl.setRenderTarget(null);
+      this.gl.render(content.scene, this.camera);
+    }
+  }
+
+  private resetPostState(): void {
+    this.post?.setState({ boost: 0, speed: 0, warp: 0, hit: 0, flash: 0 });
+    this.post?.snap();
+  }
+
+  /** The chain failed: say so once and draw without it from now on. */
+  private dropPost(error: unknown): void {
+    if (!this.postFailed) console.warn('Screen effects are not available on this device; drawing without them.', error);
+    this.postFailed = true;
+    try {
+      this.post?.dispose();
+    } catch {
+      // nothing more to release
+    }
+    this.post = null;
   }
 
   stats(): RenderStats {
@@ -135,6 +220,16 @@ export class NebulaRenderer implements GameRenderer {
     return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
   }
 
+  /** The screen effects as they ran in the last frame (null when the game draws without them). */
+  postInfo(): (PostInfo & { passes: number }) | null {
+    return this.post ? { ...this.post.info, passes: this.post.passes } : null;
+  }
+
+  /** Debug / test helper: plays a screen effect without a race event. */
+  postPulse(kind: 'hit' | 'flash', strength?: number): void {
+    this.post?.pulse(kind, strength);
+  }
+
   view(): { camera: PerspectiveCamera; rig: CameraRig | null } {
     return { camera: this.camera, rig: this.content?.rig ?? null };
   }
@@ -145,8 +240,8 @@ export class NebulaRenderer implements GameRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.setContent(null);
-    this.bloom?.dispose();
-    this.bloom = null;
+    this.post?.dispose();
+    this.post = null;
     this.gl.dispose();
   }
 
@@ -159,16 +254,33 @@ export class NebulaRenderer implements GameRenderer {
 
   private applyResolution(): void {
     const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-    this.pixelRatio = pixelRatioFor(dpr, this.governor.dynamic ? this.governor.scale : this.governor.settings.startScale);
+    this.pixelRatio = pixelRatioFor(dpr, this.governor.renderScale);
     this.gl.setPixelRatio(this.pixelRatio);
     this.gl.setSize(this.width, this.height, false);
-    const wantBloom = this.governor.settings.bloom && !this.contextLost;
-    if (wantBloom && !this.bloom) this.bloom = createBloom(this.gl, this.width, this.height, this.pixelRatio);
-    else if (!wantBloom && this.bloom) {
-      this.bloom.dispose();
-      this.bloom = null;
+    if (this.contextLost || this.postFailed || this.debug.post === false) return;
+    try {
+      this.post ??= createPostPipeline(this.gl, {
+        quality: this.governor.quality,
+        width: this.width,
+        height: this.height,
+        pixelRatio: this.pixelRatio,
+        theme: 'menu',
+        reducedMotion: this.options.reducedMotion,
+        exposure: EXPOSURE,
+        // speed lines and the white flash are the effects module's, drawn in the scene
+        speedLines: false,
+        lowGlow: this.debug.lowGlow === true,
+        // a desktop on Medium keeps some antialiasing: the canvas's own is lost once the scene goes through a buffer
+        samples: this.touch ? undefined : { medium: 2 },
+        hdr: this.debug.hdr,
+      });
+      // Both are no-ops when nothing changed. A new size resizes the buffers in place; a new tier
+      // rebuilds the chain on the next frame and touches nothing in the scene.
+      this.post.setQuality(this.governor.quality);
+      this.post.setSize(this.width, this.height, this.pixelRatio);
+    } catch (error) {
+      this.dropPost(error);
     }
-    this.bloom?.setSize(this.width, this.height, this.pixelRatio);
   }
 
   private readonly onContextLost = (event: Event): void => {
@@ -178,10 +290,12 @@ export class NebulaRenderer implements GameRenderer {
   };
 
   private readonly onContextRestored = (): void => {
-    // Three.js re-uploads geometry, textures and programs lazily; only our own buffers need rebuilding.
+    // Three.js re-uploads geometry, textures and programs lazily. What was painted once into a
+    // buffer (the sky) is painted again here; the screen effects listen for this event themselves
+    // and build new buffers on the next frame.
     this.contextLost = false;
-    this.bloom?.dispose();
-    this.bloom = null;
+    this.content?.restore?.();
+    this.post?.rebuild();
     this.applyResolution();
   };
 }
@@ -201,9 +315,9 @@ class NullRenderer implements GameRenderer {
   dispose(): void {}
 }
 
-export function createNebulaRenderer(canvas: HTMLCanvasElement, options: RendererOptions): GameRenderer {
+export function createNebulaRenderer(canvas: HTMLCanvasElement, options: RendererOptions, debug: RendererDebugOptions = {}): GameRenderer {
   try {
-    return new NebulaRenderer(canvas, options);
+    return new NebulaRenderer(canvas, options, debug);
   } catch (error) {
     console.warn('WebGL is not available; the game will run without 3D graphics.', error);
     return new NullRenderer();
@@ -218,4 +332,14 @@ export function rendererView(renderer: GameRenderer): { camera: PerspectiveCamer
 /** Debug / test helper: GPU object counts of a renderer made by createRenderer (null for the fallback). */
 export function rendererMemory(renderer: GameRenderer): RendererMemory | null {
   return renderer instanceof NebulaRenderer ? renderer.memory() : null;
+}
+
+/** Debug / test helper: the screen effects of the last frame (null for the fallback or when the game draws without them). */
+export function rendererPost(renderer: GameRenderer): (PostInfo & { passes: number }) | null {
+  return renderer instanceof NebulaRenderer ? renderer.postInfo() : null;
+}
+
+/** Debug / test helper: plays the hit effect (or the flash) without a race event. */
+export function rendererPulse(renderer: GameRenderer, kind: 'hit' | 'flash', strength?: number): void {
+  if (renderer instanceof NebulaRenderer) renderer.postPulse(kind, strength);
 }

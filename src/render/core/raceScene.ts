@@ -1,8 +1,8 @@
 /** The scene for one race: sky, lights, track, scenery, karts, effects and the camera rig. */
-import { Color, DirectionalLight, FogExp2, HemisphereLight, Scene, type PerspectiveCamera } from 'three';
+import { Color, DirectionalLight, FogExp2, HemisphereLight, Scene, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
-import type { Quality } from '@/core/types';
+import type { Quality, ThemeId } from '@/core/types';
 import { CameraRig } from '../camera/rig';
 import { createEffects, type Effects } from '../fx';
 import { buildScenery, type Scenery } from '../scenery';
@@ -10,14 +10,15 @@ import { createTrackVisual, type TrackVisual } from '../track/trackMesh';
 import { disposeTree } from './dispose';
 import { createKartLayer, type KartLayer } from './kartLayer';
 import { PALETTES } from './palette';
-import { TIERS } from './quality';
-import { createSky, type Sky } from './sky';
+import { createThemeSky, type SkyPart, type ThemeSky } from '../sky';
 
 export interface SceneContent {
   readonly scene: Scene;
   readonly rig: CameraRig | null;
   handleEvents(events: readonly SimEvent[]): void;
   update(alpha: number, dt: number, camera: PerspectiveCamera): void;
+  /** A lost WebGL context came back: repaint whatever was drawn once into a buffer. */
+  restore?(): void;
   dispose(): void;
 }
 
@@ -27,7 +28,35 @@ export interface RaceSceneOptions {
   localKart: number;
   quality: Quality;
   reducedMotion: boolean;
+  /** Paints the sky once at load. */
+  renderer: WebGLRenderer;
 }
+
+/**
+ * How the painted sky and the scenery share each world. The scenery owns celestial bodies and
+ * everything with parallax near the track; the painting owns the far background. Where both
+ * would draw the same thing, the painted one is left out here.
+ */
+interface SkyLook {
+  leaveOut: readonly SkyPart[];
+  brightness: number;
+  /**
+   * Multiplies the scenery's own fog density: those numbers were set against the old, darker fog
+   * colours, and the fog now has the colour of the painted horizon.
+   */
+  fogScale: number;
+  /** What the wet road and the glass mirror: the painting's colours overhead and at the horizon. */
+  reflect: { top: number; horizon: number };
+}
+
+export const SKY_LOOKS: Record<ThemeId, SkyLook> = {
+  // The scenery has its own ringed planet, searchlight pairs and real towers all the way out.
+  megacity: { leaveOut: ['moons', 'beams', 'skyline', 'ground'], brightness: 1, fogScale: 1, reflect: { top: 0x0d1346, horizon: 0x6a2a8c } },
+  // The scenery has the sun, the planet and the moon; the painting is nebulae, galaxy and stars.
+  orbital: { leaveOut: ['sun'], brightness: 1, fogScale: 1, reflect: { top: 0x050818, horizon: 0x0c1836 } },
+  // The scenery has the ringed planet, spores and the terrain out to the hills.
+  alien: { leaveOut: ['moons', 'spores', 'hills', 'ground'], brightness: 1, fogScale: 1, reflect: { top: 0x3a2a9a, horizon: 0x1f8f96 } },
+};
 
 export function createRaceScene(o: RaceSceneOptions): SceneContent {
   const { track, world, localKart, quality } = o;
@@ -35,18 +64,20 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
   const scene = new Scene();
 
   const scenery: Scenery = buildScenery({ track, quality });
-  // An empty scenery group means the theme's builder has not landed yet and its sky is a
-  // generic default: keep the theme palette's own sky so the three worlds still look different.
+  // An empty scenery group means the theme's builder has not landed: nothing to share the sky with.
   const themed = scenery.group.children.length > 0;
-  const fogColor = themed ? scenery.sky.fog : pal.fog;
-  scene.fog = new FogExp2(fogColor, themed ? scenery.sky.fogDensity : pal.fogDensity);
-  scene.background = new Color(fogColor);
-  const sky: Sky = createSky({
-    top: themed ? scenery.sky.top : pal.skyTop,
-    horizon: themed ? scenery.sky.horizon : pal.skyHorizon,
-    bottom: themed ? scenery.sky.fog : pal.skyBottom,
-    stars: pal.stars * TIERS[quality].stars,
+  const look = SKY_LOOKS[track.def.theme] ?? SKY_LOOKS.megacity;
+  const sky: ThemeSky = createThemeSky(track.def.theme, {
+    quality,
+    renderer: o.renderer,
+    reducedMotion: o.reducedMotion,
+    seed: track.def.scenery.seed,
+    leaveOut: themed ? look.leaveOut : [],
+    brightness: look.brightness,
   });
+  // Fog and the clear colour are the painting's horizon, so the far road and scenery fade into the sky.
+  scene.fog = new FogExp2(sky.horizon, themed ? scenery.sky.fogDensity * look.fogScale : pal.fogDensity);
+  scene.background = new Color(sky.horizon);
 
   const hemi = new HemisphereLight(pal.hemiSky, pal.hemiGround, pal.hemiIntensity);
   const sun = new DirectionalLight(pal.sun, pal.sunIntensity);
@@ -54,7 +85,7 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
 
   const trackVisual: TrackVisual = createTrackVisual(track, pal, quality, {
     reducedMotion: o.reducedMotion,
-    sky: themed ? { top: scenery.sky.top, horizon: scenery.sky.horizon } : undefined,
+    sky: look.reflect,
   });
   const karts: KartLayer = createKartLayer(world, localKart, quality);
   scene.add(sky.group, hemi, sun, trackVisual.group, scenery.group, karts.group);
@@ -86,6 +117,10 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
       scenery.update(world.time, dt, camera);
       effects.update(world, localKart, alpha, dt, camera);
       sky.follow(camera.position);
+      sky.update(dt);
+    },
+    restore() {
+      sky.repaint();
     },
     dispose() {
       effects.dispose();

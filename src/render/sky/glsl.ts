@@ -4,7 +4,7 @@
  * Everything is compiled as GLSL ES 3.00. Colours are written as sRGB hex and converted here.
  */
 import { Color } from 'three';
-import type { SkyTheme } from './config';
+import { ALL_SKY_PARTS, type SkyParts, type SkyTheme } from './config';
 
 const scratch = new Color();
 
@@ -209,7 +209,10 @@ vec3 paint(vec3 d, out float mask) {
   float warp = fbm(cp * 2.1 + 4.0);
   float n = fbm(cp + vec3(warp * 0.7, warp * 0.45, 0.0));
   // the clouds part round the big moon, so it is never lost behind the painting
-  float c = smoothstep(0.47, 0.68, n) * (1.0 - 0.9 * smoothstep(0.93, 0.995, dot(d, MEGACITY_MOON)));
+  float c = smoothstep(0.47, 0.68, n);
+  #ifdef PART_MOONS
+  c *= 1.0 - 0.9 * smoothstep(0.93, 0.995, dot(d, MEGACITY_MOON));
+  #endif
   // thinner overhead, where the flat projection would show them hugely magnified
   float fade = smoothstep(0.0, 0.08, h) * (1.0 - 0.75 * smoothstep(0.4, 0.95, e));
   float light = exp(-e * 3.0);
@@ -223,6 +226,7 @@ vec3 paint(vec3 d, out float mask) {
   float cs = smoothstep(0.55, 0.8, cirrus) * smoothstep(0.12, 0.3, e) * 0.35;
   col = mix(col, ${lin(0x4a3a9a)}, cs * (1.0 - c));
   mask = clamp(c * fade + cs * 0.5, 0.0, 1.0);
+  #ifdef PART_SKYLINE
   // the far skyline: three rows of towers standing in the haze, a few windows lit
   float az = atan(d.x, -d.z) / 6.2831853 + 0.5;
   for (int r = 0; r < 3; r++) {
@@ -244,10 +248,13 @@ vec3 paint(vec3 d, out float mask) {
     col = mix(col, wall, tower);
     mask *= 1.0 - tower;
   }
+  #endif
   if (h < 0.0) {
-    // below the horizon: the city seen from above, street lights thinning into the distance
+    // below the horizon: the haze thickens into the dark between the buildings
     float depth = -h;
     col = mix(HORIZON, ${lin(0x120930)}, smoothstep(0.0, 0.4, depth));
+    #ifdef PART_GROUND
+    // the city seen from above, street lights thinning into the distance
     vec2 g = d.xz / (depth + 0.03);
     // lamps thin out with distance, and straight below they would be magnified into discs
     float far = exp(-length(g) * 0.11) * (1.0 - smoothstep(0.16, 0.5, depth));
@@ -257,6 +264,7 @@ vec3 paint(vec3 d, out float mask) {
     float blocks = smoothstep(0.35, 0.65, fbm3(vec3(g * 0.35, 5.0) + uSeed));
     col += (lampCol * l1.x * 0.6 + ${lin(0xffc27a)} * l2.x * 0.4) * far * (0.25 + 0.75 * blocks) * smoothstep(0.01, 0.07, depth);
     col += ${lin(0xb03aa0)} * 0.1 * blocks * far * smoothstep(0.0, 0.1, depth);
+    #endif
     mask = 0.0;
   }
   return col;
@@ -277,10 +285,10 @@ vec3 paint(vec3 d, out float mask) {
   float violet = smoothstep(0.38, 0.72, fbm(q * 1.25 + 2.2 * w + 11.0)) * region2 * NEBULA;
   float thread = 1.0 - abs(2.0 * fbm(q * 2.1 + 2.5 * w2) - 1.0);
   thread = thread * thread * thread;
-  col += ${lin(0x16c8b8)} * teal * (0.1 + 0.42 * thread);
-  col += ${lin(0x7a35f0)} * violet * (0.12 + 0.34 * thread);
-  col += ${lin(0xff4fa0)} * teal * violet * 0.55;
-  col += ${lin(0x2b4cff)} * 0.035 * (region + region2) * w.x;
+  col += NEBULA_A * teal * (0.1 + 0.42 * thread);
+  col += NEBULA_B * violet * (0.12 + 0.34 * thread);
+  col += NEBULA_MIX * teal * violet * 0.55;
+  col += NEBULA_VEIL * 0.035 * (region + region2) * w.x;
   // dark dust in front of the glow
   float dust = smoothstep(0.5, 0.75, fbm(q * 2.4 + 3.0 * w + 21.0));
   col *= 1.0 - 0.55 * dust * clamp(teal + violet, 0.0, 1.0);
@@ -338,6 +346,7 @@ vec3 paint(vec3 d, out float mask) {
   // a faint green glow where the aurora hangs
   col += ${lin(0x2fe0a0)} * 0.05 * smoothstep(0.05, 0.24, e) * (1.0 - smoothstep(0.4, 0.8, e));
   mask = 1.0;
+  #ifdef PART_HILLS
   // far hills fading into the haze
   float ridge = 0.012 + 0.06 * fbm(vec3(ring * 2.1, 3.0) + uSeed);
   float ridge2 = 0.004 + 0.034 * fbm(vec3(ring * 4.3, 9.0) + uSeed);
@@ -346,15 +355,19 @@ vec3 paint(vec3 d, out float mask) {
   col = mix(col, mix(HORIZON, ${lin(0x2b6fa0)}, 0.45 + 2.5 * e), hill * 0.8);
   col = mix(col, HORIZON * (0.82 + 2.0 * e), hill2);
   mask *= 1.0 - hill;
+  #endif
   if (h < 0.0) {
-    // below the horizon: dark ground with pools of glow
+    // below the horizon: the haze sinks into dark ground
     float depth = -h;
     col = mix(HORIZON, ${lin(0x08262c)}, smoothstep(0.0, 0.4, depth));
+    #ifdef PART_GROUND
+    // pools of glow
     vec2 g = d.xz / (depth + 0.04);
     float far = exp(-length(g) * 0.16);
     float pools = smoothstep(0.58, 0.8, fbm(vec3(g * 0.9, 2.0) + uSeed));
     float pools2 = smoothstep(0.6, 0.82, fbm(vec3(g * 1.7, 6.0) + uSeed));
     col += (${lin(0x2dffb0)} * pools * 0.22 + ${lin(0x9a4cff)} * pools2 * 0.2) * far * smoothstep(0.01, 0.08, depth);
+    #endif
     mask = 0.0;
   }
   return col;
@@ -371,9 +384,24 @@ void main() {
 }
 `;
 
-/** The fragment shader that paints one face of a theme's cube map. */
-export function bakeFragment(theme: SkyTheme, horizon: number): string {
+/** The nebula's two gases, the colour where they overlap and the thin veil between them. */
+const NEBULA_COLOURS: Record<'orbital' | 'menu', readonly [number, number, number, number]> = {
+  // Halo Station: teal and violet
+  orbital: [0x16c8b8, 0x7a35f0, 0xff4fa0, 0x2b4cff],
+  // the home screen: magenta and deep blue with amber where they meet, the launch pad's own colours
+  menu: [0xe8358f, 0x2f57ff, 0xffa24a, 0x8a3cff],
+};
+
+/** The fragment shader that paints one face of a theme's cube map, without the parts left out. */
+export function bakeFragment(theme: SkyTheme, horizon: number, parts: SkyParts = ALL_SKY_PARTS): string {
+  const nebula = NEBULA_COLOURS[theme === 'menu' ? 'menu' : 'orbital'];
+  const defines = [parts.moons ? '#define PART_MOONS' : '', parts.skyline ? '#define PART_SKYLINE' : '', parts.ground ? '#define PART_GROUND' : '', parts.hills ? '#define PART_HILLS' : ''].filter(Boolean).join('\n');
   return /* glsl */ `
+${defines}
+#define NEBULA_A ${lin(nebula[0])}
+#define NEBULA_B ${lin(nebula[1])}
+#define NEBULA_MIX ${lin(nebula[2])}
+#define NEBULA_VEIL ${lin(nebula[3])}
 #define HORIZON ${lin(horizon)}
 #define GALAXY_POLE ${vec3(SKY_ART.galaxyPole)}
 #define GALAXY_CORE ${vec3(SKY_ART.galaxyCore)}
