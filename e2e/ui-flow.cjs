@@ -110,7 +110,10 @@ async function main() {
     assert.match(await page.textContent('.nd-toast'), /Link copied/);
     await page.click('.nd-lobby [role="radio"]:has-text("None")');
     assert.equal((await state()).room.settings.fillCpu, false);
+    // Removing someone asks first (e2e/ui-fixes.cjs looks at that closely).
     await page.click('.nd-seat__btn[aria-label="Remove Captain Zoom"]');
+    assert.equal((await state()).room.players.length, 3);
+    await page.click('.nd-remove button.nd-remove__yes');
     assert.equal((await state()).room.players.length, 2);
     await open('screen=lobby&role=guest&players=3');
     assert.equal(

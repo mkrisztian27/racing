@@ -4,7 +4,7 @@
 // reload), turning the phone, and the whole thing with a keyboard only. At the laptop size the race is
 // run to the end (a computer driver at the wheel) to see the results and the three ways on.
 //
-//   node e2e/ui-real-solo.cjs [upright] [sideways] [laptop] [norace] [keys]
+//   node e2e/ui-real-solo.cjs [upright] [sideways] [window] [laptop] [norace] [keys]
 //
 // Screenshots land in e2e/out/ui-real/<size>/solo-*.png.
 
@@ -19,7 +19,7 @@ const settingsOf = async (page) => (await L.readState(page)).settings;
 async function setupJourney(browser, url, size, faults) {
   const problems = [];
   const context = await browser.newContext(L.SIZES[size]);
-  const touch = size !== 'laptop';
+  const touch = L.isPhone(size);
   const turned = size === 'upright' ? L.SIZES.sideways.viewport : L.SIZES.upright.viewport;
   try {
     const page = await L.openGame(context, url, { laps: 1, cpu: 2, autopilot: 1 }, 'home', 'solo', problems);
@@ -42,10 +42,15 @@ async function setupJourney(browser, url, size, faults) {
     await page.waitForSelector('.nd-settings');
     await L.look(page, size, 'solo-02-settings', faults);
     const pick = (group, label) => `.nd-settings [aria-label="${group}"] .nd-seg__opt:has-text("${label}")`;
-    await L.press(page, pick('Touch steering', 'Buttons'));
+    // Touch steering is only offered where there are touch controls to choose between.
+    assert.equal(await page.locator('.nd-settings [aria-label="Touch steering"]').isVisible(), touch);
+    if (touch) await L.press(page, pick('Touch steering', 'Buttons'));
     await L.press(page, pick('Auto-accelerate', 'Off'));
+    assert.deepEqual(
+      await page.locator('.nd-settings [aria-label="Picture quality"] .nd-seg__opt').allTextContents(),
+      ['Auto', 'Low', 'Medium', 'High'],
+    );
     await L.press(page, pick('Picture quality', 'Low'));
-    await L.press(page, '.nd-settings [role="switch"][aria-label="Steering help"]');
     await L.press(page, '.nd-settings [role="switch"][aria-label="Reduced motion"]');
     for (const [label, key] of [
       ['Music volume', 'musicVolume'],
@@ -62,8 +67,8 @@ async function setupJourney(browser, url, size, faults) {
     }
     const changed = await settingsOf(page);
     assert.deepEqual(
-      [changed.touchScheme, changed.autoAccel, changed.quality, changed.steerAssist, changed.reducedMotion],
-      ['buttons', 'off', 'low', true, true],
+      [changed.touchScheme, changed.autoAccel, changed.quality, changed.reducedMotion],
+      [touch ? 'buttons' : 'pad', 'off', 'low', true],
     );
     assert.equal(
       await page.evaluate(() => document.querySelector('.nd-ui').classList.contains('nd-ui--calm')),
@@ -164,6 +169,21 @@ async function setupJourney(browser, url, size, faults) {
     await L.waitForScreen(page, 'race', 90_000);
     assert.equal(await page.locator('.nd-layer--screen > *').count(), 0, 'no menu is left over the race');
     await L.shot(page, size, 'solo-08-race');
+
+    if (!touch) {
+      // One Esc, one step: pause menu, Settings, Esc back to the pause menu (not on into the race), Esc resumes.
+      const overlay = async () => (await L.readState(page)).overlay;
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.nd-pause');
+      await L.press(page, '.nd-pause button:has-text("Settings")');
+      await page.waitForSelector('.nd-settings');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.nd-settings', { state: 'detached' });
+      assert.equal(await overlay(), 'pause', 'Esc in Settings lands on the pause menu');
+      assert.equal((await page.evaluate(() => window.__nd.race())).paused, true, 'and the race is still paused');
+      await page.keyboard.press('Escape');
+      assert.equal(await overlay(), 'none', 'Esc on the pause menu resumes');
+    }
 
     if (size === 'laptop' && !process.argv.includes('norace')) {
       await L.waitForScreen(page, 'results', 420_000);

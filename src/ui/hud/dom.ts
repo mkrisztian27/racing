@@ -82,7 +82,9 @@ export function buildHud(parent: HTMLElement, mapCanvas: HTMLCanvasElement): Hud
   const lapFlashLabel = el('nd-hud-lapflash-label', lapFlash);
   const lapFlashTime = el('nd-hud-lapflash-time', lapFlash);
   el('nd-hud-spectating', centre, 'SPECTATING');
-  el('nd-hud-host', centre, 'Connection to host lost');
+  // Shown after two seconds of silence, which is usually a stall that passes: "lost" is only said
+  // (by the game, on the home screen) once the connection has really gone.
+  el('nd-hud-host', centre, 'Waiting for the host…');
 
   const mapBox = el('nd-hud-map', root);
   mapBox.append(mapCanvas);

@@ -118,7 +118,7 @@
 }
 
 .nd-hud-lap-label {
-  font-size: 0.78em;
+  font-size: max(12px, 0.78em);
   color: var(--cyan);
   letter-spacing: 0.06em;
 }
@@ -216,7 +216,7 @@
 }
 
 .nd-hud-item-name {
-  font-size: 0.74em;
+  font-size: max(12px, 0.74em);
   white-space: nowrap;
   text-shadow:
     0 1px 0 var(--ink),
@@ -241,7 +241,7 @@
   gap: 3px;
   font-style: normal;
   font-weight: 700;
-  font-size: 0.86em;
+  font-size: max(12px, 0.86em);
 }
 
 .nd-hud-feed-line {
@@ -303,7 +303,7 @@
 }
 
 .nd-hud-lapflash-label {
-  font-size: 0.72em;
+  font-size: max(12px, 0.72em);
   color: var(--cyan);
   letter-spacing: 0.06em;
 }
@@ -331,7 +331,7 @@
 }
 
 .nd-hud-spectating {
-  font-size: 0.82em;
+  font-size: max(12px, 0.82em);
   color: var(--ink);
   background: var(--cyan);
 }

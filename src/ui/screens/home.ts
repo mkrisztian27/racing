@@ -1,5 +1,5 @@
 /** Title screen: who you are, and the two ways to play. */
-import { art, button, el, setShown, setText } from '../components/dom';
+import { art, button, el, enterFullscreen, setShown, setText } from '../components/dom';
 import { ICON } from '../components/icons';
 import { profileBlock } from '../components/pilot-picker';
 import type { ViewFactory } from './types';
@@ -17,6 +17,7 @@ export const homeScreen: ViewFactory = ({ actions, get }) => {
   const joinLabel = el('span', '');
   const join = button([art(ICON.flag), joinLabel], 'hot', () => {
     const code = get().joinCode;
+    enterFullscreen(get().isTouch);
     if (code) actions.joinRoom(code);
   });
   const settings = button([art(ICON.gear), el('span', '', 'Settings')], 'ghost', () =>
@@ -41,6 +42,7 @@ export const homeScreen: ViewFactory = ({ actions, get }) => {
       profile.update(state);
       // Someone who came by link and backed out can still get into that race from here.
       setShown(join, state.joinCode !== null);
+      root.classList.toggle('nd-home--link', state.joinCode !== null);
       setText(joinLabel, state.joinCode ? `Join race ${state.joinCode}` : '');
     },
     primary: () => (get().joinCode ? join : solo),

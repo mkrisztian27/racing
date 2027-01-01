@@ -35,6 +35,7 @@
   grid-template-columns: 84px minmax(0, 1fr);
   align-items: stretch;
   min-height: clamp(54px, 10.5vh, 84px);
+  min-height: clamp(54px, 10.5dvh, 84px);
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -159,7 +160,7 @@
   flex: 1;
 }
 
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-setup__panel {
     max-width: 720px;
   }
@@ -224,5 +225,15 @@
   }
   .nd-setup__foot > .nd-btn {
     flex: 0 1 420px;
+  }
+}
+
+/* The lowest screens (a 320 px high phone on its side). */
+@media (max-height: 330px) and (min-width: 480px) {
+  .nd-setup .nd-track {
+    min-height: 44px;
+  }
+  .nd-setup .nd-track__blurb {
+    display: none; /* the name, the difficulty and the best lap stay */
   }
 }

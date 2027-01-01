@@ -6,7 +6,8 @@
 export interface MenuNavOptions {
   /** The layer that currently takes input (the open overlay, else the screen), or null for none. */
   scope(): HTMLElement | null;
-  back(): void;
+  /** Esc / B. Returns true when the view on show had something to go back from. */
+  back(): boolean;
   /** Enter with nothing focused. */
   enter(): void;
 }
@@ -71,8 +72,13 @@ export function createMenuNav(options: MenuNavOptions): MenuNav {
     const inField = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
     switch (event.key) {
       case 'Escape':
-        event.preventDefault();
-        options.back();
+        // One Esc, one step back. Where a view took it (Settings opened from the pause menu closes
+        // to the pause menu) the driving keys' listener on the window must not see the same press
+        // and toggle the pause menu as well.
+        if (options.back()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
         return;
       case 'Enter':
         // A focused button presses itself; this is for Enter on a bare screen.

@@ -46,6 +46,7 @@
   align-items: center;
   column-gap: 7px;
   height: clamp(38px, 6.6vh, 56px);
+  height: clamp(38px, 6.6dvh, 56px);
   padding: 0 10px 0 6px;
   border-left: 4px solid var(--seat);
   border-radius: 12px;
@@ -144,7 +145,7 @@
   }
 }
 
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-results__panel {
     max-width: 760px;
   }
@@ -165,6 +166,7 @@
   }
   .nd-result {
     height: clamp(38px, 12.5vh, 46px);
+    height: clamp(38px, 12.5dvh, 46px);
   }
   .nd-results--cup .nd-result {
     grid-template-columns: 2.5em auto minmax(0, 1fr) auto auto auto;

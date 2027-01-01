@@ -1,5 +1,5 @@
 /** The card a friend sees after tapping a shared link. */
-import { art, button, el, setShown, setText } from '../components/dom';
+import { art, button, el, enterFullscreen, setShown, setText } from '../components/dom';
 import { ICON } from '../components/icons';
 import { profileBlock } from '../components/pilot-picker';
 import type { ViewFactory } from './types';
@@ -13,6 +13,8 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
 
   const join = button([art(ICON.flag), el('span', '', 'Join')], 'primary', () => {
     const roomCode = get().joinCode;
+    // The one tap a friend makes before racing: it is also the gesture that may take the whole screen.
+    enterFullscreen(get().isTouch);
     if (roomCode) actions.joinRoom(roomCode);
   });
   const statusText = el('p', 'nd-join__status');

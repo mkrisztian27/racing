@@ -54,7 +54,7 @@
   font-size: 0; /* still selected and copied with the rest */
 }
 /* Upright phones have no room for both lines: the link is worth more than the hint. */
-@media (max-width: 899px) and (min-height: 481px) {
+@media (max-width: 479px), (min-height: 481px) and (max-width: 559px), (min-height: 700px) and (max-width: 899px) {
   .nd-lobby--link .nd-lobby__invite > .nd-lobby__hint {
     display: none;
   }
@@ -95,7 +95,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: clamp(34px, 5.8vh, 56px);
+  height: clamp(32px, 5vh, 56px);
+  height: clamp(32px, 5dvh, 56px);
   padding: 0 4px 0 8px;
   border-radius: 12px;
   border-left: 4px solid var(--seat);
@@ -166,10 +167,43 @@
   box-shadow: none;
 }
 .nd-seat__btn::after {
-  /* the drawing is small, the target is not */
+  /* The drawing is small, the target is not: 44 px wide and the full height of its row. It never
+     reaches into the row above or below. */
   content: '';
   position: absolute;
-  inset: -3px -8px -3px -10px;
+  inset: 0 -8px 0 -12px;
+}
+
+/* Phones: the empty seats fold into one line ("+ 5 CPU racers"), so the racers who are here get
+   rows tall enough for a thumb. With seven or eight racers the rows are slim again. */
+.nd-seat[data-kind='cpu']:not(.nd-seat--rest),
+.nd-seat[data-kind='open']:not(.nd-seat--rest),
+.nd-seat--none {
+  display: none;
+}
+.nd-seat--rest {
+  justify-content: center;
+  border-left-width: 0;
+  padding: 0 8px;
+}
+.nd-seats:not(.nd-seats--crowd) .nd-seat {
+  height: clamp(44px, 6.6vh, 56px);
+  height: clamp(44px, 6.6dvh, 56px);
+}
+
+/* ---- "Remove Name?" ---- */
+.nd-remove__note {
+  margin: 0;
+  color: var(--dim);
+}
+.nd-remove__buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--gap);
+  padding-bottom: 4px;
+}
+.nd-remove .nd-heading {
+  overflow-wrap: anywhere;
 }
 .nd-seat__btn > .nd-art {
   width: 16px;
@@ -227,7 +261,7 @@
   opacity: 0.9;
 }
 
-@media (max-height: 620px) and (max-width: 480px) {
+@media (max-height: 620px) and (max-width: 479px), (min-height: 481px) and (max-height: 620px) and (max-width: 559px) {
   .nd-lobby {
     --tap: 42px;
   }
@@ -240,6 +274,16 @@
   .nd-seat {
     height: 32px;
   }
+  .nd-seats:not(.nd-seats--crowd) .nd-seat {
+    height: 44px;
+  }
+  .nd-lobby__panel {
+    gap: 6px;
+  }
+  /* Options are drawn 36 px high in a 42 px row; the target is 44. */
+  .nd-lobby .nd-seg__opt::after {
+    inset: -4px 0;
+  }
   .nd-lobby .nd-track {
     min-height: 48px;
   }
@@ -247,7 +291,7 @@
     display: none;
   }
   .nd-lobby__link {
-    padding: 2px 6px;
+    padding: 1px 6px;
   }
   .nd-lobby__invite,
   .nd-lobby__start {
@@ -257,7 +301,7 @@
 }
 
 /* Sideways phones and anything wider: racers, settings and the go-buttons side by side. */
-@media (max-height: 480px), (min-width: 900px) and (min-height: 600px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px), (min-width: 900px) and (min-height: 600px) {
   .nd-lobby__panel {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.62fr);
@@ -289,7 +333,7 @@
     padding: 0 8px;
   }
 }
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-lobby .nd-bar {
     min-height: 40px;
   }
@@ -308,15 +352,27 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 3px;
   }
-  .nd-seat {
-    /* Eight rows share what is left under the bar, also when a home bar takes some of the height:
-       92 px is the bar, the panel's padding and the gaps between the rows. */
-    height: clamp(
-      24px,
-      calc((100vh - max(var(--edge), var(--safe-top)) - max(var(--edge), var(--safe-bottom)) - 92px) / 8),
-      34px
+  .nd-seats .nd-seat,
+  .nd-seats:not(.nd-seats--crowd) .nd-seat {
+    /* The rows share what is left under the bar, also when a home bar or the browser's own bars
+       take some of the height (dvh is what can be seen; vh is for browsers without it): 71 px is
+       the bar and the panel's padding, then 3 px between rows. Up to five rows are 44 px or more
+       on a 320 px high screen. */
+    --room: calc(
+      100vh - max(var(--edge), var(--safe-top)) - max(var(--edge), var(--safe-bottom)) - 71px -
+        (var(--rows, 8) - 1) * 3px
     );
+    height: clamp(24px, calc(var(--room) / var(--rows, 8)), 48px);
     border-radius: 9px;
+  }
+  @supports (height: 100dvh) {
+    .nd-seats .nd-seat,
+    .nd-seats:not(.nd-seats--crowd) .nd-seat {
+      --room: calc(
+        100dvh - max(var(--edge), var(--safe-top)) - max(var(--edge), var(--safe-bottom)) - 71px -
+          (var(--rows, 8) - 1) * 3px
+      );
+    }
   }
   .nd-seat .nd-avatar {
     --av: 21px;
@@ -344,6 +400,19 @@
     --tap: 44px;
   }
 }
+/* The smallest phones held sideways (568x320): the race settings need the width more than the names do. */
+@media (max-height: 480px) and (min-width: 480px) and (max-width: 640px) {
+  .nd-lobby__panel {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.62fr);
+    column-gap: var(--gap);
+  }
+  .nd-lobby .nd-track__body {
+    padding: 4px 4px 5px;
+  }
+  .nd-lobby .nd-track__name {
+    letter-spacing: -0.02em;
+  }
+}
 @media (min-width: 900px) and (min-height: 600px) {
   .nd-lobby__panel {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.62fr);
@@ -352,7 +421,16 @@
   .nd-seats {
     gap: 8px;
   }
-  .nd-seat {
+  /* Room for the whole starting grid: all eight seats, two by two. */
+  .nd-seat[data-kind='cpu']:not(.nd-seat--rest),
+  .nd-seat[data-kind='open']:not(.nd-seat--rest) {
+    display: flex;
+  }
+  .nd-seat--rest {
+    display: none;
+  }
+  .nd-seats .nd-seat,
+  .nd-seats:not(.nd-seats--crowd) .nd-seat {
     height: 60px;
     padding: 0 10px 0 12px;
     border-radius: 16px;
@@ -373,12 +451,18 @@
 .nd-loading {
   background: radial-gradient(ellipse at center, rgba(7, 10, 26, 0.55), rgba(7, 10, 26, 0.9));
 }
-.nd-loading__box {
+.nd-loading__box,
+.nd-loading__status {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 16px;
   text-align: center;
+}
+.nd-loading__cancel {
+  min-width: 140px;
+  margin-top: 8px;
+  color: var(--text);
 }
 .nd-loading__track {
   font-size: 1.7em;

@@ -74,12 +74,20 @@
 
   .nd-hud.is-spectating:not(.is-finished) .nd-hud-standings {
     grid-template-columns: minmax(0, 160px);
-    font-size: 0.82em;
+    font-size: max(12px, 0.82em);
     gap: 2px;
   }
 
   .nd-hud.is-spectating:not(.is-finished) .nd-hud-standing {
     padding: 2px 7px;
+  }
+}
+
+/* ---- a sideways phone under a tall address bar: the map stays clear of the Item button ---- */
+
+@media (max-height: 319px) {
+  .nd-hud {
+    --h-map: 64px;
   }
 }
 
@@ -168,7 +176,7 @@
   .nd-hud.is-spectating:not(.is-finished) .nd-hud-standings {
     top: calc(var(--h-top) + 92px);
     grid-template-columns: minmax(0, 150px);
-    font-size: 0.82em;
+    font-size: max(12px, 0.82em);
   }
 }
 

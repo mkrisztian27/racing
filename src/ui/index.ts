@@ -20,7 +20,17 @@ import './styles/overlays.css';
 import type { AppState, Overlay, Screen } from '@/core/app';
 import type { MountUi } from '@/core/view';
 import { el } from './components/dom';
-import { howToIsDue, leftRoom, toastTime, toastToShow } from './components/moments';
+import {
+  AFTER_RACE_HOLD_MS,
+  cameFromRace,
+  holdIsOver,
+  howToIsDue,
+  TURN_HINT,
+  turnHintIsDue,
+  leftRoom,
+  toastTime,
+  toastToShow,
+} from './components/moments';
 import { createMenuNav } from './components/nav';
 import { createToast } from './components/toast';
 import { createHud } from './hud';
@@ -94,6 +104,23 @@ function slot<K extends string>(
   };
 }
 
+/** Remembered on the device, next to the game's own settings but owned by this layer. */
+const TURN_HINT_KEY = 'nebula-dash.turn-hint';
+function turnHintSeen(): boolean {
+  try {
+    return window.localStorage.getItem(TURN_HINT_KEY) !== null;
+  } catch {
+    return true; // no storage: never nag
+  }
+}
+function markTurnHintSeen(): void {
+  try {
+    window.localStorage.setItem(TURN_HINT_KEY, '1');
+  } catch {
+    // private mode: the hint may show again next visit
+  }
+}
+
 export const mountUi: MountUi = (root, store, actions) => {
   const hudLayer = el('div', 'nd-layer nd-layer--hud');
   const screenLayer = el('div', 'nd-layer nd-layer--screen');
@@ -119,16 +146,58 @@ export const mountUi: MountUi = (root, store, actions) => {
   const overlays = slot(overlayLayer, OVERLAYS, ctx);
   const top = (): View | null => overlays.view ?? screens.view;
 
+  // After a race the screen that follows takes no press for a moment (see AFTER_RACE_HOLD_MS):
+  // the keys and thumbs that were driving must not press "Race again" before it has been read.
+  let heldSince: number | null = null;
+  let holdTimer = 0;
+  const pressKeys = new Set<string>();
+  const isPressKey = (event: KeyboardEvent): boolean =>
+    event.key === 'Enter' || event.key === ' ' || event.code === 'Space' || event.code === 'NumpadEnter';
+
   const nav = createMenuNav({
-    scope: () => top()?.el ?? null,
-    back: () => top()?.back?.(),
+    scope: () => (heldSince === null ? (top()?.el ?? null) : null),
+    back: () => {
+      const view = top();
+      if (!view?.back) return false;
+      view.back();
+      return true;
+    },
     enter: () => top()?.primary?.()?.click(),
   });
+
+  function releaseHold(): void {
+    if (disposed || heldSince === null) return;
+    window.clearTimeout(holdTimer);
+    if (!holdIsOver(performance.now() - heldSince, pressKeys.size)) {
+      holdTimer = window.setTimeout(releaseHold, 250);
+      return;
+    }
+    heldSince = null;
+    const state = store.get();
+    ui.classList.remove('nd-ui--hold');
+    screenLayer.inert = state.overlay !== 'none';
+    if (!state.isTouch) top()?.primary?.()?.focus({ preventScroll: true });
+  }
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (isPressKey(event)) pressKeys.add(event.code || event.key);
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (!isPressKey(event)) return;
+    pressKeys.delete(event.code || event.key);
+    // Not in the same turn as the key-up: the browser's own "click the focused button" comes first.
+    if (heldSince !== null) window.setTimeout(releaseHold, 60);
+  };
+  const onBlur = (): void => pressKeys.clear();
+  // Capture: the race's own key handling may stop these on their way up.
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', onBlur);
 
   let offeredHowTo = false;
   let hostShared = false;
   let shownToast: string | null = null;
   let lastMode: AppState['mode'] = store.get().mode;
+  let lastScreen: Screen = store.get().screen;
   let leftRoomAt: number | null = null;
   let disposed = false;
 
@@ -154,8 +223,25 @@ export const mountUi: MountUi = (root, store, actions) => {
     const screenChanged = screens.show(state.screen, state);
     const overlayChanged = overlays.show(state.overlay, state);
     hud.setVisible(state.screen === 'race');
-    // While an overlay is open the screen under it takes no focus and no clicks.
-    screenLayer.inert = state.overlay !== 'none';
+    if (screenChanged) {
+      if (
+        turnHintIsDue(lastScreen, state.screen, {
+          isTouch: state.isTouch,
+          upright: window.innerHeight > window.innerWidth,
+          seen: turnHintSeen(),
+        })
+      ) {
+        markTurnHintSeen();
+        toast.show(TURN_HINT);
+      }
+      window.clearTimeout(holdTimer);
+      heldSince = cameFromRace(lastScreen, state.screen) ? performance.now() : null;
+      if (heldSince !== null) holdTimer = window.setTimeout(releaseHold, AFTER_RACE_HOLD_MS + 20);
+      ui.classList.toggle('nd-ui--hold', heldSince !== null);
+      lastScreen = state.screen;
+    }
+    // While an overlay is open, or the hold after a race lasts, the screen takes no focus and no clicks.
+    screenLayer.inert = state.overlay !== 'none' || heldSince !== null;
 
     // Each message from the game is shown once: without this a message that is still in the state
     // would pop up again at every later change (a friend joining, a setting).
@@ -170,7 +256,7 @@ export const mountUi: MountUi = (root, store, actions) => {
 
     // Keyboard and gamepad players get a sensible starting point; on touch a focus ring would
     // only be noise (and focusing a field would pop the on-screen keyboard).
-    if ((screenChanged || overlayChanged) && !state.isTouch) {
+    if ((screenChanged || overlayChanged) && !state.isTouch && heldSince === null) {
       top()?.primary?.()?.focus({ preventScroll: true });
     }
 
@@ -186,6 +272,10 @@ export const mountUi: MountUi = (root, store, actions) => {
     setTrack: (track) => hud.setTrack(track),
     dispose() {
       disposed = true;
+      window.clearTimeout(holdTimer);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
       unsubscribe();
       nav.dispose();
       screens.dispose();

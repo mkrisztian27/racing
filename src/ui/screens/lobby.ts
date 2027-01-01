@@ -2,7 +2,7 @@
 import { MAX_PLAYERS, type LobbyPlayer } from '@/core/net';
 import type { AppState } from '@/core/app';
 import { avatar, seatColor, setAvatar } from '../components/avatar';
-import { art, button, el, setShown, setStyleVar, setText } from '../components/dom';
+import { art, button, el, enterFullscreen, setShown, setStyleVar, setText } from '../components/dom';
 import { ICON } from '../components/icons';
 import { guestWaitingText, splitLink } from '../components/moments';
 import { profileBlock } from '../components/pilot-picker';
@@ -25,7 +25,11 @@ interface SeatRow {
   patch(player: LobbyPlayer | null, state: AppState): void;
 }
 
-function seatRow(seat: number, ctx: UiContext, editProfile: () => void): SeatRow {
+function seatRow(
+  seat: number,
+  editProfile: () => void,
+  askRemove: (playerId: string, name: string) => void,
+): SeatRow {
   const portrait = avatar('pix', seat);
   const name = el('span', 'nd-seat__name');
   const host = art(ICON.crown, 'nd-seat__host');
@@ -34,7 +38,9 @@ function seatRow(seat: number, ctx: UiContext, editProfile: () => void): SeatRow
   host.setAttribute('aria-label', 'Host');
   const offline = art(ICON.offline, 'nd-seat__offline');
   let playerId = '';
-  const kick = button(art(ICON.kick), 'icon', () => ctx.actions.kick(playerId));
+  let playerName = '';
+  // Removing someone is for good (they cannot come back to this room), so this only asks.
+  const kick = button(art(ICON.kick), 'icon', () => askRemove(playerId, playerName));
   kick.classList.add('nd-seat__btn');
   const edit = button(art(ICON.pencil), 'icon', editProfile);
   edit.classList.add('nd-seat__btn');
@@ -54,6 +60,7 @@ function seatRow(seat: number, ctx: UiContext, editProfile: () => void): SeatRow
       setShown(face, player !== null);
       if (player) {
         playerId = player.id;
+        playerName = player.name;
         setAvatar(portrait, player.pilot, seat);
         kick.setAttribute('aria-label', `Remove ${player.name}`);
       }
@@ -119,17 +126,63 @@ export const lobbyScreen: ViewFactory = (ctx) => {
     done.focus({ preventScroll: true });
   };
 
+  // Removing a friend cannot be undone in this room, and the button is small: ask first, by name,
+  // with two large buttons. Cancel is the one under the thumb (and under Enter).
+  let removeId = '';
+  const removeSheet = el('div', 'nd-sheet nd-remove');
+  const removeTitle = el('h2', 'nd-heading');
+  const closeRemove = (): void => {
+    removeId = '';
+    setShown(removeSheet, false);
+  };
+  const keep = button('Cancel', 'primary', closeRemove);
+  const remove = button('Remove', 'hot', () => {
+    const id = removeId;
+    closeRemove();
+    if (id) actions.kick(id);
+  });
+  remove.classList.add('nd-remove__yes');
+  removeSheet.append(
+    el(
+      'div',
+      'nd-panel nd-sheet__card',
+      removeTitle,
+      el('p', 'nd-remove__note', 'They will not be able to come back to this room.'),
+      el('div', 'nd-remove__buttons', remove, keep),
+    ),
+  );
+  removeSheet.hidden = true;
+  removeSheet.setAttribute('role', 'alertdialog');
+  removeSheet.addEventListener('click', (event) => {
+    if (event.target === removeSheet) closeRemove();
+  });
+  const askRemove = (playerId: string, name: string): void => {
+    if (!playerId) return;
+    removeId = playerId;
+    setText(removeTitle, `Remove ${name}?`);
+    setShown(removeSheet, true);
+    keep.focus({ preventScroll: true });
+  };
+
   const seats: SeatRow[] = [];
   const list = el('ul', 'nd-seats');
   for (let seat = 0; seat < MAX_PLAYERS; seat++) {
-    const row = seatRow(seat, ctx, openSheet);
+    const row = seatRow(seat, openSheet, askRemove);
     seats.push(row);
     list.append(row.el);
   }
+  // Where the list is tight (phones) the empty seats fold into one line, and the racers who are
+  // here get rows tall enough to tap. Large screens show all eight seats (see lobby.css).
+  const restText = el('span', 'nd-seat__name');
+  const restRow = el('li', 'nd-seat nd-seat--rest', restText);
+  list.append(restRow);
 
   const form = raceSettingsForm(actions, { withFill: true });
   const startLabel = el('span', '');
-  const start = button([art(ICON.flag), startLabel], 'primary', () => actions.startRace());
+  const start = button([art(ICON.flag), startLabel], 'primary', () => {
+    enterFullscreen(ctx.get().isTouch);
+    actions.startRace();
+  });
   start.classList.add('nd-btn--big');
   const waitingText = el('span', '');
   const waiting = el('p', 'nd-lobby__waiting', el('span', 'nd-spinner'), waitingText);
@@ -154,6 +207,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       el('div', 'nd-lobby__start', start, waiting),
     ),
     sheet,
+    removeSheet,
   );
 
   let canStart = false;
@@ -172,6 +226,20 @@ export const lobbyScreen: ViewFactory = (ctx) => {
 
       const bySeat = new Map(room.players.map((p) => [p.seat, p]));
       seats.forEach((row, seat) => row.patch(bySeat.get(seat) ?? null, state));
+      const empty = MAX_PLAYERS - bySeat.size;
+      setText(
+        restText,
+        room.settings.fillCpu
+          ? `+ ${empty} CPU ${empty === 1 ? 'racer' : 'racers'}`
+          : `${empty} open ${empty === 1 ? 'seat' : 'seats'}`,
+      );
+      restRow.dataset.kind = room.settings.fillCpu ? 'cpu' : 'open';
+      restRow.classList.toggle('nd-seat--none', empty === 0);
+      const rows = bySeat.size + (empty > 0 ? 1 : 0);
+      setStyleVar(list, '--rows', String(rows));
+      list.classList.toggle('nd-seats--crowd', rows > 6);
+      // The friend being asked about has left by themselves: nothing to confirm any more.
+      if (removeId && !room.players.some((p) => p.id === removeId)) closeRemove();
       form.update(state);
       profile.update(state);
 
@@ -201,9 +269,12 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       );
       setShown(hint, hint.textContent !== '');
     },
-    primary: () => (!sheet.hidden ? done : canStart ? start : null),
-    // Esc only closes the sheet: leaving a room full of friends should take a deliberate tap.
-    back: () => closeSheet(),
+    primary: () => (!removeSheet.hidden ? keep : !sheet.hidden ? done : canStart ? start : null),
+    // Esc only closes the sheets: leaving a room full of friends should take a deliberate tap.
+    back: () => {
+      if (!removeSheet.hidden) closeRemove();
+      else closeSheet();
+    },
     dispose: () => window.clearTimeout(labelTimer),
   };
 };
