@@ -78,6 +78,8 @@ function traceScreens(page) {
 function screenTrace(page, reset = false) {
   return page.evaluate((again) => {
     const seen = window.__screens.slice();
+    // The sampler may not have run since the last change.
+    if (seen[seen.length - 1] !== window.__nd.phase) seen.push(window.__nd.phase);
     if (again) window.__screens = [window.__nd.phase];
     return seen;
   }, reset);

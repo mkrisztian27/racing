@@ -22,6 +22,7 @@ const {
   screenTrace,
   clickButton,
 } = require('./lib/game.cjs');
+const { watchResources, readResources, assertNoGrowth } = require('./lib/leaks.cjs');
 
 const CUP = ['megacity', 'orbital', 'alien'];
 const POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -61,6 +62,7 @@ run(async ({ browser, url }) => {
       await clickButton(page, 'Got it!');
       assert.equal((await readState(page)).overlay, 'none');
       await clickButton(page, 'Nebula Cup');
+      const heldBefore = await readResources(page);
       let state = await readState(page);
       assert.equal(state.room.settings.mode, 'cup', 'the mode switch chooses the cup');
       await clickButton(page, 'Start the cup');
@@ -191,6 +193,11 @@ run(async ({ browser, url }) => {
       assert.equal(state.room.cup, null, 'the cup is over');
       assert.equal(state.room.settings.mode, 'cup', 'the setup screen remembers the cup was chosen');
       assert.equal(await readRace(page), null);
+      // Back where the cup began: three races, two drafts and a podium left nothing running.
+      await page.waitForTimeout(600);
+      // (Elements are not compared: this was the first visit to the race, results, draft and podium
+      // screens, and the UI keeps what it has built. flow-solo.cjs compares round against round.)
+      assertNoGrowth(heldBefore, await readResources(page), 'after the cup', Infinity);
 
       const screens = (await screenTrace(page)).filter((s) => s !== 'loading');
       assert.deepEqual(
@@ -216,5 +223,6 @@ run(async ({ browser, url }) => {
         `cup: ${[...points].map(([id, p]) => `${id} ${p} pts [${(upgrades.get(id) || []).join(', ')}]`).join(' | ')}`,
       );
     },
+    { initScript: watchResources },
   );
 });

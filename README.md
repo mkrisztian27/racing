@@ -36,6 +36,11 @@ npm run format     # format everything with Prettier
   | `node e2e/solo-render.cjs [track]` | A race with drawing on at three screen sizes. Look at the pictures it saves in `e2e/out/`.  |
   | `node e2e/solo-errors.cjs`         | An error, a rejected promise and lost graphics each put up the "Something went wrong" card. |
   | `node e2e/solo-hidden-loop.cjs`    | The game loop keeps its rate from a worker timer while the page is hidden.                  |
+  | `node e2e/flow-solo.cjs`           | Five rounds of home → setup → race → results → home by real clicks; nothing piles up.       |
+  | `node e2e/flow-cup.cjs`            | A whole Nebula Cup: points, the upgrade draft, upgrades on the karts, the podium.           |
+  | `node e2e/flow-robust.cjs`         | Saved settings and damaged saves, no storage, a hidden page, a failing frame, URL switches. |
+
+  The two `flow-` races run in real time with the computer driving: about five minutes each.
 
 ### Test and debug switches
 
@@ -56,7 +61,7 @@ Add these to the page address; none of them is needed to play.
 | `transport=local` `host=1` | Multiplayer between tabs of one browser; `host=1` opens a room at once.       |
 | `r=CODE`                   | What a share link carries: opens the join card for that room.                 |
 
-`window.__nd` is the hook the browser tests use: `phase` (the current screen), `state()` (the app state), `race()` (`null`, or race time, phase, your kart and every kart's lap, progress, rank and position), `fps`, `errors`, `diagnostics()` and `actions` (everything a button can do: `actions.openSolo()`, `actions.startRace()`, `actions.pause()` …).
+`window.__nd` is the hook the browser tests use: `phase` (the current screen), `state()` (the app state), `race()` (`null`, or race time, phase, your kart and every kart's entrant, upgrades, lap, progress, rank, speed, item and position), `fps`, `errors`, `diagnostics()` and `actions` (everything a button can do: `actions.openSolo()`, `actions.startRace()`, `actions.pause()` …).
 
 ## Publishing
 
