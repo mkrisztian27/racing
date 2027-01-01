@@ -1,6 +1,8 @@
 /**
- * Surface preview: the real track meshes of the three worlds with the surface shaders on them,
- * seen from chase height, and nothing else of the game. Serve the repository root with Vite and
+ * Surface preview: the track exactly as the game builds it (track/trackMesh.ts with the surface
+ * shaders), seen from chase height at a race time of your choosing, and nothing else of the game.
+ * Because the time is a parameter, two pictures a fraction of a second apart show which way
+ * things flow and how fast they pulse. Serve the repository root with Vite and
  * open /tools/surface-preview/index.html. Query parameters:
  *
  *   track=megacity|orbital|alien
@@ -11,18 +13,17 @@
  *   quality=low|medium|high
  *   time=<seconds>        race time shown (default 12.3)
  *   pause=1               draw a few frames, then stop
- *   old=1                 today's materials (track/trackMesh.ts) to compare against
  *   reduced=1             reduced motion
  *   taken=1               every second item box was just taken (shows the pop)
+ *   warm=<frames>         simulation steps run before the picture (default 6; 40 shows a taken box's ghost)
  *   scenery=1             add the world's scenery
  *   back, up, d, look     camera: metres behind the kart, above the road, to the right; metres ahead it looks at
  *   hide=a,b              hide objects by name or material name (startLine, itemBoxes, hazards, surface-pads, ...)
- *   bare=1                drop the optional vertex attributes (what a one-line material swap gives)
  *   hud=0                 hide the label
  *
  * Scripts read window.__sp.
  */
-import { BufferAttribute, BufferGeometry, Color, DirectionalLight, FogExp2, Group, HemisphereLight, Mesh, NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderer } from 'three';
 import { SURF_GLASS, SURF_LAUNCH, SURF_LOWGRAV, SURF_ROUGH, SURF_TUNNEL, EDGE_OPEN, makeFrame, type TrackRuntime } from '@/core/track';
 import type { IWorld } from '@/core/sim';
 import type { Quality, TrackId } from '@/core/types';
@@ -30,8 +31,6 @@ import { createBloom, type Bloom } from '@/render/core/bloom';
 import { PALETTES } from '@/render/core/palette';
 import { createSky } from '@/render/core/sky';
 import { buildScenery } from '@/render/scenery';
-import { createSurfaceItemBoxes, createSurfaceHazards, createStartLine, createSurfaceKit, createSurfaceTrackVisual } from '@/render/surface';
-import { buildTrackGeometry } from '@/render/track/geometry';
 import { createTrackVisual } from '@/render/track/trackMesh';
 import { buildTrack } from '@/sim/track/build';
 import { TRACK_DEFS } from '@/tracks';
@@ -48,7 +47,6 @@ const flag = (name: string): boolean => params.get(name) === '1';
 
 const trackName = oneOf<TrackId>(params.get('track'), ['megacity', 'orbital', 'alien'], 'megacity');
 const quality = oneOf<Quality>(params.get('quality'), ['low', 'medium', 'high'], 'high');
-const old = flag('old');
 const paused = flag('pause');
 const reduced = flag('reduced');
 const time = num('time', 12.3);
@@ -159,58 +157,10 @@ function run(): void {
 
   const world = { time, boxTimers: new Float32Array(track.itemBoxes.length) };
   if (flag('taken')) for (let i = 0; i < world.boxTimers.length; i += 2) world.boxTimers[i] = 3;
-  let update: (dt: number) => void;
-  let triangles = 0;
-  if (old) {
-    const visual = createTrackVisual(track, pal);
-    scene.add(visual.group);
-    triangles = visual.triangles;
-    update = (dt) => visual.update(world as unknown as IWorld, dt);
-  } else if (flag('bare')) {
-    // the kit's materials on meshes bound exactly as track/trackMesh.ts binds them today
-    const kit = createSurfaceKit(def.theme, pal, quality, { reducedMotion: reduced });
-    const data = buildTrackGeometry(track, pal);
-    const group = new Group();
-    const add = (mesh: typeof data.road, kind: 'road' | 'lit' | 'flat', material: Mesh['material'], order = 0): void => {
-      if (mesh.indices.length === 0) return;
-      const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(mesh.positions, 3));
-      if (kind === 'road') {
-        g.setAttribute('aRoad', new BufferAttribute(mesh.uvs, 4));
-        g.setAttribute('aSurf', new BufferAttribute(mesh.extras, 4));
-      } else {
-        g.setAttribute('color', new BufferAttribute(mesh.colors, 3));
-        if (kind === 'lit') g.setAttribute('normal', new BufferAttribute(mesh.normals, 3));
-      }
-      g.setIndex(new BufferAttribute(mesh.indices, 1));
-      const object = new Mesh(g, material);
-      object.renderOrder = order;
-      group.add(object);
-      triangles += mesh.indices.length / 3;
-    };
-    add(data.road, 'road', kit.road);
-    add(data.roadBranch, 'road', kit.roadBranch);
-    add(data.body, 'lit', kit.body);
-    add(data.neon, 'flat', kit.neon);
-    add(data.decal, 'flat', kit.decal);
-    add(data.boostPads, 'road', kit.pads);
-    add(data.glass, 'flat', kit.glass, 5);
-    const boxes = createSurfaceItemBoxes(track, kit.ctx);
-    const hazards = createSurfaceHazards(track, kit.ctx);
-    const start = createStartLine(track, kit.ctx);
-    group.add(boxes.group, hazards.group, start.group);
-    scene.add(group);
-    update = (dt) => {
-      kit.update(world.time, dt);
-      boxes.update(world, dt);
-      hazards.update(world.time, dt);
-    };
-  } else {
-    const visual = createSurfaceTrackVisual(track, pal, quality, { reducedMotion: reduced });
-    scene.add(visual.group);
-    triangles = visual.triangles;
-    update = (dt) => visual.update(world, dt);
-  }
+  const visual = createTrackVisual(track, pal, quality, { reducedMotion: reduced });
+  scene.add(visual.group);
+  const triangles = visual.triangles;
+  const update = (dt: number): void => visual.update(world as unknown as IWorld, dt);
   // hide=<names>: switch off objects by their name or their material's name (for hunting a problem)
   const hide = (params.get('hide') ?? '').split(',').filter((n) => n !== '');
   if (hide.length > 0) {
@@ -251,7 +201,7 @@ function run(): void {
   resize();
   window.addEventListener('resize', resize);
 
-  readout.textContent = `${trackName}  ${placeName || 's'}=${s.toFixed(0)}  ${quality}  ${old ? 'OLD' : flag('bare') ? 'NEW (bare)' : 'NEW'}${reduced ? '  reduced' : ''}`;
+  readout.textContent = `${trackName}  ${placeName || 's'}=${s.toFixed(0)}  ${quality}  t=${time.toFixed(2)}${reduced ? '  reduced' : ''}`;
   let calls = 0;
   const preview: Preview = {
     ready: false,
@@ -262,7 +212,7 @@ function run(): void {
   window.__sp = preview;
 
   // settle the animated state (box pops, gate doors) over a few steps ending at `time`
-  const WARM = 6;
+  const WARM = Math.max(1, Math.round(num('warm', 6)));
   world.time = time - WARM * DT;
   for (let i = 0; i < WARM; i++) {
     world.time += DT;

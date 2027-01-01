@@ -3,6 +3,7 @@
  * shooting star (orbital), floating spores (alien). All animated in their vertex shaders.
  */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Mesh, Points, ShaderMaterial, Vector3, type IUniform } from 'three';
+import { SKY_ORDER } from './config';
 import { SKY_ART, vec3 } from './glsl';
 import { makeRandom } from './random';
 
@@ -110,7 +111,7 @@ export function createBeams(count: number, seed: number): Layer<BeamUniforms> {
   );
   const mesh = new Mesh(geometry, material);
   mesh.name = 'sky-beams';
-  mesh.renderOrder = -8;
+  mesh.renderOrder = SKY_ORDER.beams;
   mesh.frustumCulled = false;
   return { object: mesh, uniforms, dispose: () => (geometry.dispose(), material.dispose()) };
 }
@@ -246,7 +247,7 @@ export function createShootingStar(): Layer<ShootingUniforms> {
   );
   const mesh = new Mesh(geometry, material);
   mesh.name = 'sky-shooting-star';
-  mesh.renderOrder = -8;
+  mesh.renderOrder = SKY_ORDER.beams;
   mesh.frustumCulled = false;
   mesh.visible = false;
   return { object: mesh, uniforms, dispose: () => (geometry.dispose(), material.dispose()) };

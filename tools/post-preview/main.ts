@@ -7,8 +7,7 @@
  *   theme=megacity|orbital|alien|menu
  *   boost= speed= hit= flash= warp=   0..1, the state the chain is driven with
  *   reduced=1                   reduced motion
- *   off=1                       chain bypassed: the scene straight to the screen, as the game draws Low and Medium today
- *   stock=1                     today's High: the stock bloom of src/render/core/bloom.ts
+ *   off=1                       chain bypassed: the scene straight to the screen
  *   lowglow=1                   the optional glow chain on Low
  *   ldr=1                       force the 8-bit buffer fallback
  *   grade=0..1                  strength of the colour grade (0 to compare colours with off=1)
@@ -50,7 +49,6 @@ import {
   type Object3D,
 } from 'three';
 import type { Quality, ThemeId } from '@/core/types';
-import { createBloom, type Bloom } from '@/render/core/bloom';
 import { PALETTES, linear } from '@/render/core/palette';
 import { createPostPipeline, type PostPipeline, type PostTheme } from '@/render/post';
 import { loadGame } from './game';
@@ -67,7 +65,6 @@ interface ShotOptions {
   warp: number;
   reduced: boolean;
   off: boolean;
-  stock: boolean;
   lowglow: boolean;
   ldr: boolean;
   grade: number;
@@ -90,7 +87,6 @@ const initial: ShotOptions = {
   warp: num('warp', 0),
   reduced: flag('reduced'),
   off: flag('off'),
-  stock: flag('stock'),
   lowglow: flag('lowglow'),
   ldr: flag('ldr'),
   grade: num('grade', 1),
@@ -370,7 +366,6 @@ let current = { ...initial };
 let test = buildScene(current.theme, transparent);
 let post: PostPipeline | null = null;
 let postKey = '';
-let stock: Bloom | null = null;
 let width = 1;
 let height = 1;
 
@@ -405,12 +400,6 @@ function frame(o: ShotOptions, dt: number, snap: boolean): void {
     renderer.render(test.scene, test.camera);
     return;
   }
-  if (o.stock) {
-    stock ??= createBloom(renderer, width, height, renderer.getPixelRatio());
-    stock.setSize(width, height, renderer.getPixelRatio());
-    stock.render(test.scene, test.camera, dt);
-    return;
-  }
   const p = ensurePost(o);
   p.setSize(width, height, renderer.getPixelRatio());
   p.setQuality(o.quality);
@@ -429,14 +418,14 @@ function draw(o: ShotOptions): { passes: number; info: unknown } {
   current = { ...o };
   resize();
   // The chain's clock starts from t so that animated terms (speed lines) are the same in every run.
-  if (post && !o.off && !o.stock) {
+  if (post && !o.off) {
     post.dispose();
     post = null;
   }
   for (let i = 0; i < 3; i++) frame(o, i === 0 ? o.t : 0, true);
-  const info = post && !o.off && !o.stock ? post.info : null;
-  const passes = post && !o.off && !o.stock ? post.passes : 0;
-  readout.textContent = o.off ? 'chain off' : o.stock ? 'stock bloom' : `${o.quality} · ${o.theme} · ${passes} passes`;
+  const info = post && !o.off ? post.info : null;
+  const passes = post && !o.off ? post.passes : 0;
+  readout.textContent = o.off ? 'chain off' : `${o.quality} · ${o.theme} · ${passes} passes`;
   return { passes, info };
 }
 

@@ -7,7 +7,9 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 | Folder | What lives there |
 |---|---|
 | `index.ts` | `createRenderer(canvas, options)`: the one entry point (`GameRenderer` in `core/view.ts`). Never throws: without WebGL it returns a renderer that draws nothing. |
-| `core/` | WebGL context, quality tiers and dynamic resolution (`quality.ts`), theme palettes, sky, bloom, the race scene and the menu scene, kart poses, name tags, disposal. |
+| `core/` | WebGL context (`renderer.ts`), quality tiers and dynamic resolution (`quality.ts`), theme palettes, the race scene and the menu scene, kart poses, name tags, disposal. |
+| `post/` | The screen effects: everything that happens to the picture after the scene is drawn (its own README). |
+| `sky/` | The painted sky of each world and of the home screen. |
 | `track/` | The track generated from the ribbons: pure geometry builders (`ribbonGeometry.ts`, `featureGeometry.ts`, `looks.ts`, testable in Node), materials with the road shader, item boxes, moving hazards. |
 | `camera/` | The camera rig (chase, look back, intro flyover, finish orbit, spectate) and the field-of-view rules. |
 | `karts/`, `fx/`, `scenery/` | Plug-ins owned by other streams. The race scene calls `createKartVisual`, `createEffects`, `buildScenery`. |
@@ -26,18 +28,66 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
   each span the codes of the sample it is nearest to: the drawn edge of a gap is the edge a kart
   falls off, to the centimetre.
 - **Neon** is unlit, `toneMapped: false`, with colours multiplied by `NEON_GAIN` (1.7). Anything
-  brighter than 1 feeds the bloom on High (threshold 1.0) and simply clips to a saturated colour on
-  Low and Medium. Effects and scenery that should glow can follow the same convention.
+  brighter than 1 feeds the glow on Medium and High (threshold 1.0, soft knee) and gets a hot core
+  from the tone curve; on Low it simply clips to a saturated colour. Effects and scenery that
+  should glow follow the same convention.
 - **No coplanar faces.** Paint and pads sit on the road with polygon offset; a branch's road is
   pushed back in depth where it overlaps the main road; neon caps replace the top of a wall rather
   than lying on it.
-- **Quality.** `auto` is Medium on desktop and Low on touch devices. The drawing buffer is
-  CSS size × min(devicePixelRatio, 2) × scale, scale 0.5–1; on Low and in Auto the scale follows the
-  measured frame time, and Auto drops a tier when half resolution is still slow. The tier in force
-  at `loadRace` is the one passed to karts, effects and scenery; bloom and resolution switch live.
-- **Sky.** The scenery's `sky` colours are used once its group has children; while a theme's
-  scenery is still the empty placeholder, the theme palette's own sky is used so the three worlds
-  look different from day one.
+- **Sky.** `createThemeSky` paints each world's far background once into a cube map (gradient,
+  clouds, nebulae, galaxy, stars, aurora, horizon glow, lightning). The scenery owns celestial
+  bodies and everything with parallax near the track, so `SKY_LOOKS` in `raceScene.ts` leaves out
+  what would be drawn twice: megacity has no painted moons, searchlights, skyline or street
+  lights; orbital no painted sun or lens flares (never two suns); alien no painted moon, spores,
+  hills or pools. Fog and the clear colour are the painting's horizon (`sky.horizon`), and the
+  same colours are what the road mirrors.
+
+## How the picture is built
+
+1. **Scene.** Sky (render order −20 … −18, depth test off), then the opaque world, then the
+   transparent things. On Medium and High it is drawn into a linear half-float buffer (8-bit
+   sRGB where half float cannot be rendered to), multisampled ×4 on High and ×2 on a desktop's
+   Medium; on Low straight to the screen.
+2. **Screen effects** (`post/`, Medium and High): bright pass, a small glow pyramid, streaks on
+   High, and one composite pass with the boost blur and colour split, the hit's loss of colour,
+   the warp, tone mapping, the world's colour grade, vignette and dither. Low draws one blended
+   quad instead (vignette, warp rim) and tone maps in the renderer, with a lower exposure per
+   world (`DIRECT_EXPOSURE`) standing in for the grade.
+3. The renderer feeds the chain every frame from the kart the camera rides behind (`boost`,
+   `speed`, `warp`; nothing during the flyover or the orbit behind the results),
+   pulses `hit` when the local kart is hit, and sets the grade per race (`menu` on the home
+   screen). Speed lines and the white flash are the effects module's own overlay: the chain is
+   built with `speedLines: false` and its flash is never pulsed.
+
+| | Low | Medium | High |
+|---|---|---|---|
+| Scene buffer | none | half float, ×2 MSAA on desktop | half float, ×4 MSAA |
+| Full-screen passes | 1 (blended quad, no texture) | 6 | 12 |
+| Glow | none (neon clips) | quarter resolution, 3 levels | half resolution, 5 levels, streaks |
+| Boost blur / colour split | no | 4 fetches | 8 fetches, faint split at the edges always |
+| Colour grade | exposure only | yes | yes |
+| Sky cube map | 256² | 512² | 1024² |
+| Sky layers | fewer stars, 1 aurora curtain, 1 cloud fetch | 2 and 2 | 3 and 3, sun and star spikes |
+
+- **Quality policy** (`quality.ts`). The drawing buffer is CSS size × min(devicePixelRatio, 2) ×
+  scale, scale 0.5–1. `auto` starts every device, phones included, on Medium and measures only
+  while a race is on screen: too slow and the scale gives first (steps sized to the shortfall,
+  half a second apart); still too slow at half resolution for 1.5 s and the tier drops to Low —
+  about four seconds of stutter in all, once per page session. A desktop at full resolution
+  with no slow frames and little main-thread work for ten seconds steps up to High once; if High
+  does not hold it goes straight back to Medium and stays. The tier and scale a device settled
+  on carry over to the next race. A tier picked in Settings is never changed; only Low lets its
+  scale follow the frame time.
+- **A tier change in the middle of a race** resizes or rebuilds the chain's buffers and nothing
+  else: the scene is not rebuilt. Karts, effects, scenery, track materials and the sky keep the
+  tier that was in force at `loadRace` until the next race. Both program variants of every
+  material (screen and buffer) are compiled at load where the tier may change, so a drop to Low
+  does not compile anything but one small quad.
+- **Robustness.** If the chain cannot be built or throws while drawing, the renderer logs once and
+  draws straight to the screen from then on. After a restored WebGL context the sky is painted
+  again (`SceneContent.restore`) and the chain builds new buffers on the next frame.
+- `core/bloom.ts` and `core/sky.ts` (the old stock bloom and gradient dome) are no longer used by
+  the game; they are still imported by `tools/surface-preview` and can go when that page moves on.
 
 ## What the track draws by itself
 
@@ -68,7 +118,11 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 - Effects: `createEffects(scene, quality, reducedMotion)` once per race; `handleEvents` gets every
   batch; `update` runs after the camera has moved.
 - Scenery: `group` is added to the scene, `update(world.time, dt, camera)` runs every frame. The
-  camera far plane is 2000 m and the sky dome sits at 900 m around the camera.
+  camera far plane is 2000 m. The painted sky has no distance: it is drawn first with the depth
+  test off at render orders −20 to −18, so a planet or a sun of the scenery only needs a render
+  order above that (they use −9 and up) or a transparent material. `Scenery.sky.fogDensity` is
+  still read (times a per-world factor in `SKY_LOOKS`); its colours are not, the fog is the
+  painted horizon.
 - Everything left in the scene is disposed (geometries, materials, textures) when the race ends.
 
 ## Camera modes
@@ -96,5 +150,11 @@ does not depend on anyone's driving; `window.__rp` then offers `railTo(s, d, rib
 - `node e2e/render-real-tracks.cjs [track] [lap|branch|wide|low|intro|budget]` photographs the
   three real tracks every 70 m, their shortcuts, set pieces, flyover and finish orbit, builds
   contact sheets, and checks the camera and the draw-call and triangle budgets.
-- `node e2e/render-check.cjs` asserts pictures are drawn, budgets hold, GPU memory returns to its
-  baseline after three races, a lost context comes back and resizing works.
+- `node e2e/render-check.cjs` asserts pictures are drawn, budgets and pass counts hold, GPU memory
+  returns to its baseline after three races on every tier, a lost context comes back with its
+  effects, the 8-bit and no-chain fallbacks draw, and resizing works.
+- `node e2e/post-look.cjs <spots|tiers|sky|fx|menu|finish|hdr|context|switch> [track] [quality=]` saves
+  pictures of the whole picture (sky, scenery, screen effects) for looking at: the dark places,
+  the three tiers side by side, boost / hit / warp with and without reduced motion, the fallbacks,
+  a lost context, a tier switched in the middle of a race. The preview takes `hdr=0`, `post=0`
+  and `lowglow=1`, and `window.__rp` offers `post()`, `fx(...)`, `setOptions(...)`, `showMenu()`.

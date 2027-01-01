@@ -21,7 +21,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { SKY_HORIZON, type SkyTheme } from './config';
+import { SKY_HORIZON, type SkyParts, type SkyTheme } from './config';
 import { BAKE_VERTEX, bakeFragment } from './glsl';
 import { makeRandom } from './random';
 
@@ -54,6 +54,8 @@ export interface BakeOptions {
   noise: Texture;
   /** Wait for the GPU to finish so that `ms` is the real cost; otherwise only the submit time. */
   measure: boolean;
+  /** The parts to paint; default all of them. */
+  parts?: SkyParts;
 }
 
 export interface BakedSky {
@@ -94,7 +96,7 @@ export function bakeSky(renderer: SkyRenderer, o: BakeOptions): BakedSky {
       uNoise: { value: o.noise },
     },
     vertexShader: BAKE_VERTEX,
-    fragmentShader: bakeFragment(o.theme, SKY_HORIZON[o.theme]),
+    fragmentShader: bakeFragment(o.theme, SKY_HORIZON[o.theme], o.parts),
     depthTest: false,
     depthWrite: false,
     blending: NoBlending,

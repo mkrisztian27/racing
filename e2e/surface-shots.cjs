@@ -1,13 +1,16 @@
-// Pictures of the surface preview: today's materials on the left, the surface shaders on the right,
-// at several places on each of the three tracks. Also the check that every shader compiles: any
-// console error (Three.js reports shader compile and link errors there) fails the run.
+// Pictures of the surface preview (the track as the game builds it, from chase height) at several
+// places on each of the three tracks. Every picture is a pair: the same view at race time t on the
+// left and a fraction of a second later on the right, so the direction and speed of everything
+// that flows or pulses can be read off. Also the check that every shader compiles: any console
+// error (Three.js reports shader compile and link errors there) fails the run.
 //
-//   node e2e/surface-shots.cjs                 every shot
-//   node e2e/surface-shots.cjs megacity-pads alien   only shots whose name contains one of the words
-//   SURFACE_SINGLE=1 node e2e/surface-shots.cjs ...   only the new side, full size
+//   node e2e/surface-shots.cjs                          every shot, Medium
+//   node e2e/surface-shots.cjs megacity-pads alien      only shots whose name contains one of the words
+//   node e2e/surface-shots.cjs quality=low dt=0.1 ...   another tier; another gap between the two pictures
+//   SURFACE_SINGLE=1 node e2e/surface-shots.cjs ...     one picture per shot, full size
 //
-// Pictures land in e2e/out/surface-<name>.png. Playwright is not a dependency of this project; the
-// preinstalled one is simply required here.
+// Pictures land in e2e/out/surface-<name>[-<quality>].png. Playwright is not a dependency of this
+// project; the preinstalled one is simply required here.
 
 'use strict';
 
@@ -33,7 +36,6 @@ const EXTRA = [
   { name: 'megacity-items-taken', query: 'track=megacity&place=items&taken=1&back=4&up=2' },
   { name: 'megacity-items-close', query: 'track=megacity&place=items&back=-4&up=1.6&look=14' },
   { name: 'megacity-straight-reduced', query: 'track=megacity&place=straight&reduced=1' },
-  { name: 'megacity-straight-bare', query: 'track=megacity&place=straight&bare=1' },
   { name: 'orbital-gate-close', query: 'track=orbital&place=gate&back=-6&up=2.2' },
   { name: 'alien-geyser-erupt', query: 'track=alien&place=geyser&time=4.6&back=-2' },
   { name: 'alien-geyser-warn', query: 'track=alien&place=geyser&time=3.9&back=-2' },
@@ -54,7 +56,15 @@ async function startVite() {
 
 async function main() {
   const { chromium } = require('playwright');
-  const words = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const option = (name, fallback) => {
+    const hit = args.find((a) => a.startsWith(`${name}=`));
+    return hit ? hit.slice(name.length + 1) : fallback;
+  };
+  const words = args.filter((a) => !a.includes('='));
+  const QUALITY = option('quality', 'medium');
+  const GAP = Number(option('dt', 0.15));
+  const T0 = 12.3;
   const single = process.env.SURFACE_SINGLE === '1';
   const wanted = (name) => words.length === 0 || words.some((w) => name.includes(w));
   const problems = [];
@@ -90,7 +100,7 @@ async function main() {
       }
     };
 
-    /** Old on the left, new on the right, in one picture. */
+    /** Two moments side by side in one picture. */
     const pair = async (left, right) => {
       const context = await browser.newContext({ viewport: { width: SIZE.width * 2 + 4, height: SIZE.height }, deviceScaleFactor: 1 });
       try {
@@ -106,7 +116,7 @@ async function main() {
     };
 
     const shots = [];
-    for (const track of TRACKS) for (const place of PLACES) shots.push({ name: `${track}-${place}`, query: `track=${track}&place=${place}&quality=high`, place, track });
+    for (const track of TRACKS) for (const place of PLACES) shots.push({ name: `${track}-${place}`, query: `track=${track}&place=${place}&quality=${QUALITY}`, place, track });
     for (const extra of EXTRA) shots.push(extra);
 
     let places = {};
@@ -119,10 +129,12 @@ async function main() {
       if (shot.place && !(shot.place in fresh.info.places)) continue;
       let png = fresh.png;
       if (!single) {
-        const before = await grab(`${shot.query}&old=1`, `${shot.name} old`, SIZE);
-        if (before) png = await pair(before.png, fresh.png);
+        // the same view a moment later (the last time= in a query wins)
+        const time = Number(new URLSearchParams(shot.query).get('time') ?? T0);
+        const later = await grab(`${shot.query}&time=${(time + GAP).toFixed(3)}`, `${shot.name} later`, SIZE);
+        if (later) png = await pair(fresh.png, later.png);
       }
-      const file = path.join(OUT_DIR, `surface-${shot.name}.png`);
+      const file = path.join(OUT_DIR, `surface-${shot.name}${shot.place && QUALITY !== 'medium' ? `-${QUALITY}` : ''}.png`);
       fs.writeFileSync(file, png);
       saved.push(file);
       console.log(`${file}  calls=${fresh.info.calls} triangles=${fresh.info.triangles} programs=${fresh.info.programs}`);
