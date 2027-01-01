@@ -35,6 +35,8 @@ const EXTRA = [
   { name: 'megacity-corner-medium', query: 'track=megacity&place=corner&quality=medium' },
   { name: 'megacity-items-taken', query: 'track=megacity&place=items&taken=1&back=4&up=2' },
   { name: 'megacity-items-close', query: 'track=megacity&place=items&back=-4&up=1.6&look=14' },
+  // the striped barrier and a bus on its way over it
+  { name: 'megacity-crossing', query: 'track=megacity&place=sweeper&back=-4&up=3&time=16.35' },
   { name: 'megacity-straight-reduced', query: 'track=megacity&place=straight&reduced=1' },
   { name: 'orbital-gate-close', query: 'track=orbital&place=gate&back=-6&up=2.2' },
   { name: 'alien-geyser-erupt', query: 'track=alien&place=geyser&time=4.6&back=-2' },

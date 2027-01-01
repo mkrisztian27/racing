@@ -250,7 +250,7 @@ export function spiral(
       oy * 2 + ty * 4 + up.y * rise + (inherit ? inherit.y : 0),
       oz * 2 + tz * 4 + up.z * rise + (inherit ? inherit.z : 0),
       i % 3 === 0 ? WHITE : color,
-      i % 2 === 0 ? 1.2 : 0.8,
+      i % 2 === 0 ? 0.7 : 0.5,
     );
   }
 }
