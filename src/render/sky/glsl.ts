@@ -299,7 +299,8 @@ vec3 paint(vec3 d, out float mask) {
   float band = exp(-lat * lat / (2.0 * 0.075 * 0.075 * (1.0 + 2.2 * bulge)));
   float wide = exp(-lat * lat / (2.0 * 0.26 * 0.26));
   float clumps = fbm(d * 6.5 + uSeed.yxz);
-  vec3 bandCol = mix(${lin(0x9db8ff)}, ${lin(0xffdfae)}, clamp(bulge * 1.6, 0.0, 1.0));
+  // the core is pale, not amber: dimmed by its dust lanes an amber one reads as a brown smudge
+  vec3 bandCol = mix(${lin(0x9db8ff)}, GALAXY_CORE_TINT, clamp(bulge * 1.6, 0.0, 1.0));
   vec3 galaxy = bandCol * (band * (0.13 + 0.5 * clumps * clumps) + wide * 0.03) * (0.55 + 1.0 * bulge);
   float lane = smoothstep(0.42, 0.66, fbm(d * vec3(7.0, 7.0, 7.0) + 2.0 * w + uSeed.zyx)) * exp(-lat * lat / (2.0 * 0.03 * 0.03));
   galaxy *= 1.0 - 0.82 * lane;
@@ -398,6 +399,7 @@ export function bakeFragment(theme: SkyTheme, horizon: number, parts: SkyParts =
   const defines = [parts.moons ? '#define PART_MOONS' : '', parts.skyline ? '#define PART_SKYLINE' : '', parts.ground ? '#define PART_GROUND' : '', parts.hills ? '#define PART_HILLS' : ''].filter(Boolean).join('\n');
   return /* glsl */ `
 ${defines}
+#define GALAXY_CORE_TINT ${lin(theme === 'menu' ? 0xffe2c0 : 0xe9dcff)}
 #define NEBULA_A ${lin(nebula[0])}
 #define NEBULA_B ${lin(nebula[1])}
 #define NEBULA_MIX ${lin(nebula[2])}
