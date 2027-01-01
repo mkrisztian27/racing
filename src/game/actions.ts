@@ -24,9 +24,10 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
     const current = store.get().settings;
     const next = sanitizeSettings({ ...current, ...patch }, current);
     if ((Object.keys(next) as (keyof Settings)[]).every((key) => next[key] === current[key])) return;
+    // First the devices, then the store: its listeners may rebuild the backdrop with the new setting.
+    shell.applySettings(next);
     store.update({ settings: next });
     shell.persist();
-    shell.applySettings(next);
     const changed: { name?: string; pilot?: Settings['pilot'] } = {};
     if (next.name !== current.name) changed.name = next.name;
     if (next.pilot !== current.pilot) changed.pilot = next.pilot;

@@ -323,7 +323,8 @@ export function createShell(deps: AppDeps): Shell {
       // 'loading' is either a race about to replace the scene or a room being opened: leave the backdrop be.
       if (!race && state.screen !== 'loading') {
         const lineup = menuLineup(state.room, state.settings);
-        const key = JSON.stringify(lineup);
+        // (the backdrop is built for calm or for movement, so a changed setting needs a new one)
+        const key = JSON.stringify([lineup, state.settings.reducedMotion]);
         if (key !== shownLineup) {
           shownLineup = key;
           renderer.showMenu(lineup);

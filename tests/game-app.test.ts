@@ -25,7 +25,8 @@ describe('solo flow', () => {
     expect(app.store.get().room?.settings.speed).toBe('hyper');
 
     app.actions.startRace();
-    expect(app.store.get()).toMatchObject({ screen: 'loading', loadingText: 'Neon Heights' });
+    // (the screen itself names the track)
+    expect(app.store.get()).toMatchObject({ screen: 'loading', loadingText: null });
     // People start in the first rows: the solo player has the first slot.
     expect(r.calls).toContain('load:megacity:0');
     expect(a.calls).toContain('music:city');
@@ -255,6 +256,20 @@ describe('settings and profile', () => {
     const before = app.store.get();
     app.actions.setSettings({ quality: 'ultra' as never, sfxVolume: Number.NaN });
     expect(app.store.get()).toBe(before);
+  });
+
+  it('builds the backdrop anew, and calm, when Reduced motion is switched on in the menu', () => {
+    const { app, r } = rig();
+    r.calls.length = 0;
+    app.actions.setSettings({ reducedMotion: true });
+    const told = r.calls.findIndex((c) => c.startsWith('options:') && c.includes('"reducedMotion":true'));
+    const built = r.calls.findIndex((c) => c.startsWith('menu:'));
+    expect(told).toBeGreaterThanOrEqual(0);
+    expect(built).toBeGreaterThan(told); // (built from the options: they must be there first)
+    // Another setting leaves the backdrop alone.
+    r.calls.length = 0;
+    app.actions.setSettings({ musicVolume: 0.1 });
+    expect(r.count('menu:')).toBe(0);
   });
 
   it('keeps ?mute=1 and ?quality= above the saved settings', () => {
