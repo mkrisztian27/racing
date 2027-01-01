@@ -194,3 +194,15 @@ describe('trackStats', () => {
     expect(profile.height[0]).toBeCloseTo(0, 0);
   });
 });
+
+describe('the hole of a jump', () => {
+  it('is not measured as road: no grade warning inside the gaps of the real tracks, and the cliff is not the steepest grade', async () => {
+    const { megacity } = await import('@/tracks/megacity');
+    const { orbital } = await import('@/tracks/orbital');
+    for (const def of [megacity, orbital]) {
+      const built = buildTrack(def);
+      expect(validateTrack(built).filter((i) => i.code === 'grade'), def.id).toEqual([]);
+      expect(trackStats(built).steepestGrade, def.id).toBeLessThan(0.3);
+    }
+  });
+});
