@@ -259,6 +259,20 @@ describe('effects in the mix', () => {
     expect(MAX_SFX).toBeLessThanOrEqual(8);
   });
 
+  it("lets the player's own boost through when the rivals have used up the budget", () => {
+    const ctx = new FakeContext();
+    const sfx = new SfxPlayer(createMixer(asContext(ctx)));
+    sfx.budget = () => 3;
+    for (let i = 0; i < 6; i++) sfx.play('explode', 0.5);
+    expect(sfx.kit.active()).toBe(3);
+    sfx.play('boost', 0.5);
+    expect(sfx.history().filter(([name]) => name === 'boost')).toHaveLength(0);
+    sfx.play('boost', 1);
+    expect(sfx.history().filter(([name]) => name === 'boost')).toHaveLength(1);
+    for (let i = 0; i < 9; i++) sfx.play('boost', 1);
+    expect(sfx.kit.active()).toBe(6);
+  });
+
   it('gives every recipe sane mixing data', () => {
     for (const name of SFX_NAMES) {
       const def = SFX[name];
