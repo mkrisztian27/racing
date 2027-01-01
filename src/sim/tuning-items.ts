@@ -29,10 +29,17 @@ export const ITEMS = {
   mineDropBehind: 3,
   pulseRadius: 20,
   pulseTime: 0.45,
-  /** The marker chases the point the leader will reach at impact for `cometTrack` s, then locks for `cometLock` s. */
+  /** A pulse whose event is later than this is dropped; up to here it still sweeps where it arrives. */
+  pulseLateMax: 2,
+  /**
+   * The marker chases the point the leader will reach at impact for `cometTrack` s, then locks for
+   * `cometLock` s. Lock and radius go together: in the lock a hard brake takes a kart 15 m off its
+   * predicted place and a Turbo Cell 6 m (cruise class) to 8.4 m (hyper), so either gets it out
+   * of the blast, while a kart that just carries on lands within 0.6 m of the middle.
+   */
   cometTrack: 2.5,
-  cometLock: 0.55,
-  cometRadius: 9,
+  cometLock: 1,
+  cometRadius: 5.5,
   cometEarliest: 30,
   /** How fast the comet marker closes on the predicted point while tracking (per second). */
   cometChase: 8,

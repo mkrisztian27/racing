@@ -13,10 +13,14 @@ import { cometGoal } from './motion';
 const frame = makeFrame();
 const at = makeTrackPos();
 
-/** Creates an entity for an owned kart and tells the other devices. */
+/**
+ * Creates an entity for an owned kart and tells the other devices. Every kind goes out as a
+ * 'spawn' in the name of the kart that made it: that is what the host relays for a guest's kart,
+ * so a pulse or a comet reaches the other devices whoever fired it.
+ */
 function launch(
   world: World,
-  kind: Exclude<EntityKind, 'comet' | 'pulse'>,
+  kind: EntityKind,
   k: KartState,
   place: TrackPos,
   vs: number,
@@ -130,22 +134,15 @@ export function useItem(world: World, k: KartState): void {
     case Item.Shield:
       k.shieldT = ITEMS.shieldTime;
       break;
-    case Item.Pulse: {
-      const id = world.nextEntityId(k.id);
-      if (createEntity(world, 'pulse', id, k.id, k.at, 0, 0, -1)) {
-        world.emitNet({ e: 'pulse', kart: k.id, at: { ...k.at }, time: world.time });
-      }
+    case Item.Pulse:
+      launch(world, 'pulse', k, k.at, 0, 0, -1);
       break;
-    }
     case Item.Comet: {
       const target = cometTarget(world, k);
       const victim = world.karts[target];
       if (!victim) break;
-      const id = world.nextEntityId(k.id);
       const place = cometGoal(world.track, victim, ITEMS.cometTrack + ITEMS.cometLock, at);
-      if (createEntity(world, 'comet', id, k.id, place, 0, 0, target)) {
-        world.emitNet({ e: 'comet', id, owner: k.id, target, time: world.time });
-      }
+      launch(world, 'comet', k, place, 0, 0, target);
       break;
     }
     case Item.Warp:

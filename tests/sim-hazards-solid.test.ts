@@ -5,8 +5,9 @@ import type { KartState, SimEvent } from '@/core/sim';
 import { makeFrame, type FeatureRuntime, type TrackDef, type TrackRuntime } from '@/core/track';
 import { stepHazards } from '@/sim/hazards';
 import { coast, hazardWorld, placeKart } from '@/sim/hazards/testkit';
+import { place, run, soloWorld } from '@/sim/items/testkit';
 import { buildTrack } from '@/sim/track/build';
-import { DT, KART } from '@/sim/tuning';
+import { BOOST, DT, KART, TOP_SPEED } from '@/sim/tuning';
 import { makeOvalDef } from '@/tracks/placeholder';
 
 type Feature<T extends FeatureRuntime['type']> = Extract<FeatureRuntime, { type: T }>;
@@ -115,6 +116,32 @@ describe('pillars', () => {
     placeKart(world, k, pillar.s - 5, pillar.d, { speed: 40, h: 7 });
     expect(coast(world, k, 20)).toEqual([]);
     expect(ahead(oval, k, pillar)).toBeGreaterThan(5);
+  });
+
+  it('let a warping kart through, as gates and sweepers do', () => {
+    const world = hazardWorld(oval);
+    const k = world.karts[0]!;
+    placeKart(world, k, pillar.s - 10, pillar.d, { speed: 40 });
+    k.warpT = 2;
+    const vel = { ...k.vel };
+    expect(coast(world, k, 30)).toEqual([]);
+    expect(ahead(oval, k, pillar)).toBeGreaterThan(5);
+    expect(k.vel).toEqual(vel);
+  });
+
+  it('do not hold up a Warp Drive on the real driving model', () => {
+    // Warp flies the kart down the centre line, which the pillar's contact circle covers.
+    const world = soloWorld(oval, 1);
+    const k = world.karts[0]!;
+    place(world, 0, pillar.s - 60, 0);
+    run(world, 1);
+    k.warpT = BOOST.warpTime;
+    const from = k.at.s;
+    const events = run(world, 120);
+    expect(wallHits(events)).toEqual([]);
+    // Two seconds at warp speed, none of it lost against the pillar.
+    expect(k.at.s - from).toBeGreaterThan(2 * BOOST.warp * TOP_SPEED.race * 0.95);
+    expect(ahead(oval, k, pillar)).toBeGreaterThan(20);
   });
 });
 

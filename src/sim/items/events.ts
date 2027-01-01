@@ -2,12 +2,15 @@
 import type { EntityKind, NetEvent } from '@/core/sim';
 import { makeTrackPos, type TrackPos } from '@/core/track';
 import { ITEMS } from '../tuning-items';
+import { DT } from '../tuning';
 import type { World } from '../world';
 import { createEntity, findEntity, removeEntity, ttlOf } from './entities';
+import { touchInPassing } from './hits';
 import { cometGoal, fastForward } from './motion';
 import { itemsState } from './state';
 
 const place = makeTrackPos();
+const KINDS: readonly EntityKind[] = ['bolt', 'seeker', 'mine', 'pulse', 'comet'];
 
 function validAt(world: World, at: TrackPos | undefined): at is TrackPos {
   if (!at || typeof at !== 'object') return false;
@@ -16,8 +19,9 @@ function validAt(world: World, at: TrackPos | undefined): at is TrackPos {
 }
 
 /**
- * Creates an entity another device spawned at race time `time` and catches it up to now.
- * Nothing is created if it would already have expired, or if its removal got here first.
+ * Creates an entity another device spawned at race time `time` and catches it up to now, hitting
+ * the karts of this device it met on the way. Nothing is created if it would already have
+ * expired, or if its removal got here first.
  */
 function spawnRemote(
   world: World,
@@ -33,22 +37,42 @@ function spawnRemote(
   if (!Number.isInteger(id) || !world.karts[owner] || !Number.isFinite(time)) return;
   const goneAt = itemsState(world).gone.get(id);
   if (goneAt !== undefined && goneAt >= time) return;
-  const late = Math.max(0, world.time - time);
+  let late = Math.max(0, world.time - time);
+  // All a pulse does to a kart is decided here, on the kart's own device, so a pulse that is
+  // already over where it was fired still gets one sweep at full size instead of none at all.
+  if (kind === 'pulse' && late < ITEMS.pulseLateMax) late = Math.min(late, ttlOf(kind) - DT);
   if (late >= ttlOf(kind)) return;
   const e = createEntity(world, kind, id, owner, at, vs, vd, target);
-  if (e && !fastForward(world, e, late)) removeEntity(world, e, 'expired', false);
+  if (!e) return;
+  const survived = fastForward(world, e, late, (ago) => touchInPassing(world, e, ago));
+  if (!survived) removeEntity(world, e, 'expired', false);
 }
 
 /** Handles a replicated event that belongs to the item module. Returns true if it did. */
 export function applyItemEvent(world: World, ev: NetEvent): boolean {
   switch (ev.e) {
     case 'spawn': {
-      if (ev.kind !== 'bolt' && ev.kind !== 'seeker' && ev.kind !== 'mine') return true;
+      if (!KINDS.includes(ev.kind)) return true;
       if (!validAt(world, ev.at) || !Number.isFinite(ev.vs) || !Number.isFinite(ev.vd)) return true;
       const target = world.karts[ev.target] ? ev.target : -1;
-      spawnRemote(world, ev.kind, ev.id, ev.owner, ev.at, ev.vs, ev.vd, target, ev.time);
+      // A comet is nothing without a kart to fall on; a pulse and a comet do not move by (vs, vd).
+      if (ev.kind === 'comet' && target < 0) return true;
+      const still = ev.kind === 'comet' || ev.kind === 'pulse';
+      spawnRemote(
+        world,
+        ev.kind,
+        ev.id,
+        ev.owner,
+        ev.at,
+        still ? 0 : ev.vs,
+        still ? 0 : ev.vd,
+        target,
+        ev.time,
+      );
       return true;
     }
+    // The two below are the host's own way to announce a pulse or a comet (core/sim.ts). This
+    // module sends 'spawn' instead, which a guest is allowed to send too, but still honours them.
     case 'pulse': {
       const user = world.karts[ev.kart];
       // A pulse of a kart this device owns was created here when it was fired.

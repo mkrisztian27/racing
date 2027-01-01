@@ -205,8 +205,15 @@ export function moveEntity(world: World, e: EntityState, dt: number): boolean {
 /**
  * Catches a freshly created entity up by `seconds`: an entity made from a network event starts
  * where its owner saw it when the event was sent. Returns false if it did not survive that long.
+ * `passed` is called after every step with the time still to catch up (how long ago the entity
+ * was where it is now); it returns true if the entity ended there.
  */
-export function fastForward(world: World, e: EntityState, seconds: number): boolean {
+export function fastForward(
+  world: World,
+  e: EntityState,
+  seconds: number,
+  passed?: (ago: number) => boolean,
+): boolean {
   let left = Math.min(seconds, e.ttl);
   let alive = true;
   while (alive && left > 1e-6) {
@@ -215,6 +222,7 @@ export function fastForward(world: World, e: EntityState, seconds: number): bool
     // Seekers steer by their world position, so it has to keep up during the catch-up.
     refreshPos(world.track, e);
     left -= step;
+    if (alive && passed?.(Math.max(0, left))) return false;
   }
   syncPrevPos(e);
   return alive && e.age < e.ttl;

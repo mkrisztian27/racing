@@ -24,6 +24,9 @@ export function collidePillar(
   prev: Local,
   cur: Local,
 ): void {
+  // Warp flies the kart down the centre line whatever stands there: a pillar would hold it for
+  // most of the item, since the warp steers it straight back in every tick.
+  if (k.warpT > 0) return;
   if (cur.z > HAZARD.pillarHeight || cur.z < -HAZARD.surfaceReach) return;
   const R = site.feature.radius + KART.radius;
   const RR = R * R;
