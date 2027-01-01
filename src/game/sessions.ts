@@ -329,6 +329,7 @@ export function createSessions(shell: Shell): Sessions {
     // Solo always fills the grid: "CPUs: None" chosen in a lobby is a choice about that room.
     const authority = createRoomAuthority('SOLO', { ...settings, fillCpu: true }, {
       ...shell.roomOptions(),
+      solo: true,
       ...(resume ? { resume } : {}),
     });
     const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());

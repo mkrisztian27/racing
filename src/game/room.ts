@@ -47,7 +47,18 @@ export interface RoomOptions {
   resume?: LobbyState;
   /** The number of the last race the room ran (with `resume`). */
   raceId?: number;
+  /**
+   * A room of one: nobody else is kept waiting, so the draft clock stops while the game is not
+   * running (a hidden page gets no frames and so no update() calls), as a solo race does.
+   */
+  solo?: boolean;
 }
+
+/**
+ * Longer than this between two update() calls (ms, normally 500) and a solo game was not running.
+ * The same measure as for a race (GAP_MS in race.ts): a machine drawing a frame a second is slow, not away.
+ */
+const SOLO_GAP_MS = 3000;
 
 export const DEFAULT_RACE_SETTINGS: RaceSettings = {
   mode: 'single',
@@ -355,7 +366,14 @@ export function createRoomAuthority(
     },
 
     update(nowMs) {
-      const cup = settled(state, seen(nowMs));
+      const before = lastNow;
+      const now = seen(nowMs);
+      const draft = state.phase === 'draft' ? state.cup?.draft : null;
+      if (options.solo && state.cup && draft && now - before > SOLO_GAP_MS) {
+        // Time the player did not see does not count against their pick.
+        commit({ cup: { ...state.cup, draft: { ...draft, deadline: draft.deadline + (now - before) } } });
+      }
+      const cup = settled(state, now);
       if (cup !== state.cup) commit({ cup });
     },
   };
