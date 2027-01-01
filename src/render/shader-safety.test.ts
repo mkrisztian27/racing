@@ -24,7 +24,6 @@ const REVIEWED = new Set([
   // the normal of a unit sphere built in the shader
   'menu/planet.ts: 1.0 - n.z',
   // two unit vectors on the home screen's deck
-  'menu/surface.ts: 1.0 - max(dot(n, v), 0.0)',
 ]);
 
 interface Pow {
@@ -57,7 +56,11 @@ function pows(file: string, source: string): Pow[] {
       else if (args[i] === ')') depth--;
       else if (args[i] === ',' && depth === 0) comma = i;
     }
-    out.push({ file, base: args.slice(0, comma).trim().replace(/\s+/g, ' '), exponent: args.slice(comma + 1).trim() });
+    out.push({
+      file,
+      base: args.slice(0, comma).trim().replace(/\s+/g, ' '),
+      exponent: args.slice(comma + 1).trim(),
+    });
   }
   return out;
 }
@@ -71,13 +74,24 @@ function heldAtZero(base: string): boolean {
 
 const isSquare = (p: Pow): boolean => /^(2\.0*|vec[234]\(\s*2\.0*\s*\))$/.test(p.exponent);
 
-const sources = import.meta.glob<string>(['./**/*.ts', '!./**/*.test.ts'], { query: '?raw', import: 'default', eager: true });
+const sources = import.meta.glob<string>(['./**/*.ts', '!./**/*.test.ts'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 const all = Object.entries(sources).flatMap(([path, text]) => pows(path.replace('./', ''), text));
 
 describe('pow() in shaders', () => {
   it('the reader finds what it should', () => {
-    const found = pows('x', 'float a = pow((r - 0.8) / 0.05, 2.0); // pow(no, 1.0)\nMath.pow(x, 2.0); b = pow(max(dot(n, v), 0.0), 3.0) + pow(1.0 - clamp(f, 0.0, 1.0), 2.5);');
-    expect(found.map((p) => p.base)).toEqual(['(r - 0.8) / 0.05', 'max(dot(n, v), 0.0)', '1.0 - clamp(f, 0.0, 1.0)']);
+    const found = pows(
+      'x',
+      'float a = pow((r - 0.8) / 0.05, 2.0); // pow(no, 1.0)\nMath.pow(x, 2.0); b = pow(max(dot(n, v), 0.0), 3.0) + pow(1.0 - clamp(f, 0.0, 1.0), 2.5);',
+    );
+    expect(found.map((p) => p.base)).toEqual([
+      '(r - 0.8) / 0.05',
+      'max(dot(n, v), 0.0)',
+      '1.0 - clamp(f, 0.0, 1.0)',
+    ]);
     expect(found.map(isSquare)).toEqual([true, false, false]);
     expect(found.map((p) => heldAtZero(p.base))).toEqual([false, true, true]);
     expect(heldAtZero('max(a, 0.0) - b')).toBe(false);
@@ -90,6 +104,10 @@ describe('pow() in shaders', () => {
   });
 
   it('is only ever given a base that cannot be negative', () => {
-    expect(all.filter((p) => !heldAtZero(p.base) && !REVIEWED.has(`${p.file}: ${p.base}`)).map((p) => `${p.file}: pow(${p.base}, ${p.exponent})`)).toEqual([]);
+    expect(
+      all
+        .filter((p) => !heldAtZero(p.base) && !REVIEWED.has(`${p.file}: ${p.base}`))
+        .map((p) => `${p.file}: pow(${p.base}, ${p.exponent})`),
+    ).toEqual([]);
   });
 });

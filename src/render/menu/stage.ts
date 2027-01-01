@@ -88,6 +88,8 @@ export function setMenuRoom(next: MenuRoom | null): void {
 
 /** The box a screen keeps empty for the racer (see src/ui/screens/home.ts). */
 const SLOT_SELECTOR = '[data-nd-hero-slot]';
+/** How the page marks that the lobby is on show (see src/ui/index.ts). */
+const LOBBY_SELECTOR = '[data-screen="lobby"]';
 /** Seconds between two looks at it: a screen that comes or goes, a card that grows, a phone that turns. */
 const SLOT_EVERY = 0.5;
 
@@ -163,6 +165,9 @@ export class MenuStage {
   private slotFree: FreeRect | null = null;
   private slotWait = 0;
   private framedSlot: FreeRect | null = null;
+  /** The lobby is on show: a host who is alone there stands under its panel, with a name tag. */
+  private inLobby = false;
+  private framedInLobby = false;
   private readonly geometries: BufferGeometry[] = [];
   private readonly circuit: Circuit;
   private readonly seats: Seat[] = [];
@@ -424,7 +429,7 @@ export class MenuStage {
     this.slotWait -= dt;
     if (this.slotWait <= 0 || !this.framing || width !== this.framedWidth || height !== this.framedHeight) this.lookForSlot();
     // the framing only changes with the window or the line-up: nothing is worked out (or allocated) per frame
-    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount || roomVersion !== this.framedRoom || this.tall !== this.framedTall || this.slotFree !== this.framedSlot) {
+    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount || roomVersion !== this.framedRoom || this.tall !== this.framedTall || this.slotFree !== this.framedSlot || this.inLobby !== this.framedInLobby) {
       this.framing = this.reframe(width, height);
       this.framedWidth = width;
       this.framedHeight = height;
@@ -432,6 +437,7 @@ export class MenuStage {
       this.framedRoom = roomVersion;
       this.framedTall = this.tall;
       this.framedSlot = this.slotFree;
+      this.framedInLobby = this.inLobby;
     }
     const framing = this.framing;
     const distance = distanceFor(framing);
@@ -467,11 +473,12 @@ export class MenuStage {
     camera.rotation.set(this.aim.pitch, this.aim.yaw + STAGE_YAW, 0, 'YXZ');
   }
 
-  /** Measures the room the screen on show keeps for the hero. Twice a second, not per frame: it asks the page for its layout. */
+  /** Which screen is on show, and the room it keeps for the hero. Twice a second, not per frame: it asks the page for its layout. */
   private lookForSlot(): void {
     this.slotWait = SLOT_EVERY;
     const slot = typeof document === 'undefined' ? null : document.querySelector(SLOT_SELECTOR);
     this.slotFree = slot ? slotRoom(slot.getBoundingClientRect(), this.renderer.domElement.getBoundingClientRect(), this.slotFree) : null;
+    this.inLobby = typeof document !== 'undefined' && document.querySelector(LOBBY_SELECTOR) !== null;
   }
 
   /**
@@ -480,7 +487,7 @@ export class MenuStage {
    * the window, the line-up or what the menus said changes, never per frame.
    */
   private reframe(width: number, height: number): Framing {
-    this.lobby = room.screen ? room.screen === 'lobby' : this.count > 1;
+    this.lobby = room.screen ? room.screen === 'lobby' : this.inLobby || this.count > 1;
     const free = room.free ?? (this.lobby ? null : this.slotFree);
     const cramped = free !== null && free.bottom - free.top < HERO_MIN_ROOM;
     const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : cramped ? null : heroFraming(width, height, this.tall, free);

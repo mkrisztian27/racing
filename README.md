@@ -70,6 +70,10 @@ npm run format     # format everything with Prettier
   | `node e2e/mp-rejoin.cjs local`     | Reload mid-race and get the kart back, a late joiner, a frozen device, a removed player.      |
   | `node e2e/mp-eight.cjs local`      | Eight players in one room, a ninth is told it is full, everybody finishes.                    |
   | `node e2e/mp-cup.cjs local`        | Two players through a whole Nebula Cup with the upgrade draft, to the podium.                 |
+  | `node e2e/mp-hostaway.cjs`         | A friend taps the link while the host is away in the chat app, and gets in when they return.  |
+  | `node e2e/input-first-finger.cjs`  | A phone that passes for a laptop: the first finger brings up touch controls that drive.       |
+  | `node e2e/menu-hero.cjs`           | The racer's own place on the home screen at nine sizes, with pictures.                        |
+  | `node e2e/render-warmup.cjs`       | Shaders are compiled before the race starts, with and without the browser's own help.         |
   | `node e2e/tour.cjs laptop alien`   | Plays a race by real clicks and saves pictures (`phone`, `portrait`, `quality=high`, `race`). |
 
   The two `flow-` races run in real time with the computer driving: about five minutes each.

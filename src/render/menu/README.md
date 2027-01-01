@@ -3,18 +3,18 @@
 The 3D picture behind the home screen, the setup screen and the lobby. `core/menuScene.ts` is
 the entry point the renderer uses; everything else is here.
 
-| File | What it does |
-|---|---|
-| `index.ts` | `createMenuScene(lineup, quality, renderer, reducedMotion)`. The stage is shared per renderer: a new line-up takes it over from the scene before and only the karts that changed are rebuilt. It is freed when a race replaces the menus. |
-| `stage.ts` | The scene: sky, planet, deck, pads, the line-up, the karts on the circuit, the drones, the camera. |
-| `layout.ts` | Pure numbers: where the racers stand on the screen for each menu layout, where the camera stands for that, the seats of the line-up. |
-| `deck.ts` | The launch deck as two merged meshes (lit parts, lights and holograms), built with the karts' `GeoBuilder`. |
-| `surface.ts` | The deck's cartoon material: the karts' shading without the rim light on the floor, darker toward the back. |
-| `lights.ts` | One unlit material for all lights that move: running lights, beacons, the start lights' countdown, the chequered hologram, the sweep over the plating. |
-| `circuit.ts` | The loop behind the deck, sampled once into flat arrays. |
-| `planet.ts` | The ringed planet on one card, worked out per pixel. |
-| `pads.ts` | Shadow and seat-coloured ring under every racer, one instanced draw call. |
-| `tags.ts` | Name tags in the lobby: one small canvas, one draw call, redrawn only when a name or a seat changes. |
+| File         | What it does                                                                                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`   | `createMenuScene(lineup, quality, renderer, reducedMotion)`. The stage is shared per renderer: a new line-up takes it over from the scene before and only the karts that changed are rebuilt. It is freed when a race replaces the menus. |
+| `stage.ts`   | The scene: sky, planet, deck, pads, the line-up, the karts on the circuit, the drones, the camera.                                                                                                                                        |
+| `layout.ts`  | Pure numbers: where the racers stand on the screen for each menu layout, where the camera stands for that, the seats of the line-up.                                                                                                      |
+| `deck.ts`    | The launch deck as two merged meshes (lit parts, lights and holograms), built with the karts' `GeoBuilder`.                                                                                                                               |
+| `surface.ts` | The deck's cartoon material: the karts' shading without the rim light on the floor, darker toward the back.                                                                                                                               |
+| `lights.ts`  | One unlit material for all lights that move: running lights, beacons, the start lights' countdown, the chequered hologram, the sweep over the plating.                                                                                    |
+| `circuit.ts` | The loop behind the deck, sampled once into flat arrays.                                                                                                                                                                                  |
+| `planet.ts`  | The ringed planet on one card, worked out per pixel.                                                                                                                                                                                      |
+| `pads.ts`    | Shadow and seat-coloured ring under every racer, one instanced draw call.                                                                                                                                                                 |
+| `tags.ts`    | Name tags in the lobby: one small canvas, one draw call, redrawn only when a name or a seat changes.                                                                                                                                      |
 
 ## What is in the picture
 
@@ -45,9 +45,10 @@ The room is **marked** by the screen, **told** by the menus or **assumed**:
   `index.ts` and `core/menuScene.ts`; CSS pixels) says the same from code and wins over the box.
   `screen: 'lobby'` gives a lone host the lobby's framing with a name tag. `setMenuRoom(null)`
   takes it back. Only the preview page calls it.
-- **Setup, join, a lobby with one racer**: no box, so the hero stands where `heroFraming` assumes
-  room for that size of window: bottom right on wide windows, at the top on upright phones.
-- **Lobby**: a row under the panel with a name tag in front of every kart. Seat 0 is in the
+- **Setup, join**: no box, so the hero stands where `heroFraming` assumes room for that size of
+  window: bottom right on wide windows, at the top on upright phones.
+- **Lobby** (the page says `data-screen="lobby"`, or there is more than one racer): a row under the
+  panel with a name tag in front of every kart, a host who is still alone included. Seat 0 is in the
   middle, the next to its right, then left, and so on: nobody moves when somebody joins, the
   camera glides instead. Where the panel leaves less than 96 px (phones, small windows) nobody
   is shown and the camera looks down the deck from above the apron.

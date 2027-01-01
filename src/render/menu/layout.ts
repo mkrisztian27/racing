@@ -7,8 +7,8 @@
  *   - home: the screen keeps an empty box for the hero and the stage measures it (slotRoom). Two
  *     columns (laptops; phones held sideways): under the racer card, bottom right. One column
  *     (phones and tablets held upright): between the title and the card.
- *   - setup and join, and a lobby with one racer in it: no box; the hero stands where the older
- *     home screen left room (the numbers in heroFraming).
+ *   - setup and join: no box; the hero stands where the older home screen left room (the numbers
+ *     in heroFraming).
  *   - lobby: one panel over the middle of the screen. The racers line up along the bottom edge.
  * Stage space: +Y up, the line-up along X at z = 0 facing +Z, the deck stretching away to -Z.
  */
