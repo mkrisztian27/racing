@@ -98,6 +98,17 @@ export class TouchState {
     else if (this.sliderOrigin - x > range) this.sliderOrigin = x + range;
   }
 
+  /**
+   * The finger moved while it holds a steering arrow: the two arrows are one control, and the finger
+   * steers the way it is now on. Returns true if that changed anything.
+   */
+  slide(pointerId: number, to: 'left' | 'right'): boolean {
+    const control = this.owners.get(pointerId);
+    if ((control !== 'left' && control !== 'right') || control === to) return false;
+    this.owners.set(pointerId, to);
+    return true;
+  }
+
   /** The finger lifted, or the browser took it away (pointercancel): both let go of the control. */
   release(pointerId: number): TouchControl | undefined {
     const control = this.owners.get(pointerId);

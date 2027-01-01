@@ -10,6 +10,7 @@
   --t-item: 76px;
   --t-brake: 64px;
   --t-arrow: 84px;
+  --t-arrow-gap: 18px;
   --tier-color: #ff4fd8;
 
   position: absolute;
@@ -234,7 +235,7 @@
   bottom: var(--t-bottom);
   width: var(--t-brake);
   height: var(--t-brake);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .nd-tbtn-accel {
@@ -272,7 +273,7 @@
 }
 
 .nd-tbtn-right {
-  left: calc(var(--t-left) + var(--t-arrow) + 18px);
+  left: calc(var(--t-left) + var(--t-arrow) + var(--t-arrow-gap));
 }
 
 .nd-tbtn-left svg,
@@ -309,6 +310,8 @@
   display: none;
   left: var(--t-left);
   bottom: calc(var(--t-bottom) + var(--t-arrow) + 22px);
+  align-items: center;
+  min-height: 44px;
   padding: 10px 16px;
   border-radius: 20px;
   font-size: 14px;
@@ -319,7 +322,24 @@
 }
 
 .nd-touch[data-scheme='tilt'].tilt-ask .nd-touch-tilt {
-  display: block;
+  display: flex;
+}
+
+/* Refused: say so for a few seconds, then get out of the way. */
+.nd-touch.tilt-refused .nd-touch-tilt {
+  pointer-events: none;
+  animation: nd-touch-told 5s linear forwards;
+}
+
+@keyframes nd-touch-told {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 @keyframes nd-touch-roll {
@@ -359,6 +379,20 @@
   /* Beside Drift and above the arrow buttons: lower down it sat on the right arrow. */
   .nd-tbtn-accel {
     bottom: calc(var(--t-bottom) + var(--t-arrow) + 24px);
+  }
+
+  /* Above the row of the Accelerate button (72 px high), which starts left of where this ends. */
+  .nd-touch-tilt {
+    bottom: calc(var(--t-bottom) + var(--t-arrow) + 24px + 72px + 14px);
+    max-width: calc(100% - var(--t-left) - var(--t-right) - 112px);
+  }
+}
+
+/* The narrowest phones (320 px): smaller arrows, or Drift's touch area would cover the right one. */
+@media (orientation: portrait) and (max-width: 350px) {
+  .nd-touch {
+    --t-arrow: 68px;
+    --t-arrow-gap: 12px;
   }
 }
 

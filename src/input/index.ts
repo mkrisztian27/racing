@@ -115,7 +115,11 @@ export function createInput(root: HTMLElement): TouchAwareInput {
     const tilting = options.touchScheme === 'tilt' && raceControls && isTouch;
     if (tilting) tilt.start();
     else tilt.stop();
-    touch.setTilt({ active: tilt.active, needsPermission: tilting && tilt.needsPermission });
+    touch.setTilt({
+      active: tilt.active,
+      needsPermission: tilting && tilt.needsPermission,
+      refused: tilt.refused,
+    });
     touch.setVisible(raceControls && isTouch, (raceControls || pauseButton) && isTouch);
   }
   tilt.onChange = syncTouch;

@@ -25,8 +25,11 @@ export interface TouchControls {
   setScheme(scheme: TouchScheme): void;
   /** With auto-accelerate off, an Accelerate button joins the others. */
   setAutoAccel(on: boolean): void;
-  /** Tilt scheme only: whether to show the arrows (no tilt data yet) and the permission button. */
-  setTilt(tilt: { active: boolean; needsPermission: boolean }): void;
+  /**
+   * Tilt scheme only: whether to show the arrows (no tilt data yet) and the permission button, which
+   * after a refusal only says so for a moment.
+   */
+  setTilt(tilt: { active: boolean; needsPermission: boolean; refused: boolean }): void;
   /**
    * `visible`: the driving controls. `pause`: the pause button, which can stay up without them
    * (defaults to the same as `visible`).
@@ -75,7 +78,8 @@ export function createTouchControls(root: HTMLElement): TouchControls {
   const pause = el('nd-tbtn nd-tbtn-pause', 'Pause');
   pause.innerHTML = PAUSE_ICON;
   const tiltAsk = el('nd-touch-tilt', 'Allow tilt steering');
-  tiltAsk.textContent = 'Tap to steer by tilting';
+  const TILT_ASK = 'Tap to steer by tilting';
+  tiltAsk.textContent = TILT_ASK;
 
   layer.append(zone, slider, left, right, drift, item, brake, accel, pause, tiltAsk);
   root.append(layer);
@@ -132,6 +136,19 @@ export function createTouchControls(root: HTMLElement): TouchControls {
         capture(node, event);
         state.press(event.pointerId, control);
         refreshPressed();
+      },
+      on,
+    );
+  }
+
+  // Under one thumb the two arrows are a rocker: it slides from one to the other without lifting. The
+  // pointer stays captured by the arrow it landed on, which therefore hears of every move.
+  for (const arrow of [left, right]) {
+    arrow.addEventListener(
+      'pointermove',
+      (event) => {
+        const middle = (left.getBoundingClientRect().right + right.getBoundingClientRect().left) / 2;
+        if (state.slide(event.pointerId, event.clientX < middle ? 'left' : 'right')) refreshPressed();
       },
       on,
     );
@@ -270,6 +287,8 @@ export function createTouchControls(root: HTMLElement): TouchControls {
     setTilt(tilt) {
       layer.classList.toggle('tilt-on', tilt.active);
       layer.classList.toggle('tilt-ask', tilt.needsPermission);
+      layer.classList.toggle('tilt-refused', tilt.refused);
+      tiltAsk.textContent = tilt.refused ? 'Tilt is not allowed: use the arrows' : TILT_ASK;
     },
     setVisible(next, pauseToo = next) {
       const pauseNext = next || pauseToo;
