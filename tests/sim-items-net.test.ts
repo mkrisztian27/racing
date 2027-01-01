@@ -22,6 +22,7 @@ import { buildTrack } from '@/sim/track/build';
 import { BOOST, TICK_RATE } from '@/sim/tuning';
 import { ITEMS } from '@/sim/tuning-items';
 import type { World } from '@/sim/world';
+import { eventOwner } from '@/net/protocol';
 import { makeOvalDef } from '@/tracks/placeholder';
 
 const track = buildTrack(makeOvalDef('megacity', 'Test Oval', 'megacity'));
@@ -52,6 +53,16 @@ function tapOn(pair: Pair, world: World, kart: number, pins: Pins): void {
   stepPair(pair, pins);
   release(world, kart);
   stepPair(pair, pins);
+}
+
+/** Holds the pinned karts on both devices, as stepPair does, for a test that steps one device by hand. */
+function hold(pair: Pair, pins: Pins): void {
+  for (const world of [pair.a, pair.b]) {
+    for (const k of world.karts) {
+      const pin = pins[k.id];
+      if (pin && world.owns(k)) place(world, k.id, pin[0], pin[1]);
+    }
+  }
 }
 
 function clearEvents(pair: Pair): void {
@@ -162,6 +173,49 @@ describe('items across two devices', () => {
     expect(of(pair.eventsA, 'hit')).toEqual([{ type: 'hit', kart: 1, by: 'comet', attacker: 0 }]);
     expect(pair.a.entities).toHaveLength(0);
     expect(pair.b.entities).toHaveLength(0);
+  });
+
+  it('a guest may send everything its kart does: the host relays a Shock Pulse and a Comet Strike', () => {
+    // The host passes on a guest's event only if it speaks for the guest's own kart (or ends an
+    // entity): anything else is dropped, and with it the pulse or comet on every other device.
+    for (const item of [Item.Pulse, Item.Comet, Item.Bolt, Item.Seeker, Item.Mine]) {
+      const { pair, pins } = duel(60, 100);
+      pair.a.drainNetEvents();
+      give(pair.a, 0, item);
+      press(pair.a, 0);
+      hold(pair, pins);
+      pair.a.step();
+      const sent = pair.a.drainNetEvents();
+      expect(sent.map((ev) => eventOwner(ev))).toEqual([0, 0]);
+      expect(sent.map((ev) => ev.e)).toEqual(['use', 'spawn']);
+    }
+  });
+
+  it('a pulse and a comet of a guest still work when only relayed events get through', () => {
+    const relayed = (pair: Pair): void => {
+      pair.toB = pair.toB.filter(([, ev]) => eventOwner(ev) === 0 || eventOwner(ev) === 'any');
+      pair.toA = pair.toA.filter(([, ev]) => eventOwner(ev) === 1 || eventOwner(ev) === 'any');
+    };
+    const steps = (pair: Pair, ticks: number, pins: Pins): void => {
+      for (let i = 0; i < ticks; i++) {
+        stepPair(pair, pins);
+        relayed(pair);
+      }
+    };
+    for (const item of [Item.Pulse, Item.Comet]) {
+      const { pair, pins } = duel(80, 95, 3);
+      give(pair.a, 0, item);
+      press(pair.a, 0);
+      steps(pair, 1, pins);
+      release(pair.a, 0);
+      steps(pair, seconds(ITEMS.cometTrack + ITEMS.cometLock + 1), pins);
+      const by = item === Item.Pulse ? 'pulse' : 'comet';
+      expect(of(pair.eventsB, 'entitySpawn')).toMatchObject([{ kind: by, owner: 0 }]);
+      expect(of(pair.eventsB, 'hit')).toEqual([{ type: 'hit', kart: 1, by, attacker: 0 }]);
+      expect(of(pair.eventsA, 'hit')).toEqual([{ type: 'hit', kart: 1, by, attacker: 0 }]);
+      expect(pair.a.entities).toHaveLength(0);
+      expect(pair.b.entities).toHaveLength(0);
+    }
   });
 
   it('a kart warping on A knocks over the kart of B', () => {
@@ -288,6 +342,28 @@ describe('items across two devices', () => {
         owner: 0,
         at: { ribbon: 0, s: 10, d: 0, h: 0 },
         vs: 55,
+        vd: 0,
+        target: -1,
+        time: 0,
+      },
+      {
+        e: 'spawn',
+        id: 13,
+        kind: 'comet',
+        owner: 0,
+        at: { ribbon: 0, s: 10, d: 0, h: 0 },
+        vs: 0,
+        vd: 0,
+        target: 42,
+        time: 0,
+      },
+      {
+        e: 'spawn',
+        id: 14,
+        kind: 'pulse',
+        owner: 42,
+        at: { ribbon: 0, s: 10, d: 0, h: 0 },
+        vs: 0,
         vd: 0,
         target: -1,
         time: 0,

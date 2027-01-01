@@ -8,6 +8,7 @@ import { cometGoal, fastForward } from './motion';
 import { itemsState } from './state';
 
 const place = makeTrackPos();
+const KINDS: readonly EntityKind[] = ['bolt', 'seeker', 'mine', 'pulse', 'comet'];
 
 function validAt(world: World, at: TrackPos | undefined): at is TrackPos {
   if (!at || typeof at !== 'object') return false;
@@ -43,12 +44,27 @@ function spawnRemote(
 export function applyItemEvent(world: World, ev: NetEvent): boolean {
   switch (ev.e) {
     case 'spawn': {
-      if (ev.kind !== 'bolt' && ev.kind !== 'seeker' && ev.kind !== 'mine') return true;
+      if (!KINDS.includes(ev.kind)) return true;
       if (!validAt(world, ev.at) || !Number.isFinite(ev.vs) || !Number.isFinite(ev.vd)) return true;
       const target = world.karts[ev.target] ? ev.target : -1;
-      spawnRemote(world, ev.kind, ev.id, ev.owner, ev.at, ev.vs, ev.vd, target, ev.time);
+      // A comet is nothing without a kart to fall on; a pulse and a comet do not move by (vs, vd).
+      if (ev.kind === 'comet' && target < 0) return true;
+      const still = ev.kind === 'comet' || ev.kind === 'pulse';
+      spawnRemote(
+        world,
+        ev.kind,
+        ev.id,
+        ev.owner,
+        ev.at,
+        still ? 0 : ev.vs,
+        still ? 0 : ev.vd,
+        target,
+        ev.time,
+      );
       return true;
     }
+    // The two below are the host's own way to announce a pulse or a comet (core/sim.ts). This
+    // module sends 'spawn' instead, which a guest is allowed to send too, but still honours them.
     case 'pulse': {
       const user = world.karts[ev.kart];
       // A pulse of a kart this device owns was created here when it was fired.
