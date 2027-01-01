@@ -398,6 +398,62 @@ describe('engine lifecycle', () => {
     expect(ctx.state).toBe('running');
   });
 
+  it('loops a silent track on an iPhone without audioSession, so the silent switch does not mute the game', () => {
+    const made: { tag: string; paused: boolean; loop: boolean; src: string; plays: number }[] = [];
+    const createElement = (tag: string) => {
+      const el = {
+        tag,
+        paused: true,
+        loop: false,
+        src: '',
+        plays: 0,
+        setAttribute() {},
+        play() {
+          el.plays++;
+          // The first try is refused, as it is outside a gesture.
+          if (el.plays === 1) return Promise.reject(new Error('NotAllowedError'));
+          el.paused = false;
+          return Promise.resolve();
+        },
+        pause() {
+          el.paused = true;
+        },
+      };
+      made.push(el);
+      return el;
+    };
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener() {}, createElement });
+    const phone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_1 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 };
+    // With audioSession, or on any other device, no element is ever made.
+    unlock();
+    for (const other of [{ ...phone, audioSession: session }, { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l', maxTouchPoints: 5 }, { userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 0 }]) {
+      vi.stubGlobal('navigator', other);
+      createWebAudioEngine(FakeContext as unknown as typeof AudioContext).unlock();
+    }
+    expect(made).toHaveLength(0);
+
+    vi.stubGlobal('navigator', phone);
+    const old = createWebAudioEngine(FakeContext as unknown as typeof AudioContext);
+    old.unlock();
+    old.unlock();
+    old.unlock();
+    expect(made).toHaveLength(1);
+    const el = made[0] as (typeof made)[number];
+    expect(el).toMatchObject({ tag: 'audio', loop: true, paused: false, plays: 2 });
+    const wav = Uint8Array.from(atob(el.src.split(',')[1] as string), (c) => c.charCodeAt(0));
+    const view = new DataView(wav.buffer);
+    expect(String.fromCharCode(...wav.subarray(0, 4), ...wav.subarray(8, 12))).toBe('RIFFWAVE');
+    expect(view.getUint32(4, true)).toBe(wav.length - 8);
+    expect(view.getUint32(40, true)).toBe(wav.length - 44);
+    expect(wav.subarray(44).every((v) => v === 128)).toBe(true);
+    // Nothing keeps playing behind a hidden page, not even on a tap; it returns with the page.
+    old.suspend();
+    old.unlock();
+    expect(el.paused).toBe(true);
+    old.resume();
+    expect(el.paused).toBe(false);
+  });
+
   it('applies volumes and mute at once', () => {
     unlock();
     const mixer = engine.debug.mixer;

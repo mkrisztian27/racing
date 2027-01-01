@@ -7,6 +7,7 @@ import { clamp } from '@/core/math';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { MusicDef } from '@/core/track';
 import type { AudioEngine, UiSound } from '@/core/view';
+import { createSilentTrack, type SilentTrack } from './device';
 import { RaceLoops } from './loops';
 import { createMixer, type Mixer } from './mixer';
 import { MusicPlayer } from './music/player';
@@ -77,6 +78,8 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   /** The game asked for silence (page hidden): do not resume on our own. */
   let hidden = false;
   let warned = false;
+  /** Only on iPhones too old for navigator.audioSession; made at the first gesture. */
+  let silentTrack: SilentTrack | null | undefined;
 
   function report(what: string, error: unknown): void {
     if (warned) return;
@@ -172,7 +175,7 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     startMusic();
   }
 
-  /** iOS 17+: without this the ring/silent switch mutes the whole game (mobile-web note 10). */
+  /** iOS 16.4+ (older: see createSilentTrack): without this the ring/silent switch mutes the whole game (mobile-web note 10). */
   function claimPlayback(): void {
     if (typeof navigator === 'undefined') return;
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -190,6 +193,8 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       claimPlayback();
       build();
       wake();
+      if (silentTrack === undefined) silentTrack = createSilentTrack();
+      if (!hidden) silentTrack?.play();
     });
   }
 
@@ -241,12 +246,16 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     suspend() {
       hidden = true;
       guard('suspend', () => {
+        silentTrack?.pause();
         if (ctx && ctx.state === 'running') void ctx.suspend().catch(() => {});
       });
     },
     resume() {
       hidden = false;
-      guard('resume', wake);
+      guard('resume', () => {
+        wake();
+        silentTrack?.play();
+      });
     },
     debug: {
       get context() {
