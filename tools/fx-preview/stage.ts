@@ -20,7 +20,8 @@ import type { EntityKind, EntityState, KartSetup, KartState, RaceSetup, SimEvent
 import { makeFrame, type TrackDef, type TrackRuntime } from '@/core/track';
 import { PILOT_IDS, type Quality, type ThemeId } from '@/core/types';
 import { createKartVisual, type KartVisual } from '@/render/karts';
-import { createItemBoxVisuals, type ItemBoxVisuals } from '@/render/track/itemBoxes';
+import { PALETTES } from '@/render/core/palette';
+import { createSurfaceItemBoxes, createSurfaceKit, type SurfaceItemBoxes, type SurfaceKit } from '@/render/surface';
 import { buildTrack } from '@/sim/track/build';
 import { createWorld, type World } from '@/sim/world';
 import { makeOvalDef } from '@/tracks/placeholder';
@@ -156,7 +157,9 @@ export class Stage {
   private readonly karts: Mesh[] = [];
   /** The real kart models (absent with karts=box). */
   private readonly visuals: KartVisual[] = [];
-  private readonly boxes: ItemBoxVisuals;
+  private readonly boxes: SurfaceItemBoxes;
+  /** The road shaders' shared state: the item boxes draw with it, as in a race. */
+  private readonly kit: SurfaceKit;
   private clock = 0;
   private readonly frame = makeFrame();
   /** Entities whose clock is stopped, so a showcase can hold one moment of their life. */
@@ -195,7 +198,9 @@ export class Stage {
     };
     this.world = createWorld(setup, this.track);
     this.group.add(roadMesh(this.track, backdrop));
-    this.boxes = createItemBoxVisuals(this.track);
+    const theme = BACKDROPS[backdrop].theme;
+    this.kit = createSurfaceKit(theme, PALETTES[theme], quality);
+    this.boxes = createSurfaceItemBoxes(this.track, this.kit.ctx);
     this.group.add(this.boxes.group);
     FORMATION.forEach(([ahead, d], i) => {
       this.drivers.push({ s: 25 + ahead, d, speed, h: 0, vh: 0 });
@@ -368,7 +373,8 @@ export class Stage {
     this.clock += dt;
     this.world.time = this.clock;
     this.visuals.forEach((visual, i) => visual.update(this.world.karts[i]!, dt, this.clock));
-    this.boxes.update(this.world);
+    this.kit.update(this.clock, dt);
+    this.boxes.update(this.world, dt);
   }
 
   /** Moves the karts to the pose between the last two steps. */
@@ -397,6 +403,7 @@ export class Stage {
     }
     this.boxes.group.removeFromParent();
     this.boxes.dispose();
+    this.kit.dispose();
     this.group.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
