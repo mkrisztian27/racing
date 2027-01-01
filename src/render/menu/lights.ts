@@ -13,12 +13,14 @@
  *   6   light that sweeps the deck from side to side (the part's own X is the place)
  *   7   start light, red: comes on at fraction x 10 seconds into the cycle, out at "go"
  *   8   start light, green: on at "go"
+ *   9   neon on the gantry's beam: steady, dimmed on screens where the title lies across it
+ *  10   the circuit's walls of light and arches: steady, dimmed where the road runs behind the title
  *
  * With reduced motion the running lights, beacons and the sweep hold still; breathing stays.
  */
 import { CustomBlending, DoubleSide, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, UniformsLib, UniformsUtils } from 'three';
 
-export const LIGHT = { steady: 0, breathe: 1, beacon: 2, run: 3, flag: 4, holo: 5, sweep: 6, red: 7, green: 8 } as const;
+export const LIGHT = { steady: 0, breathe: 1, beacon: 2, run: 3, flag: 4, holo: 5, sweep: 6, red: 7, green: 8, beam: 9, road: 10 } as const;
 
 /** Seconds from the first red light to the next first red light. */
 export const START_CYCLE = 9;
@@ -56,6 +58,8 @@ varying vec3 vLocal;
 uniform float uTime;
 uniform float uCalm;
 uniform float uCycle;
+uniform float uBeam;
+uniform float uRoad;
 void main() {
   float alpha = vColor.a;
   float k = 1.0;
@@ -104,9 +108,13 @@ void main() {
   } else if (mode < 7.5) {
     float on = step(part * 10.0, uCycle) * step(uCycle, ${(6.2).toFixed(1)});
     k *= mix(step(part, 0.35), on, move) * 0.95 + 0.05;
-  } else {
+  } else if (mode < 8.5) {
     float on = step(${(6.2).toFixed(1)}, uCycle) * step(uCycle, 8.4);
     k *= mix(0.0, on, move) * 0.95 + 0.05;
+  } else if (mode < 9.5) {
+    k *= uBeam;
+  } else {
+    k *= uRoad;
   }
   gl_FragColor = vec4(vColor.rgb * k, clamp(alpha, 0.0, 1.0) * min(k, 1.0));
   #include <tonemapping_fragment>
@@ -122,6 +130,10 @@ export interface DeckLights {
   readonly material: ShaderMaterial;
   /** `time` in seconds; the material wraps what it needs by itself. */
   update(time: number): void;
+  /** Brightness of the neon on the gantry's beam, 0..1. */
+  setBeam(level: number): void;
+  /** Brightness of the circuit's walls of light and arches, 0..1. */
+  setRoad(level: number): void;
 }
 
 export function createDeckLights(reducedMotion: boolean): DeckLights {
@@ -130,6 +142,8 @@ export function createDeckLights(reducedMotion: boolean): DeckLights {
     uTime: { value: 0 },
     uCalm: { value: reducedMotion ? 1 : 0 },
     uCycle: { value: 0 },
+    uBeam: { value: 1 },
+    uRoad: { value: 1 },
   };
   const material = new ShaderMaterial({
     name: 'menu-lights',
@@ -152,6 +166,12 @@ export function createDeckLights(reducedMotion: boolean): DeckLights {
       // every rate in the shader is a whole number of turns in 2000 s, so the clock wraps unseen
       uniforms.uTime.value = time % 2000;
       uniforms.uCycle.value = time % START_CYCLE;
+    },
+    setBeam(level) {
+      uniforms.uBeam.value = level;
+    },
+    setRoad(level) {
+      uniforms.uRoad.value = level;
     },
   };
 }

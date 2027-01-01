@@ -14,36 +14,58 @@ the entry point the renderer uses; everything else is here.
 | `circuit.ts` | The loop behind the deck, sampled once into flat arrays. |
 | `planet.ts` | The ringed planet on one card, worked out per pixel. |
 | `pads.ts` | Shadow and seat-coloured ring under every racer, one instanced draw call. |
+| `tags.ts` | Name tags in the lobby: one small canvas, one draw call, redrawn only when a name or a seat changes. |
+
+## What is in the picture
+
+The deck with its light channels, the start gantry (neon along the beam, start lights that count
+down, a chequered hologram), fuel pods in the far left corner, the control booth, crates and
+cones on the right. Behind it a skyline of megacity towers with lit floors on a platform of its
+own; the circuit, a road 8 m wide between two low walls of light (cyan and magenta) with running
+arrows and arches of light, crossing the sky above the menus, swooping down past the right edge
+and diving under the deck's back edge; the ring station turning slowly high on the left and the
+ringed planet on the right; karts racing on the road and cargo drones drifting past.
 
 ## Where the racers stand
 
-The menus lie on top, so the racers go where the menus leave room (measured on pictures of the
-real screens; `heroFraming` and `lobbyFraming` in `layout.ts`):
+The menus lie on top, so the racers go where the menus leave room (`heroFraming` and
+`lobbyFraming` in `layout.ts`). Every pilot is measured (`MenuStage.measure`: deck to the top of
+its horns or antennae) and the whole figure, ring included, is fitted into that room: nothing is
+cut by a card or by the edge of the screen.
 
-- **Home, two columns** (laptops, phones held sideways): the hero stands in the strip under the
-  racer card, bottom right. On a sideways phone that strip is 60 px: the kart shows, the pilot's
-  head is behind the card's lower edge.
+The room is either **told** by the menus or **assumed** from today's style sheets:
+
+- `setMenuRoom({ screen: 'home' | 'lobby', free: { left, top, right, bottom } })` (exported from
+  `index.ts` and `core/menuScene.ts`; CSS pixels). `screen: 'lobby'` gives a lone host the
+  lobby's framing with a name tag; `free` is the rectangle the racers may use. `setMenuRoom(null)`
+  goes back to the assumptions below. Nothing calls it yet: it is there for the menus.
+- **Home, two columns** (laptops): the strip under the racer card (the card is centred, so the
+  strip is `height / 2 - 158` px tall: 202 px at 720). **Sideways phones**: the same strip is
+  only 62 px, so the hero is about 45 px tall there.
 - **Home, one column on a wide window** (960 x 540): beside the column, on the right; the camera
   looks a little to the left so that the start lights hang above the hero, not behind the title.
-- **Home on a phone held upright**: the menu covers everything, so the hero stands at the very
-  top and the pilot looks out over the title.
-- **Lobby**: everybody in a row along the bottom edge. Seat 0 is in the middle, the next to its
-  right, then left, and so on: nobody moves when somebody joins, the camera glides instead.
+- **Home on a phone held upright**: the column is centred; when the band above it is at least
+  96 px (tall phones) the hero stands in it, otherwise the pilot looks out over the title with
+  its head just under the top edge.
+- **Lobby**: a row under the panel with a name tag in front of every kart. Seat 0 is in the
+  middle, the next to its right, then left, and so on: nobody moves when somebody joins, the
+  camera glides instead. Where the panel leaves less than 96 px (phones, small windows) nobody
+  is shown and the camera looks down the deck from above the apron.
 
 The camera always looks straight down the deck, 2.5 degrees above level, and stands wherever that
-puts its subject at the wanted place on the screen (`standFor`). So the deck, the gantry and the
-sky are in the same place on every landscape screen: the gantry's beam and the chequered hologram
-in the band above the menus, the start lights above the racer card, the planet in the top right
-corner, the near straight of the circuit along the deck's back edge.
+puts its subject at the wanted place on the screen (`standFor`); how far away it stands follows
+from the size of the racers, so a smaller hero means a wider view of the deck.
 
-What ends up behind text is kept dark: the plating fades toward the back, the gantry's legs
-stand at the edges of the picture and carry no neon, and the nearest bright things (the pit-lane
-arrows, the seat chevrons, the pad) are in the strip under the buttons.
+What ends up behind text is kept calm: the plating fades toward the back, the left of the apron
+carries no props, the road dives out of sight behind the deck where the cards are, and the neon
+on the gantry's beam and on the road is turned down on the screens where the title lies across
+it (`beamLevel`, `roadLevel`).
 
 ## Cost
 
-Draw calls: sky 3, planet 1, deck 2, pads 1, two per racer, two per kart on the circuit (2 / 3 /
-4 of them by tier, always built at the Low tier) and one per drone (2 / 3 / 4). `node
+Draw calls: sky 3, planet 1, deck 2 (the skyline and the road are part of them), station 1, pads
+1, name tags 1 (lobby only), two per racer, two per kart on the circuit (2 / 3 / 4 of them by
+tier, always built at the Low tier) and one per drone (2 / 3 / 4). `node
 e2e/menu-shots.cjs` prints the totals the renderer reports (screen effects included) and fails
 over the budget (45 calls / 45k triangles on Low, 60 / 80k on Medium, 90 / 140k on High).
 

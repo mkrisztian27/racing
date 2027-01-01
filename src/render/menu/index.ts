@@ -14,7 +14,8 @@ import type { MenuEntry } from './idle';
 import { MenuStage } from './stage';
 
 export { idleKart, type MenuEntry } from './idle';
-export { setMenuClock } from './stage';
+export { setMenuClock, setMenuRoom, type MenuRoom } from './stage';
+export type { FreeRect } from './layout';
 
 const stages = new WeakMap<WebGLRenderer, MenuStage>();
 

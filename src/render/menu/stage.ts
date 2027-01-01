@@ -1,16 +1,17 @@
 /**
- * The place behind the menus: a launch deck floating in the nebula, a ringed planet, a circuit
- * that loops behind the deck with karts racing round it, cargo drones drifting past, and the
- * racers of the line-up idling on the apron.
+ * The place behind the menus: a launch deck floating in the nebula, a ringed planet, a ring
+ * station, a skyline of towers, a circuit that loops behind the deck with karts racing round it,
+ * cargo drones drifting past, and the racers of the line-up idling on the apron.
  *
  * One stage is built per renderer and kept while the menus are on screen. A new line-up (another
  * pilot picked, somebody joining the room) only swaps the karts that changed; the deck, the sky
  * and the traffic stay, and the camera glides to the new framing instead of jumping.
  *
- * Draw calls: sky 3, planet 1, deck 2 (lit, lights), pads 1, 2 per racer, 2 per kart on the
- * circuit (2 / 3 / 4 by tier) and 1 per drone (2 / 3 / 4). Nothing is allocated per frame.
+ * Draw calls: sky 3, planet 1, deck 2 (lit, lights), station 1, pads 1, name tags 1 (lobby), 2 per
+ * racer, 2 per kart on the circuit (2 / 3 / 4 by tier) and 1 per drone (2 / 3 / 4). Nothing is
+ * allocated per frame.
  */
-import { Color, FogExp2, Group, Matrix4, Mesh, Scene, Vector2, Vector3, type BufferGeometry, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { Color, FogExp2, Group, Matrix4, Mesh, Quaternion, Scene, Vector2, Vector3, type BufferGeometry, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { SEAT_COLORS } from '@/core/catalog';
 import type { KartState } from '@/core/sim';
 import type { PilotId, Quality } from '@/core/types';
@@ -18,13 +19,14 @@ import { GeoBuilder } from '../karts/builder';
 import { createKartVisual, type KartVisual } from '../karts';
 import { createThemeSky, type ThemeSky } from '../sky';
 import { buildCircuit, sampleCircuit, type Circuit, type P3 } from './circuit';
-import { buildDeck, DECK } from './deck';
+import { buildDeck, buildStation } from './deck';
 import { idleKart, type MenuEntry } from './idle';
-import { aimAt, distanceFor, heroFraming, KART_CENTRE_Y, lobbyFraming, MAX_RACERS, rowSpan, slotPosition, standFor, type Aim, type Framing, type Stand } from './layout';
+import { aimAt, beamLevel, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, roadLevel, rowSpan, scenicFraming, slotPosition, standFor, type Aim, type Framing, type FreeRect, type Stand } from './layout';
 import { createDeckLights, type DeckLights } from './lights';
 import { createPads, type Pads } from './pads';
 import { createPlanet, type Planet } from './planet';
 import { createDeckMaterial } from './surface';
+import { createTags, type NameTag, type Tags } from './tags';
 
 /** The home screen has a sky of its own: another seed and other gases than Halo Station's. */
 const MENU_SKY_SEED = 0x5eed4e0;
@@ -41,23 +43,23 @@ const TRAFFIC_SCALE = 1.9;
 
 /**
  * The circuit: a tilted loop behind the deck, laid out for the home screen's camera. The far
- * straight crosses the band of sky above the menus from left to right, the road turns back off
- * the right edge and the near straight runs close behind the gantry, low over the deck's back
- * edge, before it climbs away on the left.
+ * straight crosses the band of sky above the menus from left to right, the road swoops down
+ * past the right edge, dives under the deck's back edge (out of sight behind the menus' cards)
+ * and climbs away again on the left.
  */
 const CIRCUIT_POINTS: readonly P3[] = [
-  [-48, 33, -82],
-  [-14, 28, -78],
-  [14, 24, -66],
-  [32, 19, -48],
-  [46, 13, -31],
-  [39, 6, -17],
-  [21, 2.5, -25],
-  [0, 2.0, -27.5],
-  [-22, 2.5, -27],
-  [-42, 8, -36],
-  [-60, 20, -55],
-  [-63, 29, -74],
+  [-50, 40, -84],
+  [-14, 36, -80],
+  [16, 32, -68],
+  [36, 25, -50],
+  [48, 15, -32],
+  [40, 5, -19],
+  [22, -4.5, -26],
+  [0, -5.5, -29],
+  [-24, -4.5, -28],
+  [-44, 6, -36],
+  [-62, 22, -55],
+  [-66, 34, -76],
 ];
 
 /** Seconds added to every stage's clock: previews and tests ask for "the picture at 12 s" without waiting for it. */
@@ -66,12 +68,34 @@ export function setMenuClock(seconds: number): void {
   clockOffset = Number.isFinite(seconds) ? seconds : 0;
 }
 
+/**
+ * What the menus tell the backdrop about themselves (optional; without it the backdrop goes by
+ * the number of racers and by what the style sheets leave free today):
+ *   screen  'lobby' when the line-up is a room's, even with one racer in it; 'home' otherwise
+ *   free    the part of the screen the menus leave for the racers, CSS pixels
+ */
+export interface MenuRoom {
+  screen?: 'home' | 'lobby';
+  free?: FreeRect | null;
+}
+let room: MenuRoom = {};
+let roomVersion = 0;
+export function setMenuRoom(next: MenuRoom | null): void {
+  const free = next?.free ? { left: next.free.left, top: next.free.top, right: next.free.right, bottom: next.free.bottom } : null;
+  room = { screen: next?.screen, free };
+  roomVersion++;
+}
+
 interface Seat {
   visual: KartVisual | null;
   key: string;
   state: KartState;
   /** Seconds since this kart appeared, for the pop. */
   age: number;
+  /** Metres from the deck to the top of the pilot. */
+  tall: number;
+  name: string;
+  color: string;
 }
 
 interface Drone {
@@ -117,6 +141,19 @@ export class MenuStage {
   /** The drones fly far from the apron: the same shading without the deck's dusk. */
   private readonly droneMaterial = createDeckMaterial(1);
   private readonly pads: Pads;
+  private tags: Tags | null = null;
+  private readonly tagList: NameTag[] = [];
+  private readonly station: Mesh;
+  private readonly stationTilt = new Quaternion();
+  private readonly spin = new Quaternion();
+  private readonly spinAxis = new Vector3(0, 0, 1);
+  /** The line-up is a room's (a row with name tags), not the home screen's one hero. */
+  private lobby = false;
+  /** There is no room for the racers on this screen: they are not drawn. */
+  private hidden = false;
+  private tall = KART_HEIGHT;
+  private framedRoom = -1;
+  private framedTall = 0;
   private readonly geometries: BufferGeometry[] = [];
   private readonly circuit: Circuit;
   private readonly seats: Seat[] = [];
@@ -150,7 +187,7 @@ export class MenuStage {
   private readonly ay = new Vector3();
   private readonly az = new Vector3();
   private readonly basis = new Matrix4();
-  readonly triangles: { deck: number; lights: number; drone: number };
+  readonly triangles: { deck: number; lights: number; drone: number; station: number };
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -185,8 +222,18 @@ export class MenuStage {
     this.root.add(solid, lit, this.pads.mesh);
 
     for (let i = 0; i < MAX_RACERS; i++) {
-      this.seats.push({ visual: null, key: '', state: idleKart({ pilot: 'pix', seat: i, name: '' }, i, 0, 0), age: 10 });
+      this.seats.push({ visual: null, key: '', state: idleKart({ pilot: 'pix', seat: i, name: '' }, i, 0, 0), age: 10, tall: KART_HEIGHT, name: '', color: '#ffffff' });
     }
+
+    // the ring station, far off on the left of the sky, turning slowly
+    const station = buildStation(quality);
+    this.geometries.push(station.geometry);
+    this.station = new Mesh(station.geometry, this.droneMaterial);
+    this.station.name = 'menu-station';
+    this.station.position.set(-40, 58, -112);
+    this.station.rotation.set(-1.08, 0.5, 0.2);
+    this.stationTilt.copy(this.station.quaternion);
+    this.root.add(this.station);
 
     const racers = TRAFFIC[quality];
     for (let i = 0; i < racers; i++) {
@@ -206,8 +253,8 @@ export class MenuStage {
     this.geometries.push(drone.geometry);
     // all of them high enough to cross the band of sky above the menus, never behind the title
     const runs: readonly [P3, P3, number][] = [
-      [[-46, 15.5, -30], [60, 19, -44], 2.6],
-      [[44, 14.5, -34], [-52, 17.5, -40], 1.9],
+      [[-46, 19.5, -30], [60, 23, -44], 2.6],
+      [[44, 18.5, -34], [-52, 21.5, -40], 1.9],
       [[-30, 24, -70], [50, 21, -52], 3.4],
       [[26, 3.5, 9], [-40, 6, -24], 1.5],
     ];
@@ -224,7 +271,7 @@ export class MenuStage {
       this.root.add(mesh);
       this.drones.push({ mesh, from, along, span, speed, offset: (i * 0.37 + 0.2) % 1 });
     }
-    this.triangles = { deck: deck.triangles.solid, lights: deck.triangles.lights, drone: drone.triangles };
+    this.triangles = { deck: deck.triangles.solid, lights: deck.triangles.lights, drone: drone.triangles, station: station.triangles };
   }
 
   retain(): void {
@@ -261,17 +308,25 @@ export class MenuStage {
           seat.state = idleKart(entry, i, this.slot.x, this.slot.z);
           seat.visual.object.position.set(this.slot.x, 0.02, this.slot.z);
           this.root.add(seat.visual.object);
+          // how tall this pilot stands in its kart (horns, antennae and all): the framing goes by it
+          seat.tall = this.measure(seat.visual);
           // the very first racers are simply there; later ones pop in
           seat.age = this.framed && !this.reducedMotion ? 0 : 10;
         }
       }
       if (entry) {
         const color = SEAT_COLORS[((entry.seat % SEAT_COLORS.length) + SEAT_COLORS.length) % SEAT_COLORS.length] ?? '#ffffff';
-        this.pads.set(i, this.slot.x, this.slot.z, entries.length === 1 ? 4.1 : 3.1, color);
+        this.pads.set(i, this.slot.x, this.slot.z, entries.length === 1 ? 3.5 : 3.1, color);
+        seat.name = entry.name;
+        seat.color = color;
       }
     }
     this.count = entries.length;
-    this.pads.setCount(this.count);
+    let tall = 0;
+    for (let i = 0; i < this.count; i++) tall = Math.max(tall, (this.seats[i] as Seat).tall);
+    this.tall = tall > 0 ? tall : KART_HEIGHT;
+    // everything else about who is shown depends on the screen too: see reframe()
+    this.framing = null;
     const row = rowSpan(this.count);
     this.rowCentre = row.centre;
     this.rowWidth = row.width;
@@ -287,11 +342,11 @@ export class MenuStage {
     this.frame(step, camera);
 
     // the racers: idle where they stand, turned toward the camera
-    const hero = this.count === 1;
+    const hero = !this.lobby;
     for (let i = 0; i < this.count; i++) {
       const seat = this.seats[i] as Seat;
       const visual = seat.visual;
-      if (!visual) continue;
+      if (!visual || this.hidden) continue;
       const object = visual.object;
       const facing = Math.atan2(this.eye.x - object.position.x, this.eye.z - object.position.z);
       if (hero) {
@@ -344,6 +399,7 @@ export class MenuStage {
       drone.mesh.rotation.z = 0.06 * Math.sin(time * 0.7 + i);
     }
 
+    if (!calm) this.station.quaternion.copy(this.stationTilt).multiply(this.spin.setFromAxisAngle(this.spinAxis, time * 0.05));
     this.lights.update(time);
     this.pads.update(time);
     this.planet.update(camera, time);
@@ -357,11 +413,13 @@ export class MenuStage {
     const width = this.size.x > 0 ? this.size.x : 1;
     const height = this.size.y > 0 ? this.size.y : 1;
     // the framing only changes with the window or the line-up: nothing is worked out (or allocated) per frame
-    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount) {
-      this.framing = this.count <= 1 ? heroFraming(width, height) : lobbyFraming(width, height, this.rowWidth);
+    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount || roomVersion !== this.framedRoom || this.tall !== this.framedTall) {
+      this.framing = this.reframe(width, height);
       this.framedWidth = width;
       this.framedHeight = height;
       this.framedCount = this.count;
+      this.framedRoom = roomVersion;
+      this.framedTall = this.tall;
     }
     const framing = this.framing;
     const distance = distanceFor(framing);
@@ -372,7 +430,7 @@ export class MenuStage {
     const driftX = calm ? 0 : Math.sin(t * 0.13) * 0.055 * distance;
     const driftY = calm ? 0 : Math.sin(t * 0.21 + 1) * 0.018 * distance;
     const driftZ = calm ? 0 : Math.sin(t * 0.09 + 2) * 0.03 * distance;
-    const sx = this.count <= 1 ? 0 : this.rowCentre;
+    const sx = this.lobby ? this.rowCentre : 0;
     this.goal.set(sx + stand.side * distance + driftX, KART_CENTRE_Y + stand.lift * distance + driftY, distance + driftZ);
     // the first frame and every frame with reduced motion: simply be there
     const k = !this.framed || calm ? 1 : 1 - Math.exp(-2.6 * dt);
@@ -397,6 +455,55 @@ export class MenuStage {
     camera.rotation.set(this.aim.pitch, this.aim.yaw + STAGE_YAW, 0, 'YXZ');
   }
 
+  /**
+   * Decides how this line-up is shown on this screen: the hero in the room the home screen leaves,
+   * a row with name tags in the room the lobby leaves, or nobody where there is no room. Runs when
+   * the window, the line-up or what the menus said changes, never per frame.
+   */
+  private reframe(width: number, height: number): Framing {
+    this.lobby = room.screen ? room.screen === 'lobby' : this.count > 1;
+    const free = room.free ?? null;
+    const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : heroFraming(width, height, this.tall, free);
+    this.hidden = framing === null || this.count === 0;
+    for (let i = 0; i < MAX_RACERS; i++) {
+      const visual = (this.seats[i] as Seat).visual;
+      if (visual) visual.object.visible = !this.hidden;
+    }
+    // (no ring of light where the hero stands behind the title: the tagline lies across it)
+    this.pads.setCount(this.hidden || framing?.quiet ? 0 : this.count);
+    // the lights on the beam are dimmed where the title lies across it
+    this.lights.setBeam(beamLevel(framing ?? scenicFraming(width, height), width, height, this.lobby));
+    this.lights.setRoad(roadLevel(width, height, this.lobby));
+    this.tagList.length = 0;
+    if (this.lobby && !this.hidden) {
+      for (let i = 0; i < this.count; i++) {
+        const seat = this.seats[i] as Seat;
+        slotPosition(i, this.slot);
+        this.tagList.push({ name: seat.name, color: seat.color, x: this.slot.x, z: this.slot.z + 1.5 });
+      }
+      if (!this.tags) {
+        this.tags = createTags(MAX_RACERS);
+        this.root.add(this.tags.mesh);
+      }
+    }
+    this.tags?.set(this.tagList);
+    return framing ?? scenicFraming(width, height);
+  }
+
+  /** Metres from the deck to the top of this kart's pilot, from the model itself (its first mesh is the lit body). */
+  private measure(visual: KartVisual): number {
+    let top = 0;
+    visual.object.traverse((child) => {
+      const mesh = child as Mesh;
+      if (top > 0 || !mesh.isMesh || !(mesh as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh) return;
+      const geometry = mesh.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      top = geometry.boundingBox ? geometry.boundingBox.max.y : 0;
+    });
+    // (the kart hovers a hand above the deck)
+    return top > 0 && Number.isFinite(top) ? Math.min(2.4, Math.max(1.1, top + 0.14)) : KART_HEIGHT;
+  }
+
   /** A lost WebGL context came back. */
   restore(): void {
     if (!this.disposed) this.sky.repaint();
@@ -417,6 +524,8 @@ export class MenuStage {
     this.deckMaterial.dispose();
     this.droneMaterial.dispose();
     this.pads.dispose();
+    this.tags?.dispose();
+    this.tags = null;
     this.planet.dispose();
     this.sky.dispose();
     this.scene.clear();

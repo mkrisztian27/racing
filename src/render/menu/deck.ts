@@ -32,7 +32,7 @@ const GOLD = '#ffd23f';
 const WHITE = '#e8f4ff';
 
 /** The deck's outline, metres. */
-export const DECK = { halfWidth: 16, front: 3.6, back: -21, gantryZ: -19, beamY: 9.6 } as const;
+export const DECK = { halfWidth: 16, front: 3.6, back: -21, gantryZ: -19, beamY: 14.4 } as const;
 
 export interface DeckParts {
   readonly solid: BufferGeometry;
@@ -75,6 +75,133 @@ function ribbon(circuit: Circuit, offset: number, half: number, every: number): 
   geo.setAttribute('normal', new BufferAttribute(normal, 3));
   geo.setIndex(index);
   return geo;
+}
+
+/** A low wall of light along the circuit's edge, `offset` metres from the middle, `tall` metres high. */
+function rail(circuit: Circuit, offset: number, tall: number, every: number): BufferGeometry {
+  const n = Math.floor(circuit.count / every);
+  const position = new Float32Array((n + 1) * 6);
+  const normal = new Float32Array((n + 1) * 6);
+  const index: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const f = frameAt(circuit, ((i % n) * every) % circuit.count);
+    for (let side = 0; side < 2; side++) {
+      const o = (i * 2 + side) * 3;
+      const lift = side === 0 ? -0.15 : tall;
+      position[o] = f.px + f.rx * offset + f.ux * lift;
+      position[o + 1] = f.py + f.ry * offset + f.uy * lift;
+      position[o + 2] = f.pz + f.rz * offset + f.uz * lift;
+      normal[o] = f.rx;
+      normal[o + 1] = f.ry;
+      normal[o + 2] = f.rz;
+    }
+    if (i < n) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(position, 3));
+  geo.setAttribute('normal', new BufferAttribute(normal, 3));
+  geo.setIndex(index);
+  return geo;
+}
+
+interface RoadFrame {
+  px: number;
+  py: number;
+  pz: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  ux: number;
+  uy: number;
+  uz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+}
+const roadFrame: RoadFrame = { px: 0, py: 0, pz: 0, dx: 0, dy: 0, dz: 1, ux: 0, uy: 1, uz: 0, rx: 1, ry: 0, rz: 0 };
+/** The road's own frame at sample `i`: where it is, where it goes, its "up" and its right. */
+function frameAt(circuit: Circuit, i: number): RoadFrame {
+  const s = (((i % circuit.count) + circuit.count) % circuit.count) * 3;
+  const f = roadFrame;
+  f.px = circuit.pos[s] as number;
+  f.py = circuit.pos[s + 1] as number;
+  f.pz = circuit.pos[s + 2] as number;
+  f.dx = circuit.dir[s] as number;
+  f.dy = circuit.dir[s + 1] as number;
+  f.dz = circuit.dir[s + 2] as number;
+  f.ux = circuit.up[s] as number;
+  f.uy = circuit.up[s + 1] as number;
+  f.uz = circuit.up[s + 2] as number;
+  f.rx = f.dy * f.uz - f.dz * f.uy;
+  f.ry = f.dz * f.ux - f.dx * f.uz;
+  f.rz = f.dx * f.uy - f.dy * f.ux;
+  return f;
+}
+
+/** Quads given by their corners in the road's frame at sample `i`: (right, up, along) metres each. */
+function roadQuads(circuit: Circuit, i: number, corners: readonly (readonly [number, number, number])[]): BufferGeometry {
+  const f = frameAt(circuit, i);
+  const position = new Float32Array(corners.length * 3);
+  const normal = new Float32Array(corners.length * 3);
+  const index: number[] = [];
+  corners.forEach((c, k) => {
+    position[k * 3] = f.px + f.rx * c[0] + f.ux * c[1] + f.dx * c[2];
+    position[k * 3 + 1] = f.py + f.ry * c[0] + f.uy * c[1] + f.dy * c[2];
+    position[k * 3 + 2] = f.pz + f.rz * c[0] + f.uz * c[1] + f.dz * c[2];
+    normal[k * 3] = f.ux;
+    normal[k * 3 + 1] = f.uy;
+    normal[k * 3 + 2] = f.uz;
+    if (k % 4 === 0) index.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  });
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(position, 3));
+  geo.setAttribute('normal', new BufferAttribute(normal, 3));
+  geo.setIndex(index);
+  return geo;
+}
+
+/** An arch of light over the road at sample `i`: a band seen from the front and one seen from the side. */
+function arch(circuit: Circuit, i: number, radius: number, steps: number): BufferGeometry {
+  const corners: [number, number, number][] = [];
+  for (let k = 0; k < steps; k++) {
+    const a0 = (Math.PI * k) / steps;
+    const a1 = (Math.PI * (k + 1)) / steps;
+    const c0 = Math.cos(a0);
+    const s0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const s1 = Math.sin(a1);
+    const inner = radius - 0.45;
+    const outer = radius + 0.45;
+    corners.push([c0 * inner, s0 * inner, 0], [c0 * outer, s0 * outer, 0], [c1 * outer, s1 * outer, 0], [c1 * inner, s1 * inner, 0]);
+    corners.push([c0 * radius, s0 * radius, -0.6], [c0 * radius, s0 * radius, 0.6], [c1 * radius, s1 * radius, 0.6], [c1 * radius, s1 * radius, -0.6]);
+  }
+  return roadQuads(circuit, i, corners);
+}
+
+/**
+ * The ring station, far off in the sky: a wheel with lit windows round its rim, four spokes and a
+ * hub. Built in the XY plane; the stage tilts it and turns it about its own axis.
+ */
+export function buildStation(quality: Quality): { geometry: BufferGeometry; triangles: number } {
+  const b = new GeoBuilder(quality === 'high' ? 'medium' : 'low', 'solid');
+  const R = 10;
+  b.torus(R, 1.35, { color: '#56609f', gloss: 0.6 }, Math.PI * 2, quality === 'low' ? 20 : 28, 6);
+  b.torus(R, 1.42, { color: '#ffe9a8', glow: 0.9, scale: [1, 1, 0.16], shade: false }, Math.PI * 2, quality === 'low' ? 20 : 28, 4);
+  for (let i = 0; i < 2; i++) {
+    const a = (i * Math.PI) / 2 + 0.4;
+    b.box(R * 2 - 2, 0.7, 0.7, { color: '#3f4a90', rot: [0, 0, a], cast: false });
+  }
+  b.ball(2.4, { color: '#6d78bd', scale: [1, 1, 0.7], gloss: 0.7 });
+  b.cyl(0.9, 0.9, 5.2, { color: '#3f4a90', rot: [Math.PI / 2, 0, 0] }, 8);
+  b.ball(0.7, { color: CYAN, glow: 1, at: [0, 0, 2.9], shade: false });
+  b.ball(0.7, { color: MAGENTA, glow: 1, at: [0, 0, -2.9], shade: false });
+  // docking lights round the rim
+  const lamps = quality === 'low' ? 8 : 12;
+  for (let i = 0; i < lamps; i++) {
+    const a = (i / lamps) * Math.PI * 2;
+    b.box(0.9, 0.9, 0.5, { color: i % 2 ? CYAN : MAGENTA, glow: 1, at: [Math.cos(a) * (R + 1.5), Math.sin(a) * (R + 1.5), 0], rot: [0, 0, a], shade: false });
+  }
+  return { geometry: b.build(false), triangles: b.triangles };
 }
 
 export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
@@ -152,8 +279,8 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
     s.box(0.9, 0.03, 0.09, { color, glow: 0.8, at: [slot.x + 0.36, 0.065, slot.z + 1.78], rot: [0, -0.5, 0], shade: false });
   }
   // the hero's pad: two inlaid rings round the middle seat
-  s.torus(1.62, 0.045, { color: GOLD, glow: 0.85, at: [0, 0.07, 0], rot: [Math.PI / 2, 0, 0], shade: false }, Math.PI * 2, rich ? 40 : 24, 3);
-  s.cyl(1.5, 1.5, 0.04, { color: '#222a6a', at: [0, 0.055, 0], gloss: 0.7, cast: false }, rich ? 28 : 18);
+  s.torus(1.38, 0.045, { color: GOLD, glow: 0.85, at: [0, 0.07, 0], rot: [Math.PI / 2, 0, 0], shade: false }, Math.PI * 2, rich ? 40 : 24, 3);
+  s.cyl(1.28, 1.28, 0.04, { color: '#222a6a', at: [0, 0.055, 0], gloss: 0.7, cast: false }, rich ? 28 : 18);
 
   // ---- the start gantry -----------------------------------------------------------------------
   const gz = DECK.gantryZ;
@@ -183,9 +310,15 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   }
   s.rbox(legX * 2 + 2.6, 1.05, 1.5, 0.26, { color: '#2f3884', at: [0, by + 0.3, gz], gloss: 0.5 }, 2);
   s.rbox(legX * 2 - 3, 0.3, 1.0, 0.1, { color: STEEL_LIGHT, at: [0, by - 0.4, gz], gloss: 0.5 });
-  // a lit edge, not a bright one: on a sideways phone the title lies across the beam
-  s.box(legX * 2 + 1.6, 0.1, 0.1, { color: CYAN, glow: 0.5, at: [0, by + 0.86, gz + 0.72], shade: false });
-  // (no neon on the beam's lower edge: on the home screen the top of the title lies across it)
+  // neon along the beam's upper and lower edge and round the heads of the legs (dimmed by the
+  // stage on the screens where the title lies across the beam)
+  g.box(legX * 2 + 1.6, 0.16, 0.12, { color: CYAN, glow: NEON, at: [0, by + 0.86, gz + 0.74], gloss: LIGHT.beam });
+  g.box(legX * 2 - 3.4, 0.14, 0.12, { color: MAGENTA, glow: NEON, at: [0, by - 0.52, gz + 0.54], gloss: LIGHT.beam });
+  for (const side of [-1, 1]) {
+    // (only at the very top: lower down the left leg stands behind the title)
+    g.box(0.16, 1.7, 0.1, { color: side < 0 ? MAGENTA : CYAN, glow: NEON, at: [side * legX, by - 1.5, gz + 0.66], gloss: LIGHT.beam });
+    if (rich) g.cone(2.6, 30, { color: side < 0 ? MAGENTA : CYAN, glow: 0.16, fade: 0, soft: true, at: [side * (legX + 1.5), by + 16, gz - 2], rot: [Math.PI, 0, side * 0.16], gloss: LIGHT.breathe + (side < 0 ? 0 : 0.5) }, 8, false);
+  }
   // the start lights: five pairs of red that come on one by one, then green
   const lampZ = gz + 0.62;
   s.rbox(7.4, 1.9, 0.5, 0.16, { color: '#10132e', at: [0, by - 1.55, gz + 0.3], gloss: 0.6 });
@@ -217,22 +350,23 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
     s.cyl(0.3, 0.36, 0.5, { color: STEEL_LIGHT, at: [x, 0.4 + 2.0 + h + 0.15, z] }, 6);
     g.halo(1.5, { color: AMBER, glow: 0.22, at: [x, 0.4 + 1.0 + h * 0.3, z + 0.6], gloss: LIGHT.breathe + phase });
   };
-  fuel(-W + 3.2, -4.6, 2.6, 0);
-  fuel(-W + 3.0, -7.6, 3.4, 0.3);
-  fuel(-W + 5.6, -6.3, 2.0, 0.6);
-  // a hose from the pods to a pump by the apron
+  // in the far left corner, where no menu has its buttons in front of them
+  fuel(-W + 2.9, -12.4, 2.6, 0);
+  fuel(-W + 2.8, -15.6, 3.4, 0.3);
+  fuel(-W + 5.5, -14.2, 2.0, 0.6);
+  // a hose from the pods to a pump
   s.tube(
     [
-      [-W + 4.4, 0.5, -4.2],
-      [-W + 5.4, 0.18, -2.6],
-      [-W + 4.6, 0.16, -1.1],
-      [-W + 5.1, 0.9, -0.1],
+      [-W + 4.2, 0.5, -12.0],
+      [-W + 5.4, 0.18, -10.8],
+      [-W + 6.6, 0.16, -10.4],
+      [-W + 7.4, 0.9, -11.0],
     ],
     0.13,
     { color: '#10132e', gloss: 0.1 },
   );
-  s.rbox(0.9, 1.5, 0.7, 0.16, { color: '#d8a21c', at: [-W + 5.2, 0.75, 0.15], gloss: 0.7 });
-  s.box(0.5, 0.3, 0.04, { color: CYAN, glow: 0.8, at: [-W + 5.2, 1.12, 0.52], shade: false });
+  s.rbox(0.9, 1.5, 0.7, 0.16, { color: '#d8a21c', at: [-W + 7.5, 0.75, -11.3], gloss: 0.7 });
+  s.box(0.5, 0.3, 0.04, { color: CYAN, glow: 0.8, at: [-W + 7.5, 1.12, -10.93], shade: false });
 
   // ---- the control booth on the right ---------------------------------------------------------
   const bx = W - 3.8;
@@ -257,44 +391,59 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
     s.rbox(size, size, size, size * 0.12, { color, at: [at[0], at[1] + size / 2, at[2]], rot: [0, turn, 0], gloss: 0.5 });
     s.box(size * 1.02, size * 0.14, size * 1.02, { color: '#10132e', at: [at[0], at[1] + size * 0.5, at[2]], rot: [0, turn, 0] });
   };
+  // all of it on the right, beside and behind the hero's pad: the left of the apron lies behind the menus' buttons
   crate([W - 3.0, 0.05, 0.6], 1.1, '#3f8cff', 0.3);
   crate([W - 4.3, 0.05, 1.3], 0.9, '#d8a21c', -0.2);
   crate([W - 3.2, 1.15, 0.7], 0.8, '#ff4d6d', 0.7);
-  crate([-W + 6.6, 0.05, -10.2], 1.2, '#2f6fd0', 0.2);
   if (rich) {
-    crate([-W + 2.6, 0.05, -1.4], 1.0, '#a86bff', 0.5);
     crate([W - 6.6, 0.05, -10.6], 1.3, '#3f8cff', -0.4);
-    // a tyre-less tool trolley and two marker cones
+    crate([W - 2.6, 0.05, -2.2], 1.0, '#a86bff', 0.5);
     for (const [x, z] of [
-      [-8.6, 1.2],
       [9.2, 1.9],
-      [-10.4, -2.6],
+      [11.6, -0.4],
+      [7.4, -3.4],
     ] as const) {
       s.cone(0.3, 0.75, { color: '#ff7a1a', at: [x, 0.43, z], gloss: 0.6 }, 8);
       s.cyl(0.4, 0.42, 0.07, { color: '#ff7a1a', at: [x, 0.085, z] }, 8);
       s.cyl(0.2, 0.235, 0.12, { color: WHITE, glow: 0.4, at: [x, 0.47, z], shade: false }, 8, false);
     }
   }
-
-  // ---- the pit lane on the left, behind the row: on the home screen this is the strip under the buttons ----
-  // arrows of light on the plating, pointing to the hero's pad
+  // arrows of light on the plating, running in to the hero's pad from the right
   for (let i = 0; i < 4; i++) {
-    const x = -10.2 + i * 1.9;
+    const x = 10.6 - i * 1.9;
     for (const dir of [-1, 1]) {
-      g.box(0.85, 0.02, 0.11, { color: CYAN, glow: 1.25, at: [x, 0.08, -3.1 + dir * 0.27], rot: [0, dir * 0.7, 0], gloss: LIGHT.run + 0.75 - i * 0.12 });
+      g.box(0.85, 0.02, 0.11, { color: CYAN, glow: 1.25, at: [x, 0.08, -3.1 + dir * 0.27], rot: [0, -dir * 0.7, 0], gloss: LIGHT.run + 0.75 - i * 0.12 });
     }
   }
-  // a cargo sled with two crates and a lit edge, out by the kerb
-  s.rbox(2.6, 0.26, 1.5, 0.1, { color: STEEL, at: [-12.6, 0.3, -2.6], rot: [0, 0.25, 0], gloss: 0.5 });
-  s.box(2.5, 0.06, 0.06, { color: MAGENTA, glow: 0.9, at: [-12.4, 0.3, -1.86], rot: [0, 0.25, 0], shade: false });
-  crate([-13.1, 0.43, -2.7], 0.8, '#3f8cff', 0.25);
-  crate([-12.0, 0.43, -2.4], 0.62, '#d8a21c', 0.6);
-  for (const [x, z] of [
-    [-5.6, -3.2],
-    [-11.1, -3.5],
-  ] as const) {
-    s.cone(0.24, 0.58, { color: '#ff7a1a', at: [x, 0.35, z], gloss: 0.6 }, 8);
-    s.cyl(0.34, 0.36, 0.07, { color: '#ff7a1a', at: [x, 0.085, z] }, 8);
+
+  // ---- a skyline far behind the deck: towers of the megacity on a platform of their own ---------
+  const towers = rich ? 11 : 7;
+  const cityX = 18;
+  const cityZ = -64;
+  s.rbox(64, 2.4, 12, 0.8, { color: HULL, at: [cityX, -7.2, cityZ], gloss: 0.3 });
+  g.box(62, 0.3, 0.2, { color: MAGENTA, glow: 1.1, at: [cityX, -6.2, cityZ + 6.1] });
+  for (let i = 0; i < towers; i++) {
+    const f = towers > 1 ? i / (towers - 1) : 0.5;
+    const x = cityX - 29 + f * 58;
+    // a skyline, not a comb: heights from a fixed shuffle
+    const tall = 9 + ((i * 7 + 3) % 5) * 4.2 + (i % 3) * 1.7;
+    const wide = 3.4 + ((i * 5) % 3) * 0.7;
+    const z = cityZ + ((i * 3) % 4) - 1.5;
+    s.rbox(wide, tall, wide, 0.3, { color: i % 2 ? '#232a6e' : '#1b2160', at: [x, -6 + tall / 2, z], gloss: 0.5 });
+    const tint = [CYAN, '#ffe9a8', MAGENTA][i % 3] as string;
+    // lit floors toward the deck
+    const floors = Math.floor(tall / 2.3);
+    for (let k = 0; k < floors; k++) {
+      if ((k * 5 + i * 3) % 4 === 0) continue;
+      s.box(wide * (0.78 - ((k + i) % 3) * 0.16), 0.5, 0.1, { color: tint, glow: 0.62, at: [x - ((k + i) % 3) * 0.2, -5 + k * 2.3 + 1.2, z + wide / 2 + 0.02], shade: false });
+    }
+    if (i % 3 === 1) {
+      s.cyl(0.1, 0.14, 4, { color: STEEL_LIGHT, at: [x, -6 + tall + 2, z] }, 5);
+      g.ball(0.45, { color: '#ff5a4d', glow: NEON, at: [x, -6 + tall + 4.2, z], gloss: LIGHT.beacon + f }, 2);
+    } else if (i % 3 === 2) {
+      // a neon sign down the side
+      s.box(0.5, tall * 0.5, 0.2, { color: i % 2 ? MAGENTA : AMBER, glow: 0.8, at: [x + wide / 2 + 0.3, -6 + tall * 0.62, z + wide / 2], shade: false });
+    }
   }
 
   // ---- lights that move -----------------------------------------------------------------------
@@ -310,11 +459,25 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   // a band of light that sweeps across the plating now and then
   g.box(W * 2 - 2.4, 0.01, depth - 6, { color: '#6fb4ff', glow: 0.16, at: [0, 0.075, midZ - 2], gloss: LIGHT.sweep });
 
-  // ---- the circuit: two rails of light and a faint road between them --------------------------
+  // ---- the circuit: a road 8 m wide between two low walls of light, with arrows and arches -----
   const every = quality === 'low' ? 2 : 1;
-  g.add(ribbon(circuit, -2.1, 0.1, every), { color: CYAN, glow: 1.05 });
-  g.add(ribbon(circuit, 2.1, 0.1, every), { color: MAGENTA, glow: 1.05 });
-  g.add(ribbon(circuit, 0, 2.0, every), { color: '#3a4cff', glow: 0.1, gloss: LIGHT.breathe });
+  g.add(ribbon(circuit, 0, 4.0, every), { color: '#1b2a6b', glow: 1.5, alpha: 0.88 });
+  g.add(ribbon(circuit, 0, 0.16, every), { color: WHITE, glow: 0.5, alpha: 0.5 });
+  g.add(rail(circuit, -4.0, 0.75, every), { color: CYAN, glow: NEON, alpha: 1, gloss: LIGHT.road });
+  g.add(rail(circuit, 4.0, 0.75, every), { color: MAGENTA, glow: NEON, alpha: 1, gloss: LIGHT.road });
+  // arrows on the road, lit one after the other in the direction of travel
+  const arrows = quality === 'low' ? 24 : 40;
+  for (let i = 0; i < arrows; i++) {
+    const at = Math.floor(((i + 0.5) / arrows) * circuit.count);
+    const corners: [number, number, number][] = [];
+    for (const side of [-1, 1]) corners.push([0, 0.06, 1.5], [0, 0.06, 0.5], [side * 2.7, 0.06, -1.2], [side * 2.7, 0.06, -0.2]);
+    g.add(roadQuads(circuit, at, corners), { color: GOLD, glow: 1.3, gloss: LIGHT.run + ((i * 8) % arrows) / arrows * 0.98 });
+  }
+  // arches of light: two on the far straight above the menus, one where the road swings in on the right
+  const gates: readonly [number, string][] = rich ? [[0.04, MAGENTA], [0.135, CYAN], [0.31, GOLD], [0.87, CYAN]] : [[0.04, MAGENTA], [0.135, CYAN], [0.31, GOLD]];
+  for (const [u, color] of gates) {
+    g.add(arch(circuit, Math.floor(u * circuit.count), 5.6, quality === 'low' ? 8 : 12), { color, glow: NEON, alpha: 1, gloss: LIGHT.road });
+  }
 
   return { solid: s.build(false), lights: g.build(false), triangles: { solid: s.triangles, lights: g.triangles } };
 }

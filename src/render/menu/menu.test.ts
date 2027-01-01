@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCircuit, sampleCircuit } from './circuit';
-import { aimAt, distanceFor, heroFraming, lobbyFraming, MAX_RACERS, rowSpan, SLOT_SPACING, slotOffset, standFor, twoColumns, type Aim, type Stand } from './layout';
+import { aimAt, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, rowSpan, SLOT_SPACING, slotOffset, standFor, twoColumns, type Aim, type Stand } from './layout';
 
 const RAD = Math.PI / 180;
 
@@ -41,7 +41,7 @@ describe('menu backdrop: where the racers stand on the screen', () => {
       const framing = heroFraming(w, h);
       expect(framing.x).toBeGreaterThan(0.1);
       expect(framing.x).toBeLessThan(0.95);
-      expect(framing.size).toBeGreaterThan(0.1);
+      expect(framing.size).toBeGreaterThan(0.05);
       expect(framing.size).toBeLessThan(0.35);
       const stand = standFor(framing, w / h, { side: 0, lift: 0 } as Stand);
       const d = distanceFor(framing);
@@ -58,11 +58,49 @@ describe('menu backdrop: where the racers stand on the screen', () => {
     it(`shows a full lobby of eight inside the width of a ${name}`, () => {
       const row = rowSpan(MAX_RACERS);
       const framing = lobbyFraming(w, h, row.width);
+      // no room for a row under the panel: nobody is shown
+      if (!framing) return;
       const d = distanceFor(framing);
       const halfView = d * Math.tan((framing.fov * RAD) / 2) * (w / h);
       expect(row.width / 2 + SLOT_SPACING / 2).toBeLessThanOrEqual(halfView);
     });
   }
+
+  it('shows the whole hero, horns to ring, in the room the menus leave', () => {
+    for (const tall of [1.3, 1.55, 2.0]) {
+      for (const [w, h, room] of [
+        [1280, 720, { left: 672, top: 518, right: 1212, bottom: 720 }],
+        [1280, 720, { left: 672, top: 445, right: 1280, bottom: 720 }],
+        [750, 340, { left: 377, top: 224, right: 750, bottom: 340 }],
+        [390, 664, { left: 0, top: 64, right: 390, bottom: 194 }],
+      ] as const) {
+        const framing = heroFraming(w, h, tall, room);
+        const pxPerM = (framing.size * h) / KART_HEIGHT;
+        const head = framing.y * h - (tall - KART_CENTRE_Y) * pxPerM;
+        const ground = framing.y * h + KART_CENTRE_Y * pxPerM;
+        expect(head).toBeGreaterThanOrEqual(room.top + 8);
+        expect(ground).toBeLessThanOrEqual(room.bottom - 8);
+        expect(framing.x * w).toBeGreaterThan(room.left);
+        expect(framing.x * w).toBeLessThan(room.right);
+      }
+    }
+    // and without being told, under the racer card of today's home screen: never behind it
+    for (const tall of [1.3, 2.0]) {
+      const framing = heroFraming(1280, 720, tall);
+      const pxPerM = (framing.size * 720) / KART_HEIGHT;
+      expect(framing.y * 720 - (tall - KART_CENTRE_Y) * pxPerM).toBeGreaterThanOrEqual(518 + 8);
+    }
+  });
+
+  it('shows no row of racers where the lobby panel covers the screen, unless the menus make room', () => {
+    const row = rowSpan(4);
+    expect(lobbyFraming(750, 340, row.width)).toBeNull();
+    expect(lobbyFraming(390, 664, row.width)).toBeNull();
+    expect(lobbyFraming(1280, 720, row.width)).not.toBeNull();
+    const made = lobbyFraming(390, 664, row.width, 1.8, { left: 0, top: 0, right: 390, bottom: 96 });
+    expect(made).not.toBeNull();
+    expect((made as { y: number }).y).toBeLessThan(0.2);
+  });
 
   it('never moves a seat when the room fills up', () => {
     const seen = new Set<number>();

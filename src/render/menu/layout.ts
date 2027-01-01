@@ -39,6 +39,8 @@ export interface Framing {
    * title that sits in the middle, to above a hero that stands on the right.
    */
   turn?: number;
+  /** The subject stands behind text: it gets no ring of light under it. */
+  quiet?: boolean;
 }
 
 /** True where the home screen shows two columns (see src/ui/styles/home.css). */
@@ -46,39 +48,122 @@ export function twoColumns(width: number, height: number): boolean {
   return height <= 480 || (width >= 900 && height >= 600);
 }
 
-/** The home screen: one hero. `width` and `height` are the window's CSS pixels. */
-export function heroFraming(width: number, height: number): Framing {
+/** A part of the screen the menus leave free, in CSS pixels from the top left corner. */
+export interface FreeRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Metres the hero's ring of light reaches below the kart on the screen (the camera looks down a little). */
+const HERO_DROP = 0.4;
+/** The same for a racer in the lobby: its ring and the name tag that stands in front of it. */
+const LOBBY_DROP = 0.42;
+
+/**
+ * Fits one racer, `tall` metres from the deck to the top of its pilot, into `room`: the whole
+ * figure with its ring, standing on the room's lower edge, as large as the room allows.
+ */
+function fitHero(w: number, h: number, room: FreeRect, tall: number, fov: number, airTop = 10, airBottom = 14, drop = HERO_DROP): Framing {
+  const roomH = Math.max(16, room.bottom - room.top - airTop - airBottom);
+  const roomW = Math.max(16, room.right - room.left);
+  const pxPerM = Math.min(roomH / (tall + drop), (roomW * 0.94) / 3.2, (0.34 * h) / KART_HEIGHT);
+  // spare height is shared above and below
+  const spare = roomH - (tall + drop) * pxPerM;
+  const ground = room.bottom - airBottom - drop * pxPerM - spare * 0.5;
+  return { x: (room.left + room.right) / 2 / w, y: (ground - KART_CENTRE_Y * pxPerM) / h, size: (KART_HEIGHT * pxPerM) / h, fov };
+}
+
+/**
+ * The home screen: one hero, `tall` metres from the deck to the top of its pilot (horns and
+ * antennae included). `width` and `height` are the window's CSS pixels. `free` is the room the
+ * menus leave for the hero when the menus say so; without it the room is what the home screen's
+ * style sheet leaves today (src/ui/styles/home.css, measured on pictures).
+ */
+export function heroFraming(width: number, height: number, tall = KART_HEIGHT, free: FreeRect | null = null): Framing {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
+  if (free) return fitHero(w, h, free, tall, w < h ? 44 : 38);
+  // Without a measured room every pilot is framed as if it were at least this tall: the deck and
+  // the gantry keep their place on the screen when the player tries one pilot after another.
+  const fit = Math.max(tall, 1.85);
   if (twoColumns(w, h)) {
-    // Laptops: the strip under the card is 28 % of the height. Sideways phones: 18 %, so the
-    // hero is smaller and sits lower, with its underside at the very edge of the screen.
-    if (h <= 480) return { x: 0.8, y: 0.885, size: 0.2, fov: 38 };
-    return { x: 0.715, y: 0.855, size: 0.225, fov: 38 };
+    // Sideways phones: only the strip under the racer card is free, 18 % of the height.
+    if (h <= 480) return fitHero(w, h, { left: w * 0.52, top: h * 0.818, right: w, bottom: h }, fit, 38, 3, 3, 0.14);
+    // Laptops: the card is 316 px tall and centred; the hero stands under it.
+    const left = w * 0.525;
+    return fitHero(w, h, { left, top: h / 2 + 158, right: Math.min(w, left + 540), bottom: h }, fit, 38);
   }
   // one column, at most 440 px wide, in the middle
   const margin = (w - Math.min(440, w)) / 2;
   if (margin >= 150) {
-    const size = Math.min(0.32, (margin * 0.86) / 1.5 / h);
+    const size = Math.min(0.32, (margin * 0.86) / 1.5 / h) * Math.min(1, (KART_HEIGHT + 0.15) / tall);
     return { x: 1 - (margin * 0.5) / w, y: 0.66, size, fov: 38, turn: 19 * RAD };
   }
-  // a phone held upright: the very top of the screen, the pilot looking out over the title
-  return { x: 0.5, y: 0.07, size: 0.125, fov: 44 };
+  // A phone held upright: the column is centred, so the same band is free above and below it.
+  const band = (h - (h > 700 ? 606 : 572)) / 2;
+  if (band >= 96) return fitHero(w, h, { left: 0, top: 0, right: w, bottom: band - 2 }, tall, 44, 8, 6, 0.2);
+  // No room at all: the pilot looks out over the title, its head just under the top edge.
+  const pxPerM = (0.125 * h) / KART_HEIGHT;
+  return { x: 0.5, y: (8 + (tall - KART_CENTRE_Y) * pxPerM) / h, size: 0.125, fov: 44, quiet: true };
 }
 
-/** The lobby: `count` racers in a row, `rowWidth` metres from the first to the last. */
-export function lobbyFraming(width: number, height: number, rowWidth: number): Framing {
+/**
+ * The lobby: a row of racers, `rowWidth` metres from the first to the last, the tallest `tall`
+ * metres high. `free` as for the hero; without it the room is the strip under the lobby panel.
+ * null: there is no room for a row (phones, where the panel covers the screen); the racers are
+ * not shown rather than peeking out from behind the panel.
+ */
+export function lobbyFraming(width: number, height: number, rowWidth: number, tall = KART_HEIGHT, free: FreeRect | null = null): Framing | null {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
-  const aspect = w / h;
-  const upright = aspect < 1;
-  const fov = upright ? 44 : 38;
-  // as big as the free band allows, as small as it takes to show the whole row
-  const most = upright ? 0.13 : h <= 480 ? 0.2 : 0.17;
-  // the row, with half a kart of air at both ends, inside 94 % of the width
-  const fit = (KART_HEIGHT * aspect * 0.94) / (rowWidth + SLOT_SPACING);
-  const size = Math.min(most, fit);
-  return { x: 0.5, y: upright ? 0.075 : 0.9, size, fov };
+  const upright = w < h;
+  let room = free;
+  if (!room) {
+    // the panel is about 394 px tall and centred
+    if (upright || h <= 480 || h / 2 - 200 < 96) return null;
+    room = { left: 0, top: h / 2 + 200, right: w, bottom: h };
+  }
+  const roomH = Math.max(16, room.bottom - room.top - 8 - 12);
+  const roomW = Math.max(16, room.right - room.left);
+  // the row with half a kart of air at both ends inside 94 % of the width; never larger than the hero
+  const pxPerM = Math.min(roomH / (tall + LOBBY_DROP), (roomW * 0.94) / (rowWidth + SLOT_SPACING), (0.3 * h) / KART_HEIGHT);
+  const spare = roomH - (tall + LOBBY_DROP) * pxPerM;
+  const ground = room.bottom - 12 - LOBBY_DROP * pxPerM - spare * 0.5;
+  return { x: (room.left + room.right) / 2 / w, y: (ground - KART_CENTRE_Y * pxPerM) / h, size: (KART_HEIGHT * pxPerM) / h, fov: upright ? 44 : 38 };
+}
+
+/** The view when nobody is shown: from above the apron, down the deck to the gantry. */
+export function scenicFraming(width: number, height: number): Framing {
+  return { x: 0.5, y: 1.42, size: 0.2, fov: width < height ? 44 : 38 };
+}
+
+/** Height of the neon along the lower edge of the gantry's beam and how far down the deck the gantry stands (see deck.ts). */
+const BEAM_NEON_Y = 13.9;
+const BEAM_Z = -18.4;
+
+/**
+ * Brightness of the neon on the gantry's beam, 0..1: full where the beam shows in the sky above
+ * the menus, low where the title (home) or the panel (lobby) lies across it.
+ */
+export function beamLevel(framing: Framing, width: number, height: number, lobby: boolean): number {
+  const h = Math.max(1, height);
+  const tanV = Math.tan((framing.fov * RAD) / 2);
+  const d = distanceFor(framing);
+  const stand = standFor(framing, Math.max(1, width) / h, { side: 0, lift: 0 });
+  // a camera that looks down instead of standing high (the hero at the top of an upright phone) shows no sky at all
+  if (framing.y < 0.5) return 0.3;
+  const rise = Math.atan((BEAM_NEON_Y - KART_CENTRE_Y - stand.lift * d) / (d - BEAM_Z)) - AXIS_RISE;
+  const y = (0.5 - Math.tan(rise) / tanV / 2) * h;
+  // the top of the title or of the lobby's panel
+  const top = lobby ? h / 2 - 200 : twoColumns(width, h) ? (h <= 480 ? h * 0.1 : h / 2 - 218) : h * 0.07;
+  return y < top - 6 ? 1 : 0.28;
+}
+
+/** Brightness of the circuit's walls of light, 0..1: low on a sideways phone, where the road swings in behind the title. */
+export function roadLevel(width: number, height: number, lobby: boolean): number {
+  return !lobby && height <= 480 && width > height ? 0.3 : 1;
 }
 
 /** The sky's band above the menus is composed for a camera that looks this far above level, straight down the deck. */

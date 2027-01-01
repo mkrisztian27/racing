@@ -11,12 +11,14 @@
  *   &ui=0              hide the stand-ins for the menus
  *   &pilot=rook        the first racer's pilot
  *   &t=12              the stage's clock starts this many seconds in (the same picture every time)
+ *   &screen=lobby      what the menus would say: the line-up is a room's, even with one racer
+ *   &free=672,445,1280,720   ... and the room they leave for the racers (left, top, right, bottom, CSS px)
  *
  * window.__menuPreview = { ready, stats(), pause(), lineup(n, pilot), advance(seconds), memory() }.
  */
 import { PILOT_IDS, type PilotId, type Quality } from '@/core/types';
 import { createNebulaRenderer, rendererMemory } from '@/render/core/renderer';
-import { setMenuClock } from '@/render/menu';
+import { setMenuClock, setMenuRoom } from '@/render/menu';
 import { twoColumns } from '@/render/menu/layout';
 
 interface Handle {
@@ -91,7 +93,8 @@ function mock(label: string, x0: number, y0: number, x1: number, y1: number, tex
 function drawMocks(): void {
   for (const old of Array.from(frame.querySelectorAll('.mock'))) old.remove();
   if (!showUi) return;
-  if (count > 1) {
+  if (freeSaid.length === 4) return;
+  if (count > 1 || screenSaid === 'lobby') {
     if (width < height) mock('lobby', 0.03, 0.14, 0.97, 0.98);
     else if (height <= 480) mock('lobby', 0.01, 0.02, 0.99, 0.98);
     else mock('lobby', 0.04, 0.226, 0.96, 0.772);
@@ -125,6 +128,14 @@ function lineup(): { pilot: PilotId; seat: number; name: string }[] {
 }
 
 setMenuClock(startAt);
+const screenSaid = params.get('screen');
+const freeSaid = (params.get('free') ?? '').split(',').map(Number);
+if (screenSaid === 'lobby' || screenSaid === 'home' || freeSaid.length === 4) {
+  setMenuRoom({
+    screen: screenSaid === 'lobby' || screenSaid === 'home' ? screenSaid : undefined,
+    free: freeSaid.length === 4 && freeSaid.every(Number.isFinite) ? { left: freeSaid[0] as number, top: freeSaid[1] as number, right: freeSaid[2] as number, bottom: freeSaid[3] as number } : null,
+  });
+}
 const renderer = createNebulaRenderer(canvas, { quality, reducedMotion: calm });
 renderer.resize();
 renderer.showMenu(lineup());

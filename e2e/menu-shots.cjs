@@ -5,7 +5,7 @@
 //                                              2, 4 and 8 racers, every tier, reduced motion
 //   node e2e/menu-shots.cjs "n=8&quality=low" "size=390x664&ui=0&name=upright-bare"
 //
-// A query is the preview page's own (n, quality, size, calm, ui, pilot, t) plus name=file-name.
+// A query is the preview page's own (n, quality, size, calm, ui, pilot, t, screen, free) plus name=file-name.
 // The budgets of the backdrop (draw calls / triangles: Low 45 / 45k, Medium 60 / 80k, High 90 / 140k)
 // are asserted for every picture; nothing about the looks is.
 
@@ -32,6 +32,11 @@ const STANDARD = [
   'name=lobby-8-bare&size=1280x720&n=8&t=22&ui=0',
   'name=lobby-8-sideways&size=750x340&n=8&t=22',
   'name=lobby-8-upright&size=390x664&n=8&t=22',
+  // what the menus can tell the backdrop: a lone host in the lobby, and more room for the hero
+  'name=lobby-1&size=1280x720&n=1&t=22&screen=lobby&pilot=rook',
+  'name=home-laptop-room&size=1280x720&t=14&pilot=rook&free=672,445,1280,720',
+  'name=home-sideways-room&size=750x340&t=14&pilot=rook&free=377,224,750,340',
+  'name=home-upright-room&size=390x664&t=14&pilot=rook&free=0,64,390,194',
   ...['low', 'high'].flatMap((quality) => [
     `name=home-laptop-${quality}&size=1280x720&t=14&quality=${quality}&ui=0`,
     `name=lobby-8-${quality}&size=1280x720&n=8&t=22&quality=${quality}&ui=0`,
