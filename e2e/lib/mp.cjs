@@ -81,7 +81,17 @@ async function createPlayers(browser, url, { view = VIEW } = {}) {
     await page.goto(gameUrl(site, flags({ r: code, ...extraFlags })));
     await waitForScreen(page, 'join');
     await act(page, 'setProfile', { name });
-    await act(page, 'joinRoom', code);
+    if (options.ownToken) {
+      // Pages of one browser share the room's rejoin token, and a host gives a seat that has gone quiet to
+      // the next page that shows its token. Another PERSON has another device and another token.
+      await page.evaluate(
+        ([room, token]) => {
+          localStorage.setItem(`nd.rejoin.${room}`, token);
+          window.__nd.actions.joinRoom(room);
+        },
+        [code, `${name}0000`.padEnd(32, 'x').replace(/[^A-Za-z0-9_-]/g, '-')],
+      );
+    } else await act(page, 'joinRoom', code);
     if (options.expect !== null) await waitForScreen(page, options.expect || 'lobby', 60_000);
     return page;
   }

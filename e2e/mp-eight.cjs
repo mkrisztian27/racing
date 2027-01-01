@@ -10,8 +10,8 @@
 
 const assert = require('node:assert/strict');
 const { run } = require('./lib/harness.cjs');
-const { gameUrl, waitForScreen, readState, readRace, waitForRaceTime, act, readErrors } = require('./lib/game.cjs');
-const { MODE, flags, createPlayers, waitStates } = require('./lib/mp.cjs');
+const { waitForScreen, readState, readRace, waitForRaceTime, act, readErrors } = require('./lib/game.cjs');
+const { MODE, createPlayers, waitStates } = require('./lib/mp.cjs');
 
 const NAMES = ['Hosty', 'Ann', 'Bo', 'Cy', 'Dee', 'Eli', 'Fay', 'Gus'];
 const RACE = { laps: 1, cpu: 0 };
@@ -23,7 +23,7 @@ async function main({ browser, url }) {
     const { host, code } = await players.openRoom(NAMES[0], { mode: 'single', track: 'orbital', fillCpu: false }, RACE);
     const pages = [host];
     for (let i = 1; i < NAMES.length; i++) {
-      pages.push(await players.join(NAMES[i], code, RACE));
+      pages.push(await players.join(NAMES[i], code, RACE, { ownToken: true }));
       await host.waitForFunction((n) => window.__nd.state().room.players.length === n, i + 1, { timeout: 20_000 });
     }
     const lobby = await waitStates(pages, (all) => all.every((s) => s.room.players.length === 8 && s.room.players.every((p) => p.connected)), 30_000, 'eight in the lobby on every screen');
@@ -33,8 +33,14 @@ async function main({ browser, url }) {
     console.log(`[${MODE}] room ${code}: eight people in the lobby`);
 
     // ---- the ninth
-    const ninth = await players.join('Ninth', code, RACE, { expect: null });
-    await ninth.waitForFunction(() => window.__nd.state().net.state === 'failed', null, { timeout: 40_000 });
+    const ninth = await players.join('Ninth', code, RACE, { expect: null, ownToken: true });
+    await ninth
+      .waitForFunction(() => window.__nd.state().net.state === 'failed', null, { timeout: 40_000 })
+      .catch(async () => {
+        const s = await readState(ninth);
+        const h = await readState(host);
+        assert.fail(`the ninth was not turned away: ${JSON.stringify({ screen: s.screen, net: s.net, toast: s.toast, me: s.myPlayerId, players: h.room.players.map((p) => [p.id, p.name, p.connected]) })}`);
+      });
     const turned = await readState(ninth);
     assert.equal(turned.screen, 'join');
     assert.match(turned.net.error || '', /full/i, `the ninth is told the room is full (${turned.net.error})`);
