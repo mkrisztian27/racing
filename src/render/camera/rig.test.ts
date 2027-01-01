@@ -7,7 +7,10 @@ import { makeOvalDef } from '@/tracks/placeholder';
 import { PILOT_IDS } from '@/core/types';
 import { kartPose, makePose, type Pose } from '../core/pose';
 import { BASE_FOV, BOOST_FOV, MIN_HORIZONTAL_FOV, horizontalFov, verticalFovFor } from './fov';
-import { BOOST_PULL_BACK, CHASE_BACK, CHASE_UP, CameraRig, MIN_CLEARANCE } from './rig';
+import { BOOST_PULL_BACK, CHASE_BACK as MEDIUM_BACK, CHASE_UP as MEDIUM_UP, CHASE_SIZE, CameraRig, MIN_CLEARANCE, chaseOffset } from './rig';
+
+// Kart 0 of the test world is Pix, on the light chassis; kart 3 is Nova, on the medium one.
+const { back: CHASE_BACK, up: CHASE_UP } = chaseOffset('pix');
 
 const track = buildTrack(makeOvalDef('megacity', 'Oval', 'megacity'));
 
@@ -45,7 +48,7 @@ describe('field of view', () => {
 });
 
 describe('CameraRig', () => {
-  it('chases from 4.4 m back and 1.9 m up in the kart frame, with the kart up as camera up', () => {
+  it('chases from behind and above in the kart frame (4.4 m and 1.9 m for a medium kart), with the kart up as camera up', () => {
     const world = makeWorld();
     const k = world.karts[0]!;
     put(k, [10, 5, -20], [1, 0, 0], [0, 0, 1]); // driving along +X on a wall whose "up" is +Z
@@ -116,19 +119,24 @@ describe('CameraRig', () => {
   /** A kart standing at the origin facing -Z, seen by a settled chase camera of the given size. */
   function framed(width: number, height: number, boosting = false): { camera: PerspectiveCamera; at: (x: number, y: number, z: number) => Vector3 } {
     const world = makeWorld();
-    const k = world.karts[0]!;
+    const k = world.karts[3]!;
     put(k, [0, 0, 0], [0, 0, -1], [0, 1, 0]);
     k.boostT = boosting ? 5 : 0;
     const camera = new PerspectiveCamera(BASE_FOV, width / height, 0.3, 2000);
     const rig = new CameraRig();
-    for (let i = 0; i < 240; i++) rig.update(camera, world, 0, poses(world), 1 / 60);
+    for (let i = 0; i < 240; i++) rig.update(camera, world, 3, poses(world), 1 / 60);
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
     return { camera, at: (x, y, z) => new Vector3(x, y, z).project(camera) };
   }
 
   it('shows the kart at about a fifth of a laptop screen, with the horizon 40% down', () => {
-    expect(CHASE_UP).toBeGreaterThan(MIN_CLEARANCE);
+    for (const pilot of PILOT_IDS) expect(chaseOffset(pilot).up).toBeGreaterThan(MIN_CLEARANCE + 0.15);
+    // a heavy kart is seen from farther back, a light one from nearer: each fills a similar share
+    expect(chaseOffset('rook').back).toBeGreaterThan(chaseOffset('nova').back);
+    expect(chaseOffset('pix').back).toBeLessThan(chaseOffset('nova').back);
+    expect(CHASE_SIZE.medium).toBe(1);
+    expect(chaseOffset('nova')).toEqual({ back: MEDIUM_BACK, up: MEDIUM_UP });
     const { at } = framed(1280, 720);
     // the tail of a kart: 1.6 m wide, 1.1 m behind the kart's centre
     const share = (at(0.8, 0.5, 1.1).x - at(-0.8, 0.5, 1.1).x) / 2;
@@ -161,7 +169,7 @@ describe('CameraRig', () => {
   it('pulls back on a boost, so the kart shrinks a little instead of the flame hiding it', () => {
     const rest = framed(1280, 720);
     const boost = framed(1280, 720, true);
-    expect(boost.camera.position.z).toBeCloseTo(CHASE_BACK + BOOST_PULL_BACK, 2);
+    expect(boost.camera.position.z).toBeCloseTo(MEDIUM_BACK + BOOST_PULL_BACK, 2);
     const width = (f: typeof rest): number => f.at(0.8, 0.5, 1.1).x - f.at(-0.8, 0.5, 1.1).x;
     expect(width(boost)).toBeLessThan(width(rest));
     expect(width(boost)).toBeGreaterThan(width(rest) * 0.6);

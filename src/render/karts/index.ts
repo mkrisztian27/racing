@@ -3,15 +3,19 @@
  *
  * Model space: origin on the ground under the kart's centre, +Y up, **-Z forward**, +X right,
  * sized for a kart about 1.6 m wide and 2.4 m long. The renderer sets `object`'s position and
- * orientation every frame; everything inside (hover bob, lean, hop, spin-out, flames, sparks,
+ * orientation every frame; everything inside (hover bob, lean, hop, spin-out, flames, stall smoke,
  * shield bubble, item icon, carrier beam …) is animated by update().
+ *
+ * What is part of the machine is drawn here and nowhere else: one flame per nozzle (the boost
+ * flame takes the cruising flame's place), tail lamps, the shield bubble, the held item. What
+ * comes off the kart (drift sparks, embers, bursts) belongs to render/fx.
  *
  * Every pilot's kart has its own proportions and signature parts (see chassis.ts), and the rear -
  * what the chase camera shows all race - carries the most detail: wing, thrusters, tail lamps, the
  * seat's number, and something on the back of each pilot.
  *
  * Cost per kart: 2 draw calls always (solid body, glow parts) and up to 4 more while they show
- * (sparks or smoke, shield bubble, item icon, carrier beam or warp shell). All karts share two materials. Light is baked into
+ * (stall smoke, shield bubble, item icon, carrier beam or warp shell). All karts share two materials. Light is baked into
  * the vertex colours (gradient, undersides, contact shadow), so the models read as solid under the
  * shared cartoon shader whatever the scene's lights do.
  */

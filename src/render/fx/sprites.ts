@@ -132,7 +132,11 @@ void main() {
     // Sparks and trails only (2 streak, 9 zap): beams, columns and walls keep their world size.
     if (abs(iParams.y - 2.0) < 0.5 || abs(iParams.y - 9.0) < 0.5) {
       width = min(width, cap * 0.5);
-      axis *= min(1.0, cap * 2.0 / max(length(axis), 1e-4));
+      // A spark thrown off a kart carries the kart's speed, and a streak as long as that speed is
+      // a needle across the screen: a particle is never longer than a few times its width, nor
+      // than a share of its distance. (Streaks drawn for one frame, flagged in w, keep their length.)
+      float most = iParams.w > 0.5 ? cap * 8.0 : min(cap, width * 4.5);
+      axis *= min(1.0, most / max(length(axis), 1e-4));
     }
     vec3 side = cross(axis, mv.xyz);
     side /= max(length(side), 1e-5);
@@ -582,7 +586,8 @@ export class SpriteBatch {
     alpha: number,
     add = 1,
   ): void {
-    this.write(SHAPE.streak, x, y, z, ax, ay, az, width, color, alpha, add, 0);
+    // rotation 1: "keep my length" (see the vertex shader)
+    this.write(SHAPE.streak, x, y, z, ax, ay, az, width, color, alpha, add, 1);
   }
 
   /** Any stretched shape (flame, bubble, column, wall …) along a world-space axis, for this frame only. */

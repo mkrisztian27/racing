@@ -109,6 +109,32 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 - **Name tags** keep between 3.4 % and 5.5 % of the screen height (`tagScale`), sit on a dark
   pill, and fade out where they would cover the HUD (`tagOpacityAt`).
 
+## The kart is the hero
+
+The player looks at their own kart from behind for the whole race, so the karts, the effects and
+the screen effects are tuned together around it:
+
+- **One owner for everything on a kart.** The model (`karts/`) draws what is part of the machine:
+  one flame per nozzle (on a boost the longer boost flame takes the cruising flame's place), tail
+  lamps, the shield bubble, the held item over the pilot. The effects layer (`fx/`) draws what
+  leaves the kart: drift sparks and marks, embers, rings on the road, bursts. Nothing is drawn by
+  both.
+- **Nothing buries it.** Kart paint is held under the glow threshold (only neon strips and the
+  heart of the boost flame feed the glow), the chain adds no glow of its own on a boost, effect
+  sprites are capped at a fifth of their distance from the camera and stay a hair under the
+  threshold, debris shrinks within 7 m of the lens, and hit and pickup bursts sit above the kart.
+- **Speed** is told by the flame's length, the camera's pull-back and wider view, the blur at the
+  screen's edge and the speed lines: short tinted dashes in the outer third of the screen, only
+  on a boost or above 90 % of the kart's top speed, deeper in colour on the station's pale deck.
+- **Drift charge** is blue, then yellow, then pink: a sparkle at both rear corners of every kart.
+- **Low has no glow pass**, so the few things whose glow carries the look get one soft halo each:
+  nozzle flames and tail lamps (an eight-faced ball in the kart's glow mesh, built on Low only),
+  drift sparks and item boxes (one sprite each in the effects batch). No extra draw calls; about
+  50 triangles per kart and two per box in view.
+- `node e2e/fx-moments.cjs [world] [quality=] [size=]` stages these moments (pack, boost, the
+  three drift charges, hit, pickup, shield, the dark places) on the real renderer and saves a
+  contact sheet per world.
+
 ## What the plug-ins can rely on
 
 - Karts: `object.position` and `object.quaternion` are set every frame from the interpolated pose
@@ -126,7 +152,8 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 
 ## Camera modes
 
-`chase` (4.4 m back, 1.9 m up in the kart frame, looking at a point 8 m ahead and 0.35 m above the
+`chase` (4.4 m back, 1.9 m up in the kart frame for a medium kart, 6 % nearer a light one and 15 %
+farther from a heavy one (`chaseOffset`), looking at a point 8 m ahead and 0.35 m above the
 road: the player's kart fills about a fifth of a laptop's width and the horizon lies 40% down the
 picture; it follows the velocity, pulls back 0.8 m and widens the field of view 62→74 on a boost,
 shakes on hits unless `reducedMotion`; it stays at least 1.6 m above the road under it and 0.45 m

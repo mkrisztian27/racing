@@ -4,7 +4,9 @@
  * and upside-down inside the ring.
  */
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
+import { PILOTS } from '@/core/catalog';
 import type { IWorld, KartState } from '@/core/sim';
+import type { PilotId, WeightClass } from '@/core/types';
 import { EDGE_WALL, makeFrame, makeTrackPos, type Frame, type TrackPos } from '@/core/track';
 import type { CameraMode } from '@/core/view';
 import type { Pose } from '../core/pose';
@@ -18,6 +20,18 @@ export const CHASE_BACK = 4.4;
 export const CHASE_UP = 1.9;
 /** Extra distance behind the kart while a boost burns (the pull-back). */
 export const BOOST_PULL_BACK = 0.8;
+/**
+ * The three chassis are not the same size: the camera stands a little nearer a light kart and a
+ * little farther from (and higher over) a heavy one, so each fills about the same share of the
+ * screen and a bruiser's horns do not cover the road ahead.
+ */
+export const CHASE_SIZE: Record<WeightClass, number> = { light: 0.94, medium: 1, heavy: 1.15 };
+
+/** Distance behind and height above the kart for a pilot's chassis, before the boost pull-back. */
+export function chaseOffset(pilot: PilotId): { back: number; up: number } {
+  const size = CHASE_SIZE[PILOTS[pilot]?.weight] ?? 1;
+  return { back: CHASE_BACK * size, up: CHASE_UP + (size - 1) * 1.2 };
+}
 /** Seconds the heading takes to catch up with the kart. */
 export const CHASE_LAG = 0.12;
 /**
@@ -119,8 +133,9 @@ export class CameraRig {
 
     this.follow(kart, pose, dt);
     const behind = this.mode === 'lookBack' ? -1 : 1;
-    const back = CHASE_BACK + BOOST_PULL_BACK * this.boost;
-    this.pos.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, -back * behind).addScaledVector(this.up, CHASE_UP);
+    const size = CHASE_SIZE[PILOTS[kart.setup.pilot]?.weight] ?? 1;
+    const back = CHASE_BACK * size + BOOST_PULL_BACK * this.boost;
+    this.pos.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, -back * behind).addScaledVector(this.up, CHASE_UP + (size - 1) * 1.2);
     this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, LOOK_AHEAD * behind).addScaledVector(this.up, LOOK_UP);
     let up = this.up;
     if (this.mode === 'chase' || this.mode === 'lookBack') this.stayOverRoad(world, kart);
