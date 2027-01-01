@@ -151,6 +151,45 @@ describe('joining a room that is not there yet', () => {
     expect(guest.attempts()).toBe(3);
   });
 
+  it('gives the reason the network gave, even when the last attempt ran out of time', async () => {
+    // A real matchmaking service takes about 5 s to say that nobody holds a room's code.
+    const hub = createMemoryHub({ seed: 3 });
+    let attempts = 0;
+    let outcome: unknown = null;
+    const slow: Transport = {
+      host: () => Promise.reject(new Error('not used')),
+      join: (code) => {
+        attempts++;
+        return new Promise((_resolve, reject) => {
+          hub.after(5000, () => reject(new TransportError('room-not-found', `No room ${code}.`)));
+        });
+      },
+    };
+    createGuestSession(
+      slow,
+      CODE,
+      { name: 'Ann', pilot: 'nova' },
+      {
+        now: hub.now,
+        timer: (fn, ms) => hub.after(ms, fn),
+        storage: null,
+      },
+    ).catch((error: unknown) => (outcome = error));
+    for (let t = 0; t < 21900; t += 10) {
+      hub.advance(10);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    }
+    // Asked at 0, 7, 14 and 20 s; the last answer is still out when time is up.
+    expect(attempts).toBe(4);
+    expect(outcome).toBeNull();
+    for (let t = 0; t < 300; t += 10) {
+      hub.advance(10);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    }
+    expect(outcome).toBeInstanceOf(TransportError);
+    expect((outcome as TransportError).kind).toBe('room-not-found');
+  });
+
   it('does not knock again when the answer is no', async () => {
     const guest = knock();
     const host = await guest.openRoom();

@@ -536,6 +536,8 @@ export function createGuest(
     const patienceMs = Math.max(0, options.joinPatienceMs ?? NET.joinPatienceMs);
     const deadline = now() + patienceMs;
     let first = true;
+    /** How the last attempt that had its full time ended. */
+    let answer: Error | null = null;
 
     const fail = (error: Error): void => {
       if (!settle) return;
@@ -553,9 +555,12 @@ export function createGuest(
     /**
      * An attempt came to nothing. A room that does not answer may be a host who is still on the
      * way (a shared link opened early, a host reloading their page): knock again in a moment, and
-     * give up only when that has gone on for long enough.
+     * give up only when that has gone on for long enough. `cutShort`: the attempt ran out of the
+     * little time the deadline left it, which proves nothing — what the network last said stands.
      */
-    const missed = (error: Error): void => {
+    const missed = (raw: Error, cutShort = false): void => {
+      const error = cutShort && answer ? answer : raw;
+      answer = error;
       const worthIt = error instanceof TransportError && RETRY_KINDS.includes(error.kind);
       const left = deadline - now();
       if (!worthIt || left <= 0) return fail(error);
@@ -577,7 +582,11 @@ export function createGuest(
         ? NET.welcomeTimeoutMs
         : Math.min(NET.welcomeTimeoutMs, Math.max(retryMs, deadline - now()));
       first = false;
-      const cancel = timer(() => missed(new TransportError('timeout', 'The host did not answer.')), patience);
+      const cancel = timer(
+        () =>
+          missed(new TransportError('timeout', 'The host did not answer.'), patience < NET.welcomeTimeoutMs),
+        patience,
+      );
       settle = { resolve, reject, cancel };
       transport.join(roomCode).then(
         (l) => {
