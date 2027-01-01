@@ -190,6 +190,12 @@ function boot(renderer: GameRenderer): void {
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
   };
   const guardEntry = (): boolean => (window.history.state as { nd?: unknown } | null)?.nd === GUARD_STATE;
+  const pushGuard = (): void => window.history.pushState({ nd: GUARD_STATE }, '');
+  /** Our own history.back() is on its way (see backGuard): the popstate it causes is not the player's. */
+  let droppingGuard = false;
+  // A reloaded page starts on the entry it was reloaded on. If that was the guard, the entry below
+  // belongs to the page before the reload: it is no guard any more, and going back to it loads anew.
+  if (guardEntry()) window.history.replaceState(null, '');
   const game = createApp({
     flags,
     renderer,
@@ -210,7 +216,13 @@ function boot(renderer: GameRenderer): void {
     // lands on the entry below, which is this same page, instead of leaving it.
     backGuard: (on) => {
       backGuarded = on;
-      if (on && !guardEntry()) window.history.pushState({ nd: GUARD_STATE }, '');
+      if (on) {
+        if (!guardEntry() && !droppingGuard) pushGuard();
+      } else if (guardEntry() && !droppingGuard) {
+        // Out of the room: take the extra entry away again, or the next Back would do nothing.
+        droppingGuard = true;
+        window.history.back();
+      }
     },
     deviceInfo,
   });
@@ -236,8 +248,14 @@ function boot(renderer: GameRenderer): void {
   window.addEventListener('popstate', () => {
     // The entry Back landed on may carry an older address: it names the room it should.
     writeAddress();
+    if (droppingGuard) {
+      droppingGuard = false;
+      // Back in a room before the entry was gone: it is needed after all.
+      if (backGuarded && !guardEntry()) pushGuard();
+      return;
+    }
     if (!backGuarded) return;
-    if (!guardEntry()) window.history.pushState({ nd: GUARD_STATE }, '');
+    if (!guardEntry()) pushGuard();
     game.back();
   });
 
