@@ -104,8 +104,10 @@ const mainPoints: ControlPoint[] = [
   { p: [136, 0, -6.6], tag: 'jumpRamp' },
   { p: [136, 0.9, 2.4] },
   { p: [136, 3.5, 15.4], tag: 'jumpLip' },
-  { p: [136, 4, 18.9] },
-  { p: [136, 2.7, 25.4], tag: 'jumpLand' },
+  // a short level shelf after the lip: karts leave the ground at the lip while there is still floor
+  // under them, which is what opens the trick window; the hole starts where the shelf ends
+  { p: [136, 3.4, 18.4] },
+  { p: [136, 1.7, 25.4], tag: 'jumpLand' },
   { p: [136, 0.4, 48.4] },
   { p: [136, 0, 63.4] },
   { p: [136, 0, 81], w: 7.5, tag: 'hull' },
@@ -174,7 +176,7 @@ const features: FeatureDef[] = [
   { type: 'itemRow', at: { tag: 'ringRise', m: 16 }, count: 5 },
   { type: 'boostPad', at: { tag: 'ringTop', m: 22 }, d: -3 },
   { type: 'boostPad', at: { tag: 'ringFall', m: -6 }, d: 3 },
-  // The pads before the ramp make the jump long and floaty; the 10 m gap itself only needs about 17 m/s.
+  // The pads before the ramp make the jump long and floaty; the 7 m gap itself needs about 15 m/s.
   { type: 'boostPad', at: { tag: 'jumpRun' }, d: -3.2 },
   { type: 'boostPad', at: { tag: 'jumpRun' }, d: 3.2 },
   { type: 'itemRow', at: { tag: 'hull', m: -8 } },
@@ -252,13 +254,17 @@ export const orbital: TrackDef = {
   laps: 3,
   main: {
     points: mainPoints,
-    edges: [{ from: { tag: 'hull', m: 4 }, to: { tag: 'cargo', m: -4 }, side: 'LR', edge: 'open' }],
+    // the walls end where the sweep begins, 16 m after the longest flight off the jump can land
+    edges: [{ from: { tag: 'hull', m: 16 }, to: { tag: 'cargo', m: -4 }, side: 'LR', edge: 'open' }],
     surfaces: [
       { from: { tag: 'airlock', m: -10 }, to: { tag: 'airlock', m: 10 }, kind: 'tunnel' },
       { from: { tag: 'glassIn' }, to: { tag: 'glassOut' }, kind: 'glass' },
-      { from: { tag: 'jumpRamp' }, to: { tag: 'jumpLand', m: 26 }, kind: 'lowgrav' },
-      { from: { tag: 'jumpLip', m: -10 }, to: { tag: 'jumpLand' }, kind: 'launch' },
-      { from: { tag: 'jumpLip', m: 0.5 }, to: { tag: 'jumpLand', m: -0.5 }, kind: 'gap' },
+      // low gravity ends soon after the landing, so the fastest karts come down before the sweep
+      { from: { tag: 'jumpRamp' }, to: { tag: 'jumpLand', m: 8 }, kind: 'lowgrav' },
+      // the whole ramp is a launch span: the rescue drone never sets a kart down on it, so a retry
+      // after a fall has 20 m of run-up
+      { from: { tag: 'jumpRamp', m: 2 }, to: { tag: 'jumpLand' }, kind: 'launch' },
+      { from: { tag: 'jumpLip', m: 2.6 }, to: { tag: 'jumpLand', m: -0.5 }, kind: 'gap' },
     ],
   },
   branches: [maintenanceTube],
