@@ -22,7 +22,7 @@ import { isLastRace, newCup, scoreRace, seatNewcomers } from './room/cup';
 import { DRAFT } from './tuning';
 import { isDraftDone, openDraft, settleDraft, takeCard, type DraftClock } from './room/draft';
 import { catchUpGrid, cpuCountFor, kartsFor, lineUp, openingGrid } from './room/grid';
-import { bySeat, freeSeat, isConnected, isPilot, isPlayerId, makePlayer, successionOf } from './room/players';
+import { bySeat, freeSeat, isConnected, isPilot, isPlayerId, makePlayer, ownName, successionOf } from './room/players';
 import { cleanSeed, hashText, mixSeed } from './room/seed';
 
 /** Test and debug overrides (URL flags, design §7.4) and the room's links to the outside. */
@@ -265,7 +265,8 @@ export function createRoomAuthority(
     setProfile(playerId, patch) {
       const player = state.players.find((p) => p.id === playerId);
       if (!player || !patch || typeof patch !== 'object') return;
-      const name = cleanName(patch.name) || player.name;
+      const wanted = cleanName(patch.name);
+      const name = wanted ? ownName(wanted, state.players.filter((p) => p !== player)) : player.name;
       const pilot = isPilot(patch.pilot) ? patch.pilot : player.pilot;
       if (name === player.name && pilot === player.pilot) return;
       const cup = state.cup;

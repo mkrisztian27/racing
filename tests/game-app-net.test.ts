@@ -307,6 +307,21 @@ describe('joining', () => {
     expect(address).toEqual([]);
   });
 
+  it('passes on the link that was joined, whatever code the host says the room has', async () => {
+    const f = fakeSession('guest', 'p1');
+    const address: (string | null)[] = [];
+    const { app } = rig('?r=ABQ7K', {
+      setAddressRoom: (code) => void address.push(code),
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
+    Object.assign(f.session.room, { roomCode: 'XXXXX' });
+    app.actions.joinRoom('ABQ7K');
+    await settle();
+    expect(app.store.get().room!.roomCode).toBe('XXXXX');
+    expect(app.store.get().shareUrl).toBe('https://example.org/racing/?r=ABQ7K');
+    expect(address).toEqual(['ABQ7K']);
+  });
+
   it('rejects a code that cannot be a room without trying the network', () => {
     const { app } = rig();
     app.actions.joinRoom('!!');

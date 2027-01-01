@@ -434,10 +434,14 @@ export function createSessions(shell: Shell): Sessions {
       }
       shell.connecting = false;
       shell.joinDead = false;
-      adopt(s, { screen: screenForRoom(s.room.phase, 'guest', 'join', false) });
+      adopt(s, {
+        screen: screenForRoom(s.room.phase, 'guest', 'join', false),
+        // The link to pass on is the one that worked here, not a code the host says it has.
+        shareUrl: shareLink(deps.baseUrl, code),
+      });
       // A reload of this page should come back to this room.
       try {
-        deps.setAddressRoom?.(s.room.roomCode);
+        deps.setAddressRoom?.(code);
       } catch (error) {
         shell.reportProblem(`could not set the address: ${String(error)}`);
       }

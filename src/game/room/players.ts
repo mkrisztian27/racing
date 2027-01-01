@@ -1,5 +1,5 @@
 /** Who is in the room and where they sit. Pure helpers: every function returns new objects. */
-import { cleanName, RANDOM_NAMES } from '@/core/catalog';
+import { cleanName, MAX_NAME_LENGTH, RANDOM_NAMES } from '@/core/catalog';
 import { MAX_PLAYERS, type CupState, type LobbyPlayer } from '@/core/net';
 import { Rng } from '@/core/rng';
 import { PILOT_IDS, type PilotId } from '@/core/types';
@@ -41,6 +41,18 @@ export function fallbackName(players: readonly LobbyPlayer[], seed: number): str
   return new Rng(seed).pick(unused.length > 0 ? unused : RANDOM_NAMES);
 }
 
+/** `name`, or "name 2", "name 3"... when somebody else in the room is called that already. */
+export function ownName(name: string, others: readonly LobbyPlayer[]): string {
+  const taken = new Set(others.map((p) => p.name.toLowerCase()));
+  let own = name;
+  // One number more than there are others is always enough.
+  for (let n = 2; taken.has(own.toLowerCase()) && n <= others.length + 2; n++) {
+    const suffix = ` ${n}`;
+    own = Array.from(name).slice(0, MAX_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix;
+  }
+  return own;
+}
+
 export function makePlayer(
   request: { id: string; name: unknown; pilot: unknown; host: unknown },
   seat: number,
@@ -50,7 +62,10 @@ export function makePlayer(
   return {
     id: request.id,
     seat,
-    name: cleanName(request.name) || fallbackName(players, mixSeed(roomSeed, seat, players.length)),
+    name: ownName(
+      cleanName(request.name) || fallbackName(players, mixSeed(roomSeed, seat, players.length)),
+      players,
+    ),
     pilot: isPilot(request.pilot) ? request.pilot : PILOT_IDS[seat % PILOT_IDS.length]!,
     host: request.host === true,
     connected: true,

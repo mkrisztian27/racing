@@ -167,6 +167,35 @@ describe('room: lobby', () => {
     expect(room.state.players[1]).toMatchObject({ name: 'B', pilot: 'pix' });
   });
 
+  it('keeps names apart: whoever takes one that is in use gets a number behind it', () => {
+    const room = createRoomAuthority('ABCDE');
+    const add = (id: string, name: string) => room.addPlayer({ id, name, pilot: 'nova', host: id === 'a' });
+    const names = () => room.state.players.map((p) => p.name);
+    add('a', 'Ada');
+    add('b', 'ada');
+    add('c', 'Ada');
+    expect(names()).toEqual(['Ada', 'ada 2', 'Ada 3']);
+    // A name of full length makes room for the number.
+    add('d', 'Captain Cosmos');
+    add('e', 'Captain Cosmos');
+    expect(names().slice(3)).toEqual(['Captain Cosmos', 'Captain Cosm 2']);
+    expect(names().every((n) => Array.from(n).length <= MAX_NAME_LENGTH)).toBe(true);
+
+    // Saying one's own name again changes nothing, and nobody can become somebody else.
+    const seen = watch(room);
+    room.setProfile('a', { name: 'Ada' });
+    room.setProfile('b', { name: 'ada' });
+    expect(seen).toHaveLength(0);
+    room.setProfile('d', { name: 'Ada' });
+    expect(names()[3]).toBe('Ada 4');
+    room.setProfile('d', { name: 'Dot' });
+    expect(names()[3]).toBe('Dot');
+    // A full room of the same name.
+    const same = createRoomAuthority('ABCDE');
+    for (let i = 0; i < 8; i++) same.addPlayer({ id: `p${i}`, name: 'Zed', pilot: 'nova', host: i === 0 });
+    expect(new Set(same.state.players.map((p) => p.name)).size).toBe(8);
+  });
+
   it('changes settings, ignoring values it does not know', () => {
     const room = createRoomAuthority('ABCDE');
     const seen = watch(room);
