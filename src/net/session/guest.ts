@@ -14,6 +14,7 @@ import {
   TransportError,
   type GuestMsg,
   type HostMsg,
+  type JoinWait,
   type Link,
   type LobbyState,
   type NetSession,
@@ -28,6 +29,7 @@ import { makeKartNetState, type IWorld, type NetEvent, type RaceResult, type Rac
 import type { KartControl, PilotId } from '@/core/types';
 import { TICK_RATE } from '@/sim/tuning';
 import { decodeSnapshots, encodeSnapshots, parseHostMsg } from '../protocol';
+import { normalizeRoomCode } from '../transport/codes';
 import { NET } from '../tuning';
 import { ClockSync } from './clock';
 import { RemoteKarts, type RemoteProbe } from './remote';
@@ -70,6 +72,24 @@ export interface GuestSessionOptions {
 
 /** Failures of a join that mean "nobody there (yet)": worth another try. */
 const RETRY_KINDS: readonly string[] = ['room-not-found', 'signaling', 'unreachable', 'timeout'];
+
+/** What a failed try says about why the join has to wait. */
+function waitReason(error: Error): JoinWait | null {
+  switch (error instanceof TransportError ? error.kind : null) {
+    case 'timeout':
+      return 'asleep';
+    case 'room-not-found':
+      return 'absent';
+    case 'unreachable':
+      return 'network';
+    case 'signaling':
+      return 'service';
+    case 'offline':
+      return 'offline';
+    default:
+      return null;
+  }
+}
 
 const realTimer = (fn: () => void, ms: number): (() => void) => {
   const id = setTimeout(fn, ms);
@@ -224,6 +244,7 @@ export function createGuest(
     status.error = message || null;
     status.hostSilent = false;
     status.waitingForHost = false;
+    status.waitingWhy = null;
     if (settle) {
       settle.cancel();
       settle.reject(new TransportError('closed', message || 'The connection closed.'));
@@ -466,6 +487,7 @@ export function createGuest(
     status.error = null;
     status.hostSilent = false;
     status.waitingForHost = false;
+    status.waitingWhy = null;
     if (first) {
       settle = null;
       first.cancel();
@@ -660,9 +682,17 @@ export function createGuest(
 
   return new Promise<NetSession>((resolve, reject) => {
     const retryMs = Math.max(1, options.joinRetryMs ?? NET.joinRetryMs);
-    const patienceMs = Math.max(0, options.joinPatienceMs ?? NET.joinPatienceMs);
-    const deadline = now() + patienceMs;
-    let first = true;
+    // A code no room can have (a mistyped link) is not worth waiting for.
+    const patienceMs = normalizeRoomCode(roomCode)
+      ? Math.max(0, options.joinPatienceMs ?? NET.joinPatienceMs)
+      : 0;
+    const startedAt = now();
+    let deadline = startedAt + patienceMs;
+    /** When the network (and not an absent host) began to be what keeps us out, or -1. */
+    let blockedSince = -1;
+    let tries = 0;
+    /** When the timer under way should go off. */
+    let due = Infinity;
     /** How the last attempt that had its full time ended. */
     let answer: Error | null = null;
 
@@ -675,8 +705,27 @@ export function createGuest(
       page.removeEventListener?.('pagehide', onPageHide);
       status.state = 'failed';
       status.waitingForHost = false;
+      status.waitingWhy = null;
       options.onStatus?.(status);
       reject(error);
+    };
+
+    /** Runs `fn` after `ms`, and remembers when that should be (see allowForSleep). */
+    const plan = (fn: () => void, ms: number): (() => void) => {
+      due = now() + ms;
+      return timer(fn, ms);
+    };
+
+    /**
+     * This device stood still (the player went to the chat app to tell the host): that time was not
+     * spent waiting, so the deadline moves with it.
+     */
+    const allowForSleep = (): void => {
+      const late = now() - due;
+      due = Infinity;
+      if (late < NET.frozenMs) return;
+      deadline += late;
+      if (blockedSince >= 0) blockedSince += late;
     };
 
     /**
@@ -688,28 +737,45 @@ export function createGuest(
     const missed = (raw: Error, cutShort = false): void => {
       const error = cutShort && answer ? answer : raw;
       answer = error;
-      const worthIt = error instanceof TransportError && RETRY_KINDS.includes(error.kind);
-      const left = deadline - now();
+      allowForSleep();
+      const why = waitReason(error);
+      // No network at all is said at once, but does not end a wait that is under way: a phone that
+      // comes back from another app needs a moment to find its network again.
+      const worthIt =
+        error instanceof TransportError &&
+        (RETRY_KINDS.includes(error.kind) || (error.kind === 'offline' && status.waitingForHost === true));
+      if (why === 'asleep' || why === 'absent') blockedSince = -1;
+      else if (blockedSince < 0) blockedSince = tries === 1 ? startedAt : now();
+      const left =
+        Math.min(deadline, blockedSince < 0 ? Infinity : blockedSince + NET.joinNetworkPatienceMs) - now();
       if (!worthIt || left <= 0) return fail(error);
       settle?.cancel();
       unbind();
-      if (!status.waitingForHost) {
+      // A host who is a few seconds late needs no explanation.
+      const explain = now() - startedAt >= NET.joinExplainMs ? why : null;
+      if (!status.waitingForHost || (status.waitingWhy ?? null) !== explain) {
         status.waitingForHost = true;
+        status.waitingWhy = explain;
         options.onStatus?.(status);
       }
       // The last knock falls on the deadline itself.
-      settle = { resolve, reject, cancel: timer(attempt, Math.min(retryMs, left)) };
+      settle = { resolve, reject, cancel: plan(attempt, Math.min(retryMs, left)) };
     };
 
     function attempt(): void {
       if (closed) return;
+      allowForSleep();
+      tries += 1;
+      // A join that goes on and on knocks on the one address, and on the others now and then:
+      // every look costs a registration with the public meeting service.
+      const probing = extra.length > 0 && (tries <= NET.joinProbeTries || tries % 3 === 0);
       // One clock for the whole attempt: reaching the room, and hearing its welcome. Later
       // attempts are not given long past the deadline.
-      const patience = first
-        ? NET.welcomeTimeoutMs
-        : Math.min(NET.welcomeTimeoutMs, Math.max(retryMs, deadline - now()));
-      first = false;
-      const cancel = timer(
+      const patience =
+        tries === 1
+          ? NET.welcomeTimeoutMs
+          : Math.min(NET.welcomeTimeoutMs, Math.max(retryMs, deadline - now()));
+      const cancel = plan(
         () =>
           missed(new TransportError('timeout', 'The host did not answer.'), patience < NET.welcomeTimeoutMs),
         patience,
@@ -718,8 +784,8 @@ export function createGuest(
       const mine = (): boolean => settle?.cancel === cancel;
       let done = false;
       /** When the other generations were knocked on (-1: not yet); `probeFailed`: none of them is there. */
-      let probedAt = extra.length === 0 ? -Infinity : -1;
-      let probeFailed = extra.length === 0;
+      let probedAt = probing ? -1 : -Infinity;
+      let probeFailed = !probing;
       let firstAnswer: Error | null = null;
       const win = (found: { link: Link; gen: number }): void => {
         if (closed || done || !mine()) return found.link.close();
@@ -751,7 +817,7 @@ export function createGuest(
         });
       };
       let cancelProbe =
-        extra.length > 0 && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
+        probing && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
       knock(primary).then(win, (raw: unknown) => {
         if (!mine()) return;
         firstAnswer = raw instanceof Error ? raw : new TransportError('unreachable', String(raw));
@@ -759,7 +825,7 @@ export function createGuest(
         startProbe();
         lose();
       });
-      if (extra.length > 0 && probeDelayMs === 0) startProbe();
+      if (probing && probeDelayMs === 0) startProbe();
     }
     attempt();
   });

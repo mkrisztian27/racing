@@ -269,6 +269,16 @@ export interface RaceResume {
 // Session — what the game layer uses
 // =================================================================================================
 
+/**
+ * Why a join is still waiting:
+ *  'asleep'  the room is there but its host's page does not react (a phone showing another app)
+ *  'absent'  nobody holds the room right now: the host's page is asleep for longer, or closed
+ *  'network' the host answers, but the two networks cannot connect directly
+ *  'service' the service that introduces the players to each other does not answer
+ *  'offline' this device has no network
+ */
+export type JoinWait = 'asleep' | 'absent' | 'network' | 'service' | 'offline';
+
 export interface NetStatus {
   state: 'offline' | 'connecting' | 'online' | 'reconnecting' | 'failed';
   /** A sentence fit to show to the player, or null. */
@@ -279,6 +289,8 @@ export interface NetStatus {
   rttMs: number;
   /** Guests, while joining: the room has not answered yet and we keep trying ("Waiting for the host…"). */
   waitingForHost?: boolean;
+  /** Guests, while `waitingForHost`: what stands in the way, once that is known. */
+  waitingWhy?: JoinWait | null;
   /** The host is gone and the room is moving to a new host (this device may become it). */
   reforming?: boolean;
 }

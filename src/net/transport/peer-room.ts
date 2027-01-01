@@ -6,7 +6,7 @@ import { MAX_PLAYERS, TransportError, type HostPort, type Link, type TransportEr
 import { PeerLink } from './peer-link';
 import { wireFor } from './peer-wire';
 
-/** A guest whose connection has not opened by now is let go (also used by join()). */
+/** A guest whose connection has not opened by now is let go . */
 export const CONNECT_TIMEOUT_MS = 15_000;
 /** Waits before each try to get the broker back; the last one repeats for as long as the room lives. */
 const BROKER_RETRY_DELAYS_MS = [250, 1000, 2000, 4000, 8000];
@@ -18,6 +18,15 @@ const BROKER_RETRY_TIMEOUT_MS = 8000;
 const MAX_LINKS_PER_ROOM = MAX_PLAYERS * 3;
 /** close() on a room lets each link send its queued goodbye before the connections are cut. */
 const ROOM_CLOSE_GRACE_MS = 350;
+/**
+ * A page that was hidden for this long may hold a broker connection that is dead without knowing it: the
+ * phone cut it, and no message about that will ever come. Such a connection is replaced.
+ */
+const STALE_AFTER_MS = 5000;
+/** First a moment for what the browser kept for us (friends who knocked meanwhile), if it is alive after all. */
+const STALE_LOOK_MS = 700;
+/** Someone did knock: their connection is being made, so the replacing waits this long. */
+const STALE_BUSY_MS = 4000;
 
 export class PeerHostPort implements HostPort {
   readonly roomCode: string;
@@ -38,14 +47,33 @@ export class PeerHostPort implements HostPort {
   /** ...and the limit on a try that is under way. Two timers: a try that fails by itself must start the next wait. */
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private warned = false;
-  private readonly onWake = (): void => this.wake();
+  private hiddenAt: number | null = null;
+  private knockedAt = -Infinity;
+  private triedAt = -Infinity;
+  private staleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onWake = (event?: { type?: string }): void => {
+    const page = (globalThis as { document?: { visibilityState?: string } }).document;
+    if (page?.visibilityState === 'hidden') {
+      this.hiddenAt ??= Date.now();
+    } else {
+      const away = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      if (away >= STALE_AFTER_MS) this.retry = 0; // the quick tries first again
+      // 'online': the device changed networks, and connections made over the old one are gone.
+      if (away >= STALE_AFTER_MS || event?.type === 'online') this.replaceStale(STALE_LOOK_MS);
+    }
+    this.wake();
+  };
 
   constructor(roomCode: string, peer: Peer, fastChannel: boolean, forget: (peer: Peer) => void) {
     this.roomCode = roomCode;
     this.peer = peer;
     this.fastChannel = fastChannel;
     this.forget = forget;
-    peer.on('connection', (conn) => this.accept(conn));
+    peer.on('connection', (conn) => {
+      this.knockedAt = Date.now();
+      this.accept(conn);
+    });
     peer.on('open', () => {
       this.retry = 0;
       this.clearRetryTimer();
@@ -55,7 +83,7 @@ export class PeerHostPort implements HostPort {
       }
     });
     // A device that was offline or asleep tries again the moment it is back, not at the next slot.
-    const page = globalThis as { addEventListener?: (type: string, fn: () => void) => void };
+    const page = globalThis as { addEventListener?: (type: string, fn: (event?: { type?: string }) => void) => void };
     page.addEventListener?.('online', this.onWake);
     page.addEventListener?.('visibilitychange', this.onWake);
     page.addEventListener?.('pageshow', this.onWake);
@@ -87,8 +115,29 @@ export class PeerHostPort implements HostPort {
     this.retryBroker(true);
   }
 
+  /**
+   * Gives the broker a new connection in place of one that may be dead. The broker knows us by our token and
+   * hands the room's id over to the new connection, also when it still believes in the old one; what friends
+   * send in between it keeps for us. Players who are in do not notice.
+   */
+  private replaceStale(afterMs: number, again = true): void {
+    if (this.closed || this.failed || this.peer.disconnected || this.peer.destroyed) return;
+    if (this.staleTimer !== null) clearTimeout(this.staleTimer);
+    const since = Date.now();
+    this.staleTimer = setTimeout(() => {
+      this.staleTimer = null;
+      if (this.closed || this.failed || this.peer.disconnected || this.peer.destroyed) return;
+      // A try that has only just begun is no old connection.
+      if (!this.peer.open && Date.now() - this.triedAt < 3000) return;
+      if (again && this.knockedAt >= since) return this.replaceStale(STALE_BUSY_MS, false);
+      this.retry = 0;
+      this.peer.disconnect(); // raises 'disconnected', which plans the next try...
+      this.wake(); // ...and this makes it now
+    }, afterMs);
+  }
+
   private unlisten(): void {
-    const page = globalThis as { removeEventListener?: (type: string, fn: () => void) => void };
+    const page = globalThis as { removeEventListener?: (type: string, fn: (event?: { type?: string }) => void) => void };
     page.removeEventListener?.('online', this.onWake);
     page.removeEventListener?.('visibilitychange', this.onWake);
     page.removeEventListener?.('pageshow', this.onWake);
@@ -162,6 +211,7 @@ export class PeerHostPort implements HostPort {
       if (this.closed || this.failed || !this.peer.disconnected) return;
       if (this.peer.destroyed) return this.fail('closed', 'The room was shut down.');
       this.retry += 1;
+      this.triedAt = Date.now();
       if (this.retry === BROKER_WARN_AFTER && !this.warned) {
         this.warned = true;
         this.onError?.(new TransportError('signaling', 'The connection to the matchmaking service was lost.'));
@@ -186,6 +236,8 @@ export class PeerHostPort implements HostPort {
   private clearRetryTimer(): void {
     if (this.waitTimer !== null) clearTimeout(this.waitTimer);
     if (this.watchdog !== null) clearTimeout(this.watchdog);
+    if (this.staleTimer !== null) clearTimeout(this.staleTimer);
+    this.staleTimer = null;
     this.waitTimer = null;
     this.watchdog = null;
   }

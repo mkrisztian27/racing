@@ -64,8 +64,18 @@ export const NET = {
   takeoverQuietMs: 1500,
   /** A join that finds no room (the host is not there yet, or not reachable) is tried again this often... */
   joinRetryMs: 2000,
-  /** ...for this long, before it gives up. */
-  joinPatienceMs: 20000,
+  /**
+   * ...for this long, before it gives up. Long, because of the most common evening: the host shares
+   * the link from a phone, whose browser puts the page to sleep while the chat app is open. Time in
+   * which the joining device itself stood still does not count.
+   */
+  joinPatienceMs: 120000,
+  /** A join that the network prevents (no direct path, no meeting service) gives up after this long. */
+  joinNetworkPatienceMs: 20000,
+  /** The card says what stands in the way once a join has waited this long. */
+  joinExplainMs: 7000,
+  /** The later generations of the room are looked at with the first tries, then with every third. */
+  joinProbeTries: 3,
   // ---- host handover (design §9.6) ----
   /**
    * When the host is gone for good, the first connected player in the succession opens the room
@@ -97,7 +107,10 @@ export const NET = {
   /** Delay between "everyone loaded" and GO (covers flyover + countdown). */
   goDelayMs: 6500,
   loadTimeoutMs: 10000,
-  /** A joining guest waits this long for the host's welcome. */
+  /**
+   * A joining guest waits this long for the host's welcome. The transport's own limit on a join
+   * (JOIN_LIMIT_MS in transport/peer.ts) is a little shorter: it can tell why nothing came of it.
+   */
   welcomeTimeoutMs: 8000,
   /** A link that never says hello is closed after this long. */
   helloTimeoutMs: 10000,

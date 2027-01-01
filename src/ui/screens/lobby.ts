@@ -10,6 +10,8 @@ import { raceSettingsForm } from '../components/race-settings';
 import type { UiContext, ViewFactory } from './types';
 
 const SHARE_LABEL = 'Share link';
+/** What a host who is alone must know: a phone puts a page to sleep while another app is open. */
+const ALONE_TEXT = 'Share the link, then come back here: friends can only get in while this page is open.';
 
 /** A cup that waits in the lobby: its race was interrupted when the host left, and Start runs it again. */
 function cupOnHold(room: LobbyState): CupState | null {
@@ -141,7 +143,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const share = button([art(ICON.share), shareLabel], 'hot', () => {
     void actions.share().then((outcome) => {
       if (outcome === 'copied') {
-        toast('Link copied — paste it to your friends');
+        toast('Link copied — send it, then come back here');
         setText(shareLabel, 'Link copied!');
         window.clearTimeout(labelTimer);
         labelTimer = window.setTimeout(() => setText(shareLabel, SHARE_LABEL), 2200);
@@ -320,12 +322,12 @@ export const lobbyScreen: ViewFactory = (ctx) => {
           : note !== ''
             ? note
             : alone
-              ? room.settings.fillCpu
-                ? 'Just you so far. Share the link, or race the CPUs.'
-                : 'Just you so far. Share the link to bring friends in.'
+              ? ALONE_TEXT
               : `${room.players.length} racers ready. Anyone with the link can still join.`,
       );
       setShown(hint, hint.textContent !== '');
+      // The one hint that must be read on every screen size: a page that is put away lets nobody in.
+      hint.classList.toggle('nd-lobby__hint--alone', hint.textContent === ALONE_TEXT);
     },
     primary: () => (!removeSheet.hidden ? keep : !sheet.hidden ? done : canStart ? start : null),
     // Esc only closes the sheets: leaving a room full of friends should take a deliberate tap.

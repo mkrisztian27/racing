@@ -100,7 +100,7 @@ export async function createHostSession(
 /**
  * Joins a room by code. Resolves once the host has welcomed this device; rejects with a
  * TransportError (could not connect) or a JoinRejected (room full, wrong version, kicked).
- * A room that is not there yet is tried again every 2 s for 20 s first (see `onStatus`).
+ * A room that is not there yet is tried again every 2 s for two minutes first (see `onStatus`).
  */
 export function createGuestSession(
   transport: Transport,

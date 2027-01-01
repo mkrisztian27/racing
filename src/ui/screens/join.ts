@@ -1,9 +1,23 @@
 /** The card a friend sees after tapping a shared link. */
-import { RELOAD_TO_PLAY } from '@/core/net';
+import { RELOAD_TO_PLAY, type JoinWait } from '@/core/net';
 import { art, button, el, enterFullscreen, setShown, setText } from '../components/dom';
 import { ICON } from '../components/icons';
 import { profileBlock } from '../components/pilot-picker';
 import type { ViewFactory } from './types';
+
+/** What someone reads while the join keeps trying. Each is true of what is known at that moment. */
+const WAIT_TEXT: Record<JoinWait, string> = {
+  asleep: "The host's page is asleep. Ask them to come back to the game - you will get in by yourself.",
+  absent: 'The host is not here right now. Ask them to come back to the game - you will get in by yourself.',
+  network:
+    'The host is there, but your two networks cannot connect directly. Still trying - the same Wi-Fi or another network may help.',
+  service: 'The meeting service does not answer. Still trying - check your connection.',
+  offline: 'This device is offline. Still trying…',
+};
+
+export function joinWaitText(why: JoinWait | null | undefined): string {
+  return why ? WAIT_TEXT[why] : 'Waiting for the host to open the room…';
+}
 
 type Stage = 'form' | 'connecting' | 'waiting' | 'failed';
 
@@ -72,7 +86,7 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
         statusText,
         stage === 'connecting'
           ? state.net.waitingForHost
-            ? 'Waiting for the host to open the room…'
+            ? joinWaitText(state.net.waitingWhy)
             : 'Connecting…'
           : stage === 'waiting'
             ? 'You are in! Waiting for the host…'

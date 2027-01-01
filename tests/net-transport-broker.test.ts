@@ -132,4 +132,67 @@ describe('the host keeps its room reachable', () => {
     expect(peer.open).toBe(true);
     port.close();
   });
+
+  /** A page that is hidden and shown again. */
+  function fakePage(): { hide: () => void; show: () => void } {
+    const document = { visibilityState: 'visible' };
+    const listeners: Record<string, ((event: { type: string }) => void)[]> = {};
+    vi.stubGlobal('document', document);
+    vi.stubGlobal('addEventListener', (type: string, fn: () => void) => (listeners[type] ??= []).push(fn));
+    vi.stubGlobal('removeEventListener', (type: string, fn: () => void) => {
+      listeners[type] = (listeners[type] ?? []).filter((x) => x !== fn);
+    });
+    const to = (state: string) => (): void => {
+      document.visibilityState = state;
+      for (const fn of listeners.visibilitychange ?? []) fn({ type: 'visibilitychange' });
+    };
+    return { hide: to('hidden'), show: to('visible') };
+  }
+
+  it('comes back from the chat app with a fresh connection, even if the old one still looks alive', () => {
+    const page = fakePage();
+    try {
+      const peer = new FakePeer();
+      peer.plan = () => ({ ok: 300 });
+      const { port, errors } = room(peer);
+      page.hide();
+      vi.advanceTimersByTime(30_000);
+      expect(peer.reconnects).toBe(0);
+      page.show();
+      vi.advanceTimersByTime(1100);
+      expect(peer.reconnects).toBe(1);
+      expect(peer.open).toBe(true);
+      // A glance at another tab leaves the connection alone.
+      page.hide();
+      vi.advanceTimersByTime(1000);
+      page.show();
+      vi.advanceTimersByTime(60_000);
+      expect(peer.reconnects).toBe(1);
+      expect(errors).toEqual([]);
+      port.close();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lets a friend who knocked meanwhile in before it replaces the connection', () => {
+    const page = fakePage();
+    try {
+      const peer = new FakePeer();
+      peer.plan = () => ({ ok: 300 });
+      const { port } = room(peer);
+      page.hide();
+      vi.advanceTimersByTime(30_000);
+      page.show();
+      vi.advanceTimersByTime(50);
+      peer.emit('connection', { serialization: 'raw', reliable: true, on: () => {}, close: () => {} });
+      vi.advanceTimersByTime(3000);
+      expect(peer.reconnects).toBe(0);
+      vi.advanceTimersByTime(3000);
+      expect(peer.reconnects).toBe(1);
+      port.close();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
