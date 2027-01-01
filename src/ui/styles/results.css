@@ -1,0 +1,200 @@
+/* Race results. */
+
+/* ---- results --------------------------------------------------------------------------------- */
+
+.nd-results__panel {
+  max-width: 520px;
+}
+.nd-results__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.nd-results__titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nd-results__sub {
+  font-size: 0.84em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.nd-results__badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.nd-results__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nd-result {
+  --seat: var(--cyan);
+  display: grid;
+  grid-template-columns: 2.5em auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'rank face name lap time';
+  align-items: center;
+  column-gap: 7px;
+  height: clamp(38px, 6.6vh, 56px);
+  padding: 0 10px 0 6px;
+  border-left: 4px solid var(--seat);
+  border-radius: 12px;
+  background: rgba(4, 8, 30, 0.55);
+}
+.nd-result .nd-avatar {
+  --av: 28px;
+  grid-area: face;
+}
+.nd-result__rank {
+  grid-area: rank;
+  font-size: 1.05em;
+  font-weight: 900;
+  text-align: center;
+}
+.nd-result[data-rank='1'] .nd-result__rank {
+  color: var(--yellow);
+  text-shadow: 0 0 10px rgba(255, 225, 77, 0.7);
+}
+.nd-result[data-rank='2'] .nd-result__rank {
+  color: #dfe8ff;
+}
+.nd-result[data-rank='3'] .nd-result__rank {
+  color: #ffb27a;
+}
+.nd-result__name {
+  grid-area: name;
+  overflow: hidden;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nd-result--cpu .nd-result__name {
+  font-weight: 600;
+  color: var(--dim);
+}
+.nd-result__lap {
+  grid-area: lap;
+  width: 16px;
+  height: 16px;
+  color: var(--magenta);
+  filter: drop-shadow(0 0 5px rgba(255, 61, 242, 0.8));
+}
+.nd-result__time {
+  grid-area: time;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.nd-result__gained {
+  grid-area: gained;
+  min-width: 2.2em;
+  font-weight: 900;
+  text-align: right;
+  color: #7dff6b;
+}
+.nd-result__total {
+  grid-area: total;
+  min-width: 3.6em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  text-align: right;
+  color: var(--yellow);
+}
+.nd-result--me {
+  background: rgba(41, 230, 255, 0.16);
+  box-shadow: inset 0 0 0 1.5px rgba(41, 230, 255, 0.6);
+}
+
+/* In a cup the row also carries points; on a narrow phone the time moves under the name. */
+.nd-results--cup .nd-result {
+  grid-template-columns: 2.5em auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'rank face name lap gained total' 'rank face time lap gained total';
+}
+.nd-results--cup .nd-result__name {
+  align-self: end;
+  line-height: 1.1;
+}
+.nd-results--cup .nd-result__time {
+  align-self: start;
+  font-size: 0.78em;
+  line-height: 1.1;
+  color: var(--dim);
+}
+@media (min-width: 560px) {
+  .nd-results--cup .nd-result {
+    grid-template-columns: 2.5em auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-areas: 'rank face name lap time gained total';
+  }
+  .nd-results--cup .nd-result__name,
+  .nd-results--cup .nd-result__time {
+    align-self: center;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+  }
+}
+
+@media (max-height: 480px) {
+  .nd-results__panel {
+    max-width: 760px;
+  }
+  .nd-results__titles {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .nd-results__badges {
+    flex-direction: row;
+  }
+  /* Two columns of four: first to fourth on the left, fifth to eighth on the right. */
+  .nd-results__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+    column-gap: 8px;
+  }
+  .nd-result {
+    height: clamp(38px, 12.5vh, 46px);
+  }
+  .nd-results--cup .nd-result {
+    grid-template-columns: 2.5em auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'rank face name lap gained total' 'rank face time lap gained total';
+  }
+  .nd-results--cup .nd-result__name {
+    align-self: end;
+    line-height: 1.1;
+  }
+  .nd-results--cup .nd-result__time {
+    align-self: start;
+    font-size: 0.78em;
+    line-height: 1.1;
+    color: var(--dim);
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-results__panel {
+    max-width: 720px;
+  }
+  .nd-results__list {
+    gap: 6px;
+  }
+  .nd-result {
+    column-gap: 12px;
+    padding: 0 16px 0 10px;
+    border-radius: 14px;
+  }
+  .nd-result .nd-avatar {
+    --av: 38px;
+  }
+}

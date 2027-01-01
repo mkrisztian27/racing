@@ -1,0 +1,349 @@
+/* Upgrade draft. */
+
+/* ---- upgrade draft --------------------------------------------------------------------------- */
+
+.nd-draft__panel {
+  max-width: 520px;
+}
+.nd-draft__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'titles clock' 'turn clock';
+  align-items: center;
+  column-gap: var(--gap);
+  row-gap: 2px;
+}
+.nd-draft__titles {
+  grid-area: titles;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.nd-draft__titles > .nd-heading {
+  flex: none;
+}
+.nd-draft__sub {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.8em;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.nd-draft__turn {
+  grid-area: turn;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--dim);
+}
+.nd-draft__turn-main {
+  color: var(--text);
+}
+.nd-draft__turn-note {
+  font-size: 0.9em;
+}
+.nd-draft[data-phase='mine'] .nd-draft__turn-main {
+  font-size: 1.12em;
+  font-weight: 900;
+  color: var(--yellow);
+  text-shadow: 0 0 12px rgba(255, 225, 77, 0.6);
+}
+.nd-draft__clock {
+  grid-area: clock;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 3px solid var(--cyan);
+  border-radius: 50%;
+  font-size: 1.4em;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 14px rgba(41, 230, 255, 0.5);
+}
+.nd-draft__clock--low {
+  color: #ff8aa0;
+  border-color: #ff5d7a;
+  box-shadow: 0 0 14px rgba(255, 93, 122, 0.6);
+}
+
+.nd-draft__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.nd-upgrade {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: 'icon name' 'blurb blurb';
+  align-content: start;
+  align-items: center;
+  gap: 3px 5px;
+  min-height: clamp(84px, 16vh, 150px);
+  margin: 0;
+  padding: 7px 7px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(60, 80, 190, 0.5), rgba(14, 22, 74, 0.8));
+  box-shadow: inset 0 0 0 1.5px rgba(150, 196, 255, 0.4);
+  touch-action: manipulation;
+  transition:
+    transform var(--ease),
+    box-shadow var(--ease),
+    opacity var(--ease);
+}
+.nd-upgrade__icon {
+  grid-area: icon;
+  width: 20px;
+  height: 20px;
+  color: var(--cyan);
+}
+.nd-upgrade__name {
+  grid-area: name;
+  font-size: 0.9em;
+  font-weight: 900;
+  line-height: 1.05;
+}
+.nd-upgrade__blurb {
+  grid-area: blurb;
+  align-self: start;
+  font-size: 0.76em;
+  font-weight: 600;
+  line-height: 1.18;
+  color: #c9d5ff;
+}
+/* My turn: every free card lights up and can be tapped. */
+.nd-upgrade:enabled {
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 0 2px var(--yellow),
+    0 0 14px rgba(255, 225, 77, 0.4);
+  animation: nd-pulse 1.4s ease-in-out infinite;
+}
+.nd-upgrade:enabled .nd-upgrade__icon {
+  color: var(--yellow);
+}
+.nd-upgrade:enabled:active {
+  transform: scale(0.96);
+}
+.nd-upgrade--taken > :not(.nd-upgrade__owner) {
+  opacity: 0.32;
+}
+.nd-upgrade--taken {
+  box-shadow: inset 0 0 0 1.5px rgba(150, 196, 255, 0.16);
+}
+.nd-upgrade--mine {
+  box-shadow: inset 0 0 0 2px var(--cyan);
+}
+.nd-upgrade--mine > :not(.nd-upgrade__owner) {
+  opacity: 0.75;
+}
+.nd-upgrade__owner {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  left: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 6px 3px 3px;
+  border-radius: 999px;
+  background: rgba(4, 8, 30, 0.88);
+}
+.nd-upgrade__owner .nd-avatar {
+  --av: 20px;
+}
+.nd-upgrade__owner-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.76em;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 350px) {
+  /* Too narrow for an icon beside the name: the name gets the whole line. */
+  .nd-upgrade {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'name' 'blurb';
+  }
+  .nd-upgrade__icon {
+    display: none;
+  }
+}
+
+/* Picking order. Upright phones get a strip of faces; wider screens a list with names and picks. */
+.nd-draft__order {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 0;
+  list-style: none;
+}
+.nd-pick {
+  --seat: var(--cyan);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.nd-pick .nd-avatar {
+  --av: 28px;
+}
+.nd-pick__text {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+.nd-pick__name {
+  overflow: hidden;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nd-pick__what {
+  overflow: hidden;
+  font-size: 0.78em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.nd-pick[data-state='done'] .nd-avatar {
+  opacity: 0.45;
+}
+.nd-pick[data-state='now'] .nd-avatar {
+  box-shadow:
+    0 0 0 2.5px var(--yellow),
+    0 0 12px var(--yellow);
+  transform: scale(1.12);
+}
+.nd-pick[data-state='now'] .nd-pick__what {
+  color: var(--yellow);
+}
+
+@media (max-height: 480px), (min-width: 900px) and (min-height: 600px) {
+  .nd-draft__panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.3fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'head actions' 'cards order';
+    max-width: 1080px;
+    column-gap: calc(var(--gap) + 4px);
+  }
+  .nd-draft__head {
+    grid-area: head;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'titles turn clock';
+    column-gap: 14px;
+  }
+  .nd-draft__titles {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .nd-draft__turn {
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+  }
+  .nd-draft__cards {
+    grid-area: cards;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-content: center;
+  }
+  .nd-draft__order {
+    grid-area: order;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+  }
+  .nd-draft .nd-actions {
+    grid-area: actions;
+    min-height: 0;
+    padding: 0;
+  }
+  .nd-draft .nd-actions:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+  .nd-pick {
+    padding: 2px 6px 2px 4px;
+    border-left: 3px solid var(--seat);
+    border-radius: 9px;
+    background: rgba(4, 8, 30, 0.5);
+  }
+  .nd-pick--me {
+    background: rgba(41, 230, 255, 0.16);
+  }
+  .nd-pick__text {
+    display: flex;
+  }
+  .nd-pick[data-state='now'] .nd-avatar {
+    transform: none;
+  }
+}
+@media (max-height: 480px) {
+  .nd-draft__clock {
+    width: 38px;
+    height: 38px;
+    font-size: 1.2em;
+  }
+  .nd-draft .nd-actions > .nd-btn,
+  .nd-draft .nd-waiting {
+    min-height: 40px;
+  }
+  .nd-upgrade {
+    min-height: clamp(84px, 30vh, 124px);
+  }
+  .nd-pick .nd-avatar {
+    --av: 22px;
+  }
+  .nd-pick__what {
+    font-size: 0.72em;
+  }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-draft__cards {
+    gap: var(--gap);
+  }
+  .nd-draft__order {
+    gap: 6px;
+  }
+  /* Room to stack: icon, name, effect. */
+  .nd-upgrade {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: 'icon' 'name' 'blurb';
+    min-height: 170px;
+    padding: 14px 12px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+  .nd-upgrade__icon {
+    width: 30px;
+    height: 30px;
+  }
+  .nd-pick {
+    padding: 5px 8px 5px 6px;
+  }
+  .nd-pick .nd-avatar {
+    --av: 34px;
+  }
+}

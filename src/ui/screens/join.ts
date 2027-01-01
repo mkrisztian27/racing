@@ -1,0 +1,84 @@
+/** The card a friend sees after tapping a shared link. */
+import { art, button, el, setShown, setText } from '../components/dom';
+import { ICON } from '../components/icons';
+import { profileBlock } from '../components/pilot-picker';
+import type { ViewFactory } from './types';
+
+type Stage = 'form' | 'connecting' | 'waiting' | 'failed';
+
+export const joinScreen: ViewFactory = ({ actions, get }) => {
+  const code = el('b', 'nd-code');
+  const heading = el('h1', 'nd-heading', 'Join the race');
+  const profile = profileBlock(actions);
+
+  const join = button([art(ICON.flag), el('span', '', 'Join')], 'primary', () => {
+    const roomCode = get().joinCode;
+    if (roomCode) actions.joinRoom(roomCode);
+  });
+  const statusText = el('p', 'nd-join__status');
+  const spinner = el('span', 'nd-spinner');
+  const status = el('div', 'nd-join__busy', spinner, statusText);
+  status.setAttribute('role', 'status');
+  const retry = button('Try again', 'primary', () => {
+    const roomCode = get().joinCode;
+    if (roomCode) actions.joinRoom(roomCode);
+  });
+  const solo = button('Race solo', 'plain', () => actions.openSolo());
+  const cancel = button('Cancel', 'ghost', () => actions.leaveRoom());
+  const home = button([art(ICON.back), el('span', '', 'Home')], 'ghost', () => actions.goHome());
+
+  const form = el('div', 'nd-join__form', profile.el);
+  const buttons = el('div', 'nd-join__actions', join, retry, solo, cancel, home);
+  const root = el(
+    'section',
+    'nd-screen nd-join',
+    el(
+      'div',
+      'nd-panel nd-join__card',
+      el('header', 'nd-join__head', heading, el('span', 'nd-join__room', 'Room ', code)),
+      form,
+      status,
+      buttons,
+    ),
+  );
+
+  let stage: Stage = 'form';
+  return {
+    el: root,
+    update(state) {
+      const net = state.net.state;
+      stage =
+        net === 'failed'
+          ? 'failed'
+          : net === 'connecting' || net === 'reconnecting'
+            ? 'connecting'
+            : net === 'online'
+              ? 'waiting'
+              : 'form';
+      root.dataset.stage = stage;
+      setText(code, state.joinCode ?? '');
+      profile.update(state);
+
+      setShown(form, stage === 'form');
+      setShown(status, stage !== 'form');
+      setShown(spinner, stage === 'connecting' || stage === 'waiting');
+      setText(
+        statusText,
+        stage === 'connecting'
+          ? 'Connecting…'
+          : stage === 'waiting'
+            ? 'You are in! Waiting for the host…'
+            : stage === 'failed'
+              ? (state.net.error ?? 'Could not reach that race. It may be full or already over.')
+              : '',
+      );
+      setShown(join, stage === 'form');
+      setShown(home, stage === 'form');
+      setShown(retry, stage === 'failed');
+      setShown(solo, stage === 'failed');
+      setShown(cancel, stage === 'connecting' || stage === 'waiting');
+    },
+    primary: () => (stage === 'form' ? join : stage === 'failed' ? retry : null),
+    back: () => (stage === 'form' || stage === 'failed' ? actions.goHome() : actions.leaveRoom()),
+  };
+};

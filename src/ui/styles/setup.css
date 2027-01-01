@@ -1,0 +1,228 @@
+/* The race settings block (tracks, mode, speed, CPU level) and the solo setup screen. */
+
+/* ---- race settings (solo setup and lobby) ---------------------------------------------------- */
+
+.nd-race-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+.nd-race-form__tracks,
+.nd-race-form__options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nd-tracks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.nd-tracks__note {
+  margin: 0;
+  font-size: 0.82em;
+  text-align: center;
+  color: var(--dim);
+}
+
+/* A track card: the postcard on the left, name and difficulty beside it. */
+.nd-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: stretch;
+  min-height: clamp(54px, 10.5vh, 84px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: rgba(4, 8, 30, 0.62);
+  box-shadow: inset 0 0 0 1.5px rgba(150, 196, 255, 0.22);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    box-shadow var(--ease),
+    opacity var(--ease);
+}
+.nd-track__art {
+  width: 100%;
+  height: 100%;
+}
+.nd-track__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 10px;
+}
+.nd-track__name {
+  font-size: 1.04em;
+  font-weight: 900;
+  line-height: 1.05;
+}
+.nd-track__blurb {
+  overflow: hidden;
+  font-size: 0.8em;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.nd-track__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78em;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.nd-track__pips {
+  display: inline-flex;
+  gap: 3px;
+}
+.nd-track__pips > i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(150, 196, 255, 0.25);
+}
+.nd-track[data-difficulty='1'] .nd-track__pips > .on {
+  background: #7dff6b;
+}
+.nd-track[data-difficulty='2'] .nd-track__pips > .on {
+  background: var(--yellow);
+}
+.nd-track[data-difficulty='3'] .nd-track__pips > .on {
+  background: #ff5d7a;
+}
+.nd-track__best {
+  margin-left: auto;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.nd-track__order {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 0.86em;
+  font-weight: 900;
+  color: #2b1d00;
+  background: var(--yellow);
+}
+.nd-track__order:empty {
+  display: none;
+}
+.nd-track[aria-checked='true'] {
+  background: rgba(41, 230, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 2.5px var(--cyan),
+    0 0 16px rgba(41, 230, 255, 0.4);
+}
+.nd-track:disabled {
+  cursor: default;
+}
+.nd-track:disabled[aria-checked='false'] {
+  opacity: 0.45;
+}
+/* In a cup all three are raced: mark them as a sequence, not as a choice. */
+.nd-tracks--cup .nd-track[aria-checked='true'] {
+  background: rgba(255, 225, 77, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(255, 225, 77, 0.7);
+}
+
+/* ---- solo setup ------------------------------------------------------------------------------ */
+
+.nd-setup__panel {
+  max-width: 480px;
+}
+.nd-setup__foot {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+.nd-setup__foot > .nd-btn {
+  flex: 1;
+}
+
+@media (max-height: 480px) {
+  .nd-setup__panel {
+    max-width: 720px;
+  }
+  .nd-setup .nd-bar {
+    min-height: 44px;
+  }
+  .nd-setup .nd-race-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 14px;
+  }
+  .nd-setup .nd-track {
+    min-height: 52px;
+  }
+  .nd-setup .nd-tracks__note {
+    display: none;
+  }
+  .nd-setup__foot > .nd-btn {
+    flex: 0 1 360px;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-setup__panel {
+    max-width: 860px;
+  }
+  .nd-setup .nd-tracks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--gap);
+  }
+  /* Room for real postcards: picture on top, words below. */
+  .nd-setup .nd-track {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    border-radius: 18px;
+  }
+  .nd-setup .nd-track__art {
+    aspect-ratio: 5 / 3;
+    height: auto;
+  }
+  .nd-setup .nd-track__body {
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 12px 14px 14px;
+  }
+  .nd-setup .nd-track__meta {
+    margin-top: auto;
+  }
+  .nd-setup .nd-track__blurb {
+    white-space: normal;
+  }
+  .nd-setup .nd-track__order {
+    top: 10px;
+    left: 10px;
+    width: 30px;
+    height: 30px;
+  }
+  .nd-setup .nd-race-form__options {
+    align-self: center;
+    width: min(100%, 560px);
+  }
+  .nd-setup__foot > .nd-btn {
+    flex: 0 1 420px;
+  }
+}
