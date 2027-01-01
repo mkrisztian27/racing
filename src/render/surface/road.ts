@@ -8,6 +8,7 @@
  */
 import { ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { neon } from '../core/palette';
+import { kerbHex } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
 
@@ -94,8 +95,19 @@ void main() {
   float open = 1.0 - smoothstep(0.0, 0.5, roof);
   vec2 uv = vec2(d, s);
 
+#if SURF_THEME == 0
+  // Asphalt poured in bays of 8 m. The two tones are close and melt into each other over a
+  // couple of metres, so wet road never shows a hard step; what marks a bay is its expansion
+  // joint, a dark seam with a worn lighter lip. A shortcut carries neither: its bays would be
+  // out of step with the road it joins.
+  float stripe = 0.5 + (smoothstep(-0.5, 0.5, sin(s * 0.3927)) - 0.5) * 0.14 * (1.0 - ROAD_BRANCH);
+  float toJoint = abs(mod(s + 4.0, 8.0) - 4.0);
+  float jointSeam = line(toJoint, 0.028, ws) * (1.0 - ROAD_BRANCH);
+  float jointLip = line(abs(toJoint - 0.055), 0.016, ws) * (1.0 - ROAD_BRANCH);
+#else
   // the two-tone bands that sell speed
   float stripe = smoothstep(-ws * 0.4, ws * 0.4, sin(s * 0.3927));
+#endif
   vec3 col = mix(uRoad, uRoadAlt, stripe);
   vec3 emit = vec3(0.0);
   float edgeMask = 1.0;
@@ -118,35 +130,48 @@ void main() {
     vec4 big = texture(uNoise, uv * vec2(0.043, 0.017));
     float puddle = smoothstep(0.40, 0.58, big.r) * (1.0 - rough);
     float grain = texture(uNoise, uv * 0.41).b;
-    col *= (0.62 + 0.24 * grain * fine) * mix(1.0, 0.6, puddle);
+    col *= (0.55 + 0.4 * grain * fine) * mix(1.0, 0.6, puddle);
     float wet = 0.32 + 0.68 * puddle;
     // the sky mirrored at grazing angles: the horizon far away, the dark zenith close by
     vec3 sky = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.45, ndv));
-    col = mix(col, sky, fres * wet * open * 0.62);
+    col = mix(col, sky, fres * wet * open * 0.8);
     // the two neon strips smeared down the wet road
     float smear = texture(uNoise, vec2(d * 0.55, s * 0.013)).r;
-    float reach = 0.52 - 0.30 * fres;
+    float reach = 0.42 - 0.27 * fres;
     // (clamped: with multisampling d can be extrapolated far outside an edge-on triangle)
     vec3 neonL = uGlowL * exp(-max(d + hw + vCtx.x, 0.0) * reach) * vCtx.z;
     vec3 neonR = uGlowR * exp(-max(hw + vCtx.y - d, 0.0) * reach) * vCtx.w;
-    emit += (neonL + neonR) * wet * (0.35 + 1.3 * smear) * (0.06 + 0.36 * fres);
+    // (with a floor high enough that the pink and the cyan still lie on the road under the kart)
+    emit += (neonL + neonR) * wet * (0.3 + 1.4 * smear) * (0.18 + 0.52 * fres);
     // under a roof the ceiling strips are mirrored instead
     float strip = ad - hw * 0.5;
     emit += glowSide * (1.0 - open) * wet * exp(-strip * strip * 1.6) * (0.3 + smear) * 0.45;
+    // raindrop rings (with reduced motion they stand still, each caught at its own moment)
+    float ringK = 0.075;
     #if SURF_TIER >= 2
-      // raindrop rings
-      vec2 rp = uv * 1.9;
-      vec2 rc = floor(rp);
-      vec4 rh = textureLod(uNoise, (rc + 0.5) / float(NOISE_SIZE), 0.0);
-      float rt = fract(rh.b + uTime * 0.8);
-      float rr = length(fract(rp) - 0.5 - (vec2(rh.a, rh.g) - 0.5) * 0.35);
-      float ring = (1.0 - smoothstep(0.0, 0.07, abs(rr - rt * 0.38))) * (1.0 - rt) * step(0.56, rh.r);
-      emit += mix(uSkyHorizon, uLine, 0.5) * ring * fine * open * wet * 0.13;
+      ringK = 0.13;
     #endif
+    vec2 rp = uv * 1.9;
+    vec2 rc = floor(rp);
+    vec4 rh = textureLod(uNoise, (rc + 0.5) / float(NOISE_SIZE), 0.0);
+    float rt = fract(rh.b + uTime * 0.8 * uMotion);
+    float rr = length(fract(rp) - 0.5 - (vec2(rh.a, rh.g) - 0.5) * 0.35);
+    float ring = (1.0 - smoothstep(0.0, 0.07, abs(rr - rt * 0.38))) * (1.0 - rt) * step(0.56, rh.r);
+    emit += mix(uSkyHorizon, uLine, 0.5) * ring * fine * open * wet * ringK;
   #else
-    col *= 0.8;
+    // no texture, no view vector: long wet streaks drawn with two sines, darker where the water
+    // lies, and the wall neon run down them
+    float streak = 0.5 + 0.5 * sin(d * 5.3 + 2.2 * sin(d * 1.7 + s * 0.021) + s * 0.013);
+    float lie = 0.5 + 0.5 * sin(s * 0.11 + d * 0.6);
+    float wetLow = streak * streak * (0.35 + 0.65 * lie) * detail;
+    col *= 0.8 - 0.22 * wetLow;
+    vec3 neonLowL = uGlowL * exp(-max(d + hw + vCtx.x, 0.0) * 0.3) * vCtx.z;
+    vec3 neonLowR = uGlowR * exp(-max(hw + vCtx.y - d, 0.0) * 0.3) * vCtx.w;
+    emit += (neonLowL + neonLowR) * (0.05 + 0.22 * wetLow) * (1.0 - rough);
   #endif
-  col = mix(col, uLine * 0.85, lane * 0.55);
+  col = mix(col, uLine * 0.8, lane * 0.5);
+  col *= 1.0 - 0.6 * jointSeam * detail * onRoad;
+  col += uLine * 0.05 * jointLip * detail * onRoad;
 
 #elif SURF_THEME == 1
   // ---- orbital: brushed deck plates ----------------------------------------------------------
@@ -221,9 +246,16 @@ void main() {
   emit *= 1.0 - 0.9 * rough;
 
   // ---- shoulder ------------------------------------------------------------------------------
+  // (off the road must look slower than the road: darker, and broken up)
   float hatch = smoothstep(-0.3, 0.3, sin((s + ad) * 2.1));
-  col = mix(col, uShoulder * mix(1.0, 0.8 + 0.45 * hatch, detail), onShoulder);
-  emit *= 1.0 - 0.6 * onShoulder;
+#if SURF_THEME == 2
+  float clump = smoothstep(0.25, 0.6, org.a);
+  vec3 verge = uShoulder * (0.34 + 0.3 * clump * org.b) * (1.0 - 0.5 * (1.0 - smoothstep(0.02, 0.1, org.g)) * detail);
+#else
+  vec3 verge = uShoulder * mix(0.8, 0.62 + 0.36 * hatch, detail);
+#endif
+  col = mix(col, verge, onShoulder);
+  emit *= 1.0 - 0.8 * onShoulder;
 
   // ---- light from the walls, danger from the open edges --------------------------------------
   float spill = max(0.0, 1.0 - toEdge / 3.4);
@@ -243,8 +275,8 @@ void main() {
 
   // ---- centre dashes -------------------------------------------------------------------------
   float dash = line(ad, 0.13, wd) * band(0.0, 3.2, mod(s, 8.0), ws) * detail;
-  col = mix(col, uLine, dash * 0.85);
-  emit += uLine * dash * 0.06;
+  // (paint, not light: held under the bloom threshold)
+  col = mix(col, uLine * 0.8, dash * 0.8);
 
   // ---- chevrons: quiet on the straights, bright and in sequence before a corner --------------
   float turn = vCtx2.x;
@@ -257,33 +289,58 @@ void main() {
   float chevB = (band(2.6, 3.0, cch, ws) + band(3.8, 4.2, cch, ws)) * (1.0 - smoothstep(hw * 0.26 - wd, hw * 0.26 + wd, cd));
   float seq = tail(fract(s / 24.0 - uTime * 1.25));
   col = mix(col, uLine, chevA * detail * (1.0 - rough) * (1.0 - corner) * 0.42);
-  col = mix(col, mix(uLine, uKerb, 0.35) * mix(0.62, 0.4 + 0.5 * seq, uMotion), chevB * corner * mid * (1.0 - 0.7 * rough) * (1.0 - launch) * 0.9);
+  // (in a colour of the world's own, and thin enough that the deck shows through)
+  float arrowK = 0.5;
+#if SURF_THEME == 0
+  vec3 arrowCol = uKerb;
+#elif SURF_THEME == 1
+  vec3 arrowCol = uGlowR;
+#else
+  // warm cream-amber on the green ground, with a dark outline: lime paint vanished into the moss
+  vec3 arrowCol = vec3(1.0, 0.67, 0.147);
+  arrowK = 0.8;
+  float chevEdge = (band(2.55, 3.05, cch, ws) + band(3.75, 4.25, cch, ws)) * (1.0 - smoothstep(hw * 0.26 + 0.05 - wd, hw * 0.26 + 0.05 + wd, cd));
+  col *= 1.0 - 0.75 * chevEdge * corner * mid * (1.0 - launch);
+#endif
+  col = mix(col, arrowCol * mix(0.6, 0.42 + 0.45 * seq, uMotion), chevB * corner * mid * (1.0 - 0.7 * rough) * (1.0 - launch) * arrowK);
 
   // ---- low gravity: light rising, motes adrift -----------------------------------------------
   vec3 lgCol = mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(s * 0.21));
+  // (the light climbs out of the two sides of the deck and leaves the middle dark: a sheet of it
+  // across the whole road hid the landing it was meant to mark)
   float wave = 0.5 + 0.5 * sin(s * 0.8 - TAU * uTime * 0.55);
-  float lg = 0.05 + 0.2 * wave * wave;
+  float lgSide = smoothstep(hw * 0.5, hw * 0.98, ad);
+  float lg = 0.02 + lgSide * lgSide * (0.1 + 0.22 * wave * wave);
 #if SURF_TIER >= 1
   float shimmer = texture(uNoise, vec2(d * 0.21, s * 0.045 - uTime * 0.23)).r;
-  lg += 0.45 * smoothstep(0.5, 0.78, shimmer);
+  lg += 0.2 * smoothstep(0.5, 0.78, shimmer) * (0.15 + 0.85 * lgSide);
   #if SURF_TIER >= 2
     vec2 mp = uv * 0.55 + vec2(uTime * 0.05, uTime * 0.14);
     vec4 mh = textureLod(uNoise, (floor(mp) + 0.5) / float(NOISE_SIZE), 0.0);
-    float mote = 1.0 - smoothstep(0.03, 0.16, length(fract(mp) - 0.5 - (vec2(mh.a, mh.g) - 0.5) * 0.5));
-    emit += uLine * mote * mote * lowg * onRoad * fine * (0.4 + 0.6 * mh.b);
+    float mote = 1.0 - smoothstep(0.03, 0.12, length(fract(mp) - 0.5 - (vec2(mh.a, mh.g) - 0.5) * 0.5));
+    emit += lgCol * mote * mote * lowg * onRoad * fine * step(0.55, mh.b) * 0.5;
   #endif
 #endif
   emit += lgCol * lg * lowg * onRoad;
 
-  // ---- launch ramp: racing arrows sweeping forward -------------------------------------------
-  float la = fract((s + ad * 0.5) / 3.0 - uTime * 1.6);
-  float aw = ws / 3.0;
-  float arrow = smoothstep(0.5 - aw, 0.5 + aw, la) * (1.0 - smoothstep(1.0 - aw - 0.04, 1.0, la));
-  arrow = mix(arrow, 0.5, smoothstep(0.12, 0.35, aw));
-  float lead = smoothstep(0.78, 0.96, la) * (1.0 - smoothstep(0.12, 0.35, aw));
-  col *= 1.0 - 0.8 * launch * onRoad;
-  emit *= 1.0 - 0.6 * launch;
-  emit += uBoost * launch * onRoad * (0.05 + arrow * (0.42 + 0.4 * lead));
+  // ---- launch ramp: a dark deck, a few bold chevrons, two thin lit rails ---------------------
+  // One chevron every 9 m and a fifth of that long, so well under a third of the deck is lit;
+  // the chevrons are paint (they stay under the bloom threshold) that brightens in sequence up
+  // the ramp, and only the rails glow.
+  float lp = (s + ad * 0.6) / 9.0;
+  float la = fract(lp);
+  float aw = ws / 9.0;
+  float deckIn = 1.0 - smoothstep(hw * 0.72 - wd, hw * 0.72 + wd, ad);
+  float arrow = band(0.1, 0.3, la, aw) * (1.0 - smoothstep(0.03, 0.1, aw));
+  arrow = mix(arrow, 0.2, smoothstep(0.05, 0.12, aw)) * deckIn;
+  float climb = tail(fract(lp - uTime * 0.9));
+  float tread = line(abs(fract(s / 1.5) - 0.5) * 1.5, 0.03, ws) * detail;
+  float rail = band(hw * 0.8, hw * 0.8 + 0.11, ad, wd);
+  vec3 deck = col * 0.3 * (1.0 - 0.45 * tread) + uBoost * 0.012;
+  deck = mix(deck, uBoost * mix(0.5, 0.34 + 0.4 * climb, uMotion), arrow * 0.9);
+  col = mix(col, deck, launch * onRoad);
+  emit *= 1.0 - 0.75 * launch;
+  emit += uBoost * launch * onRoad * rail * (0.75 + 0.45 * climb * uMotion);
 
   // the surface itself stays under the bloom threshold; only what glows may pass it, and never
   // by a runaway value
@@ -316,7 +373,7 @@ export function roadUniforms(ctx: SurfaceContext): Record<string, IUniform> {
     uEdgeL: { value: new Vector3(...neon(pal.glowL, GLOW_GAIN)) },
     uEdgeR: { value: new Vector3(...neon(pal.glowR, GLOW_GAIN)) },
     uBoost: ctx.color(pal.boost),
-    uKerb: ctx.color(pal.kerb),
+    uKerb: ctx.color(kerbHex(pal)),
     uSun: ctx.color(pal.sun),
     uSkyTop: ctx.skyTop,
     uSkyHorizon: ctx.skyHorizon,
@@ -333,7 +390,7 @@ export function createRoadMaterials(ctx: SurfaceContext): RoadMaterials {
     const m = new ShaderMaterial({
       name: branch ? 'surface-road-branch' : 'surface-road',
       uniforms,
-      defines: { ...ctx.defines },
+      defines: { ...ctx.defines, ROAD_BRANCH: branch ? '1.0' : '0.0' },
       vertexShader: ROAD_VERTEX,
       fragmentShader: ROAD_FRAGMENT,
       fog: true,

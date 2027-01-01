@@ -8,7 +8,10 @@ export interface MeshData {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
-  /** 4 floats per vertex; meaning is up to the material (the road uses d, s, half-width, lift). */
+  /**
+   * 4 floats per vertex; meaning is up to the material (the road uses d, s, half-width, lift; lit
+   * and flat meshes carry the quad's corner coordinates and the two numbers of its `tag`).
+   */
   uvs: Float32Array;
   /** 4 floats per vertex, free for the material. */
   extras: Float32Array;
@@ -63,12 +66,27 @@ export class MeshBuilder {
    * get the coordinates (0,0) (1,0) (1,1) (0,1); with `mirrored` the corners arrive in the order
    * d-c-b-a and still get the coordinates of a-b-c-d, so a caller that had to turn the winding
    * round keeps "u from a to b, v from a to d".
+   *
+   * `tag` is two more numbers, the same on all four corners, that tell the material what the
+   * quad is part of (see QUAD in ribbonGeometry.ts); untagged quads carry zeros. A tag may go on
+   * with (u at a, u at b): then u runs between those instead of 0..1, so a pattern can carry on
+   * from one quad into the next.
    */
-  quad(a: V3, b: V3, c: V3, d: V3, n: V3, color: V3, mirrored = false): void {
+  quad(a: V3, b: V3, c: V3, d: V3, n: V3, color: V3, mirrored = false, tag: readonly number[] = NO_TAG): void {
     const i = this.vertex(a, n, color, mirrored ? UV01 : UV00);
     this.vertex(b, n, color, mirrored ? UV11 : UV10);
     this.vertex(c, n, color, mirrored ? UV10 : UV11);
     this.vertex(d, n, color, mirrored ? UV00 : UV01);
+    if (tag !== NO_TAG) {
+      const uv = this.uv;
+      const u0 = tag[2] ?? 0;
+      const u1 = tag[3] ?? 1;
+      for (let o = uv.length - 16; o < uv.length; o += 4) {
+        uv[o] = u0 + (u1 - u0) * uv[o]!;
+        uv[o + 2] = tag[0] ?? 0;
+        uv[o + 3] = tag[1] ?? 0;
+      }
+    }
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
@@ -87,6 +105,7 @@ export class MeshBuilder {
 }
 
 const ZERO4: readonly number[] = [0, 0, 0, 0];
+const NO_TAG: readonly number[] = [0, 0];
 const UV00: readonly number[] = [0, 0];
 const UV10: readonly number[] = [1, 0];
 const UV11: readonly number[] = [1, 1];

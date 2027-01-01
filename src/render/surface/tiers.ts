@@ -54,7 +54,7 @@ export const SURFACE_TIERS: Record<Quality, SurfaceTier> = {
     quality: 'medium',
     level: 1,
     noiseSize: 128,
-    roadTaps: [5, 4, 5],
+    roadTaps: [6, 4, 5],
     roadReflections: true,
     roadMicroDetail: false,
     wallPanels: true,
