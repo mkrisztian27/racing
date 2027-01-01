@@ -1,0 +1,197 @@
+/**
+ * The camera. It obeys the local-frame rule: "up" is the smoothed up of the kart it follows (or
+ * of the track frame during the flyover), never world +Y, so it keeps working on a banked wall
+ * and upside-down inside the ring.
+ */
+import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
+import type { IWorld, KartState } from '@/core/sim';
+import { makeFrame, type Frame } from '@/core/track';
+import type { CameraMode } from '@/core/view';
+import type { Pose } from '../core/pose';
+import { BASE_FOV, BOOST_FOV, verticalFovFor } from './fov';
+
+export const CHASE_BACK = 6.5;
+export const CHASE_UP = 2.6;
+/** Seconds the heading takes to catch up with the kart. */
+export const CHASE_LAG = 0.12;
+const LOOK_AHEAD = 8;
+const INTRO_SECONDS = 6;
+const TRAUMA_DECAY = 1.5;
+const MAX_SHAKE = 0.045;
+
+export class CameraRig {
+  mode: CameraMode = 'chase';
+  reducedMotion = false;
+  /** Kart the camera followed last frame (-1 before the first frame). */
+  targetKart = -1;
+
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly dir = new Vector3(0, 0, -1);
+  private readonly pos = new Vector3();
+  private readonly look = new Vector3();
+  private readonly want = new Vector3();
+  private readonly tmp = new Vector3();
+  private readonly pos2 = new Vector3();
+  private readonly look2 = new Vector3();
+  private readonly up2 = new Vector3();
+  private readonly frame: Frame = makeFrame();
+  private snap = true;
+  private boost = 0;
+  private trauma = 0;
+  private clock = 0;
+  private introT = 0;
+  private orbit = Math.PI;
+
+  setMode(mode: CameraMode): void {
+    if (mode === this.mode) return;
+    if (mode === 'intro') this.introT = 0;
+    if (mode === 'finish') this.orbit = Math.PI;
+    // chase <-> lookBack is a deliberate cut; so is swapping the followed kart
+    if (mode === 'spectate' || this.mode === 'spectate') this.snap = true;
+    this.mode = mode;
+  }
+
+  /** Forget all smoothing (new race, teleport). */
+  reset(): void {
+    this.snap = true;
+    this.boost = 0;
+    this.trauma = 0;
+    this.introT = 0;
+    this.orbit = Math.PI;
+    this.targetKart = -1;
+  }
+
+  /** Jump straight to the target on the next frame instead of gliding there (rescue, warp). */
+  cut(): void {
+    this.snap = true;
+  }
+
+  /** Adds screen shake: 0.6 for a hit, 0.3 for a wall. Ignored when motion is reduced. */
+  addTrauma(amount: number): void {
+    if (this.reducedMotion) return;
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /** The best-placed kart still racing; the winner once everyone has finished. */
+  static leader(world: IWorld): number {
+    let best = -1;
+    let bestRank = Infinity;
+    let first = 0;
+    for (const k of world.karts) {
+      if (k.rank === 1) first = k.id;
+      if (!k.finished && k.rank < bestRank) {
+        bestRank = k.rank;
+        best = k.id;
+      }
+    }
+    return best >= 0 ? best : first;
+  }
+
+  update(camera: PerspectiveCamera, world: IWorld, localKart: number, poses: readonly Pose[], dt: number): void {
+    const follow = this.mode === 'spectate' ? CameraRig.leader(world) : localKart;
+    const index = world.karts[follow] ? follow : 0;
+    const kart = world.karts[index];
+    const pose = poses[index];
+    if (!kart || !pose) return;
+    if (index !== this.targetKart) this.snap = true;
+    this.targetKart = index;
+    this.clock += dt;
+
+    this.follow(kart, pose, dt);
+    const behind = this.mode === 'lookBack' ? -1 : 1;
+    const back = CHASE_BACK + 0.9 * this.boost;
+    this.pos.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, -back * behind).addScaledVector(this.up, CHASE_UP);
+    this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, LOOK_AHEAD * behind).addScaledVector(this.up, 1);
+    let up = this.up;
+
+    if (this.mode === 'finish') {
+      this.orbit += dt * 0.45;
+      const c = Math.cos(this.orbit) * 7.5;
+      const s = Math.sin(this.orbit) * 7.5;
+      this.pos
+        .set(pose.pos.x, pose.pos.y, pose.pos.z)
+        .addScaledVector(this.tmp.set(pose.fwd.x, pose.fwd.y, pose.fwd.z), c)
+        .addScaledVector(this.tmp.set(pose.right.x, pose.right.y, pose.right.z), s)
+        .addScaledVector(this.up, 2.4);
+      this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.up, 0.8);
+    } else if (this.mode === 'intro') {
+      this.introT += dt;
+      const u = Math.min(1, this.introT / INTRO_SECONDS);
+      if (u < 1) {
+        this.flyover(world, kart, u);
+        const blend = MathUtils.smoothstep(u, 0.78, 1);
+        this.pos.lerpVectors(this.pos2, this.pos, blend);
+        this.look.lerpVectors(this.look2, this.look, blend);
+        up = this.up2.lerp(this.up, blend).normalize();
+      }
+    }
+
+    const desired = MathUtils.lerp(BASE_FOV, BOOST_FOV, this.boost);
+    const fov = verticalFovFor(desired, camera.aspect);
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.copy(this.pos);
+    camera.up.copy(up);
+    camera.lookAt(this.look);
+
+    this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY * dt);
+    if (this.trauma > 0 && !this.reducedMotion) {
+      const k = this.trauma * this.trauma * MAX_SHAKE;
+      const t = this.clock;
+      camera.rotateZ(k * Math.sin(t * 47.3 + 1.1));
+      camera.rotateX(k * 0.7 * Math.sin(t * 39.7 + 4.2));
+      camera.rotateY(k * 0.7 * Math.sin(t * 53.1 + 2.6));
+    }
+  }
+
+  /** Smooths the heading and the up vector toward the kart. */
+  private follow(kart: KartState, pose: Pose, dt: number): void {
+    const up = this.tmp.set(pose.up.x, pose.up.y, pose.up.z);
+    // follow where the kart is GOING when it is moving forward (drifts, spin-outs), else where it points
+    this.want.set(pose.fwd.x, pose.fwd.y, pose.fwd.z);
+    if (kart.speed > 4) {
+      const v = kart.vel;
+      const along = v.x * up.x + v.y * up.y + v.z * up.z;
+      this.pos2.set(v.x - up.x * along, v.y - up.y * along, v.z - up.z * along);
+      const l = this.pos2.length();
+      if (l > 1) this.want.lerp(this.pos2.multiplyScalar(1 / l), Math.min(1, (kart.speed - 4) / 6)).normalize();
+    }
+    if (this.snap) {
+      this.dir.copy(this.want);
+      this.up.copy(up);
+      this.boost = kart.boostT > 0 ? 1 : 0;
+      this.snap = false;
+    } else {
+      this.up.lerp(up, 1 - Math.exp(-dt * 7));
+      if (this.up.lengthSq() < 1e-6) this.up.copy(up);
+      this.up.normalize();
+      // Turn the heading about the up axis by a share of the angle. (Blending the two vectors
+      // instead would never turn around when they point exactly opposite ways.)
+      const sin = this.look2.crossVectors(this.dir, this.want).dot(this.up);
+      const angle = Math.atan2(sin, this.dir.dot(this.want));
+      this.dir.applyAxisAngle(this.up, angle * (1 - Math.exp(-dt / CHASE_LAG)));
+      this.boost += ((kart.boostT > 0 ? 1 : 0) - this.boost) * (1 - Math.exp(-dt * 5));
+    }
+    // keep the heading in the plane of the (smoothed) ground
+    this.dir.addScaledVector(this.up, -this.dir.dot(this.up));
+    if (this.dir.lengthSq() < 1e-6) this.dir.copy(this.want).addScaledVector(this.up, -this.want.dot(this.up));
+    this.dir.normalize();
+  }
+
+  /** Flyover pose for intro progress u: sweeps the last half lap from high above down to the grid. */
+  private flyover(world: IWorld, kart: KartState, u: number): void {
+    const track = world.track;
+    const ease = MathUtils.smootherstep(u, 0, 1);
+    const sEnd = kart.at.ribbon === 0 ? kart.at.s : track.startS;
+    const s = sEnd - track.length * 0.5 * (1 - ease);
+    const height = MathUtils.lerp(20, 5, ease);
+    const f = track.frameAt(0, s, this.frame);
+    const sway = Math.sin(u * Math.PI * 2) * Math.min(6, f.halfWidth * 0.6);
+    this.pos2.set(f.p.x + f.n.x * height + f.r.x * sway, f.p.y + f.n.y * height + f.r.y * sway, f.p.z + f.n.z * height + f.r.z * sway);
+    this.up2.set(f.n.x, f.n.y, f.n.z);
+    const g = track.frameAt(0, s + MathUtils.lerp(45, 18, ease), this.frame);
+    this.look2.set(g.p.x + g.n.x, g.p.y + g.n.y, g.p.z + g.n.z);
+  }
+}
