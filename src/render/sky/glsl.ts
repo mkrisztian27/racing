@@ -331,7 +331,7 @@ vec3 paint(vec3 d, out float mask) {
   float rise = smoothstep(-0.01, 0.05, h);
   col += ${lin(0x9dffb8)} * pow(toward, 3.0) * exp(-e * 6.5) * 0.42 * rise;
   col += ${lin(0xffd98a)} * pow(toward, 9.0) * exp(-e * 15.0) * 0.5 * rise;
-  col += ${lin(0xff6ad5)} * pow(toward, 2.0) * exp(-abs(e - 0.22) * 7.0) * 0.12;
+  col += ${lin(0xff6ad5)} * toward * toward * exp(-abs(e - 0.22) * 7.0) * 0.12;
   // dense soft stars
   vec2 s1 = starCells(d, 55.0 * uStarScale, 0.5);
   vec2 s2 = starCells(d + 0.41, 115.0 * uStarScale, 0.65);
