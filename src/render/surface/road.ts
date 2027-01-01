@@ -176,7 +176,7 @@ void main() {
   float hq = fract((s + ad) * 0.55);
   float diag = smoothstep(0.5 - ws * 0.55, 0.5 + ws * 0.55, hq) * (1.0 - smoothstep(1.0 - ws * 0.55, 1.0, hq));
   // (faint, and not at an open edge: there the danger glow speaks alone)
-  col = mix(col, mix(uRoad * 0.35, vec3(1.0, 0.62, 0.08), diag), hz * 0.26 * detail * (1.0 - openHere));
+  col = mix(col, mix(uRoad * 0.35, vec3(1.0, 0.62, 0.08), diag), hz * 0.2 * detail * (1.0 - openHere));
   // the edge line stays one unbroken line (the edge must read at a glance) with brighter beads along it
   edgeMask = mix(1.0, 0.72 + 0.28 * band(0.25, 1.45, mod(s, 2.0), ws), detail);
 
@@ -206,7 +206,7 @@ void main() {
       emit += uLine * glint * tail(0.5 + 0.5 * sin(TAU * (sh.b + uTime * 0.31))) * step(0.5, sh.r) * fine * 0.9;
     #endif
   #endif
-  emit += veinCol * (vein * (0.05 + 0.20 * beat) + halo * 0.03 * beat) * onRoad * mid;
+  emit += veinCol * (vein * (0.04 + 0.15 * beat) + halo * 0.03 * beat) * onRoad * mid;
 #endif
 
   // ---- rough ground: cracked and dim ---------------------------------------------------------

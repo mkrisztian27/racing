@@ -141,7 +141,8 @@ varying vec3 vViewPos;
 ${GLSL_COMMON}
 
 void main() {
-  float a = uOpacity;
+  // (flat: exactly as faint as the plain additive glass this replaces)
+  float a = uOpacity * 0.6;
 #if SURF_TIER >= 1
   vec3 V = normalize(-vViewPos);
   vec3 N = normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));

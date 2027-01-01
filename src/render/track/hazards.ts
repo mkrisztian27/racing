@@ -173,7 +173,8 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
       }
       updaters.push((time, dt) => {
         const blocked = gateBlockedSide(f, time);
-        const dark = gateTimeToSwap(f, time) < WARN_TIME && !lampLit(true, time, 14, reduced());
+        // about to swap: both lamps blink; with reduced motion they simply go dark until it has swapped
+        const dark = gateTimeToSwap(f, time) < WARN_TIME && (reduced() || !lampLit(true, time, 14, false));
         for (let i = 0; i < 2; i++) {
           const side = i === 0 ? -1 : 1;
           const isBlocked = side === blocked;
