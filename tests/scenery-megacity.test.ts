@@ -258,9 +258,11 @@ describe('megacity scenery', () => {
       for (let i = 0; i < aux.count; i += 4) modes[key].add(aux.getY(i));
     });
     // neon that blinks in sequence, buzzes and pulses; lifts, the train, swaying lanterns, drones
-    for (const mode of [1, 2, 3, 10, 11, 12, 13]) expect(modes.body.has(mode), `body mode ${mode}`).toBe(true);
+    for (const mode of [1, 2, 3, 10, 11, 12, 13])
+      expect(modes.body.has(mode), `body mode ${mode}`).toBe(true);
     // tickers, hologram lettering, the eye, the drink, the arrows, the backdrop, the tunnel's fans
-    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(modes.sign.has(mode), `sign mode ${mode}`).toBe(true);
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+      expect(modes.sign.has(mode), `sign mode ${mode}`).toBe(true);
     // beams, steam, light pools, the horizon glow, ribbons of light, drips off the tunnel's lintel
     for (const mode of [1, 2, 3, 4, 5, 6]) expect(modes.fx.has(mode), `fx mode ${mode}`).toBe(true);
     // the airship and the koi travel
@@ -421,10 +423,19 @@ describe('megacity scenery', () => {
     }
     for (const t of textures) t.addEventListener('dispose', () => freedTextures++);
     expect(textures.size).toBeGreaterThanOrEqual(2);
+    // The places of repeated things (traffic, drones) are a buffer of their own on the graphics card.
+    const repeated: InstancedMesh[] = [];
+    scenery.group.traverse((o) => {
+      if (o instanceof InstancedMesh) repeated.push(o);
+    });
+    let freedRepeated = 0;
+    for (const mesh of repeated) mesh.addEventListener('dispose', () => freedRepeated++);
+    expect(repeated.length).toBeGreaterThan(0);
     scenery.dispose();
     expect(freedGeometries).toBe(geometries.size);
     expect(freedMaterials).toBeGreaterThanOrEqual(materials.size);
     expect(freedTextures).toBe(textures.size);
+    expect(freedRepeated).toBe(repeated.length);
     expect(scenery.group.children.length).toBe(0);
   });
 

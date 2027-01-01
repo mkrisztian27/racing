@@ -8,7 +8,7 @@
  * the vertex shader (lifts, the train, lanterns, drones) or is an instanced mesh whose buffers
  * are rewritten in update(). All materials come from shaders.ts and share one clock.
  */
-import { Group, Mesh, type Camera, type Material, type Texture } from 'three';
+import { Group, InstancedMesh, Mesh, type Camera, type Material, type Texture } from 'three';
 import { Rng } from '@/core/rng';
 import type { Quality } from '@/core/types';
 import type { Scenery, SceneryContext } from '../types';
@@ -180,6 +180,7 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
       group.traverse((o) => {
         const mesh = o as Partial<Mesh>;
         if (mesh.geometry) mesh.geometry.dispose();
+        if (o instanceof InstancedMesh) o.dispose(); // its matrices are a buffer of their own
         const material = mesh.material;
         if (material && !Array.isArray(material)) material.dispose();
       });
