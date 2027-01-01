@@ -172,7 +172,7 @@ void main() {
   #ifndef LOW
   vec3 V = toCam / dist;
   vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  float facing = abs(dot(N, V));
+  float facing = min(abs(dot(N, V)), 1.0);
   float fres = pow(1.0 - facing, 3.0);
   // a rim in the colour of the sky lifts dark shapes off the dark city
   c += (1.0 - glow) * fres * vec3(0.30, 0.16, 0.55) * 0.55;
@@ -281,7 +281,7 @@ void main() {
   vec3 dWx = dFdx(vWorld);
   vec3 dWy = dFdy(vWorld);
   vec3 N = normalize(cross(dWx, dWy));
-  float facing = abs(dot(N, V));
+  float facing = min(abs(dot(N, V)), 1.0);
   rim = pow(1.0 - facing, 3.0);
   #ifdef HIGH
   if (lod < 0.6) {
@@ -528,7 +528,7 @@ void main() {
     float fall = fract(vUv.y * 0.8 + uTime * (0.7 + 0.5 * hc) + hc * 7.0);
     a = across * smoothstep(0.86, 1.0, fall) * step(0.4, hc) * (0.35 + 0.65 * exp(-dist * 0.02));
   } else {
-    a = pow(1.0 - vUv.y, 2.2);
+    a = pow(max(1.0 - vUv.y, 0.0), 2.2);
     #ifndef LOW
     a *= 0.8 + 0.3 * vnoise(vec2(vUv.x * 60.0, uTime * 0.03));
     #endif
@@ -569,7 +569,8 @@ void main() {
   float rim = 0.5;
   #ifndef LOW
   vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  rim = pow(1.0 - abs(dot(N, toCam / dist)), 2.0);
+  rim = 1.0 - min(abs(dot(N, toCam / dist)), 1.0);
+  rim *= rim;
   #endif
   float flick = 1.0 - 0.5 * step(0.95, hash11(floor(uTime * 9.0))) * (1.0 - uCalm);
   float sweep = smoothstep(0.96, 1.0, sin(vLocal.x * 0.12 - uTime * TURN * 190.0));

@@ -156,7 +156,9 @@ void main() {
   // a ring of light that runs out from where the karts are, through every plant it meets
   highp float ring = fract(t * S(0.23));
   float d = distance(origin.xz, cameraPosition.xz);
-  glow += min(code, 1.0) * 0.55 * exp(-pow((d - ring * 95.0) * 0.11, 2.0)) * (1.0 - ring);
+  // (squared by hand: pow() of a negative number is undefined, and Apple's GPUs answer with no number)
+  float off = (d - ring * 95.0) * 0.11;
+  glow += min(code, 1.0) * 0.55 * exp(-off * off) * (1.0 - ring);
   #endif
   #endif
   vGlow = glow * fade;
@@ -192,7 +194,7 @@ void main() {
   #ifndef LOW
   vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vWp);
-  float facing = abs(dot(N, V));
+  float facing = min(abs(dot(N, V)), 1.0);
   #ifdef CRYSTAL
   // bright edges, and a glint that jumps from facet to facet as the camera moves
   float fres = pow(1.0 - facing, 2.0);
@@ -257,7 +259,7 @@ void main() {
     col += uMoss * veins * flatness * tide * 0.55;
   }
   #ifndef LOW
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
   col += uHaze * rim * 0.3;
   // wet rock close to the water line catches the sky
   float wet = 1.0 - smoothstep(uWaterY + 1.0, uWaterY + 7.0, vWp.y);

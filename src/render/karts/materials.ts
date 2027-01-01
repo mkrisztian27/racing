@@ -79,7 +79,7 @@ void main() {
   vec3 ambient = mix(vec3(0.27, 0.23, 0.45), vec3(0.46, 0.5, 0.66), n.y * 0.5 + 0.5);
   vec3 lit = vColor.rgb * (ambient + band * vec3(1.0, 0.97, 0.9));
   // Rim light from above and behind, tinted by the sky and a little by the surface itself.
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 2.6);
+  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);
   float rim = smoothstep(0.32, 0.62, fres) * smoothstep(-0.55, 0.25, n.y);
   lit += (vec3(0.42, 0.72, 1.0) * 0.5 + vColor.rgb * 0.55) * rim * (0.6 + 0.5 * vGloss);
   // A thin dark edge on what faces down and away: it keeps the outline against a bright road.

@@ -300,7 +300,7 @@ void main() {
   } else if (shape < 11.5) {
     // Flame: a teardrop with its round end on the nozzle (y = -1) and its point behind.
     float t = p.y * 0.5 + 0.5;
-    float R = pow(t, 0.4) * (1.0 - t) * 1.95;
+    float R = pow(max(t, 0.0), 0.4) * (1.0 - t) * 1.95;
     R *= 0.92 + 0.08 * sin(t * 17.0 - uTime * 42.0 + vKind.z);
     float x = abs(p.x) / max(R, 1e-3);
     a = smoothstep(1.0, 0.88, x) * step(0.004, R);

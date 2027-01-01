@@ -21,7 +21,9 @@ uniform float uPulse;
 void main() {
   float r = length(vUv);
   float shadow = 0.62 * smoothstep(0.78, 0.18, length(vUv * vec2(1.0, 0.8)));
-  float ring = exp(-pow((r - 0.8) / 0.055, 2.0)) * (0.8 + 0.2 * uPulse);
+  // Squared by hand: pow() of a negative number is undefined, and Apple's GPUs answer with no number at all.
+  float k = (r - 0.8) / 0.055;
+  float ring = exp(-k * k) * (0.8 + 0.2 * uPulse);
   float pool = 0.13 * smoothstep(0.95, 0.1, r);
   gl_FragColor = vec4(vTint * (ring * 1.5 + pool) * (1.0 - shadow * 0.6), shadow);
   #include <tonemapping_fragment>

@@ -338,7 +338,8 @@ vec3 paint(vec3 d, out float mask) {
   float starFade = smoothstep(0.08, 0.5, e);
   col += (starTint(s1.y) * s1.x * 0.6 * uStarGain + starTint(s2.y) * s2.x * 0.42 * min(1.0, uStarGain + 0.45)) * starFade;
   // a faint milky river high up
-  float river = exp(-pow(dot(d, normalize(vec3(0.5, 0.35, 0.8))), 2.0) * 22.0) * fbm(d * 5.0 + uSeed);
+  float across = dot(d, normalize(vec3(0.5, 0.35, 0.8)));
+  float river = exp(-across * across * 22.0) * fbm(d * 5.0 + uSeed);
   col += ${lin(0x8f7bff)} * river * 0.16 * starFade;
   // long bars of cloud low in the sky, lit teal below and violet above
   float bars = fbm(vec3(ring * 1.7, h * 11.0) + uSeed);
