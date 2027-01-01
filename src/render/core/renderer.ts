@@ -2,7 +2,7 @@
  * The renderer behind createRenderer(): owns the WebGL context, the quality tier and dynamic
  * resolution, and shows one scene at a time (the menu pad or a race).
  */
-import { NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, WebGLRenderer, WebGLRenderTarget } from 'three';
+import { NeutralToneMapping, PerspectiveCamera, SRGBColorSpace, WebGLRenderer, WebGLRenderTarget, type Mesh, type Object3D } from 'three';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { PilotId } from '@/core/types';
@@ -41,6 +41,9 @@ const EXPOSURE = 1.15;
 const DIRECT_EXPOSURE: Record<PostTheme, number> = { megacity: 0.72, orbital: 0.95, alien: 0.9, menu: 1 };
 /** Metres per second at which the speed effects are at full strength: a fast kart's top speed. */
 const FULL_SPEED = 30;
+
+/** Milliseconds of compiling in one piece before the page gets a breath, where the browser cannot compile in the background. */
+const WARM_SLICE_MS = 12;
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
 
@@ -196,19 +199,61 @@ export class NebulaRenderer implements GameRenderer {
    * instead, because its timers are held back and the asking would take minutes.
    */
   private async compileFor(content: SceneContent, buffer: boolean): Promise<void> {
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!hidden && !this.gl.extensions.has('KHR_parallel_shader_compile')) {
+      await this.compileInSlices(content, buffer);
+      return;
+    }
     const before = this.gl.getRenderTarget();
     let ready: Promise<unknown> | null = null;
     try {
       // which kind of program is built depends only on whether a buffer is bound, not on which
       if (buffer) this.gl.setRenderTarget((this.compileTarget ??= new WebGLRenderTarget(1, 1)));
       else this.gl.setRenderTarget(null);
-      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       if (hidden) this.gl.compile(content.scene, this.camera);
       else ready = this.gl.compileAsync(content.scene, this.camera);
     } finally {
       this.gl.setRenderTarget(before);
     }
     if (ready) await ready;
+  }
+
+  /**
+   * The same for a browser that cannot say whether a program is ready (Firefox): there the first
+   * use of a program waits for its compiler, and all of them together freeze the page for seconds.
+   * So the scene is handed over an object at a time, then every program is waited for on its own,
+   * with a breath whenever a slice is used up.
+   */
+  private async compileInSlices(content: SceneContent, buffer: boolean): Promise<void> {
+    const objects: Object3D[] = [];
+    content.scene.traverse((o) => {
+      if ((o as Partial<Mesh>).material) objects.push(o);
+    });
+    let started = now();
+    /** Runs one piece of work after a breath if one is due; false when the scene is no longer wanted. */
+    const piece = async (work: () => void): Promise<boolean> => {
+      if (now() - started > WARM_SLICE_MS) {
+        await breathe();
+        started = now();
+      }
+      if (!this.usable(content)) return false;
+      work();
+      return true;
+    };
+    for (const object of objects) {
+      const going = await piece(() => {
+        const before = this.gl.getRenderTarget();
+        try {
+          if (buffer) this.gl.setRenderTarget((this.compileTarget ??= new WebGLRenderTarget(1, 1)));
+          else this.gl.setRenderTarget(null);
+          this.gl.compile(object, this.camera, content.scene);
+        } finally {
+          this.gl.setRenderTarget(before);
+        }
+      });
+      if (!going) return;
+    }
+    for (const program of [...(this.gl.info.programs ?? [])]) if (!(await piece(() => void program.getUniforms()))) return;
   }
 
   /** True while `content` is still the scene on screen and there is a context to draw it with. */
