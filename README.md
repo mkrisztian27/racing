@@ -9,7 +9,7 @@ The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebu
 ## How to play
 
 1. Open the link, type a name and pick a pilot.
-2. **Play solo** for a race against seven computer drivers, or **Race with friends**: you get a room and a link. Send the link in any chat. Whoever opens it is in the room; the host presses **Start race**. Empty seats are driven by the computer.
+2. **Play solo** for a race against seven computer drivers, or **Race with friends**: you get a room and a link. Send the link in any chat, or show its **QR code** to someone in the same room. Whoever opens it is in the room; the host presses **Start race**. Empty seats are driven by the computer.
 3. Three laps. Hold **drift** through a corner until the sparks change colour, then let go for a boost. Drive through the glowing boxes for items: the further back you are, the better they get.
 
 | You have | Steer                 | Go / brake                                 | Drift               | Use item           | Look back | Pause         |

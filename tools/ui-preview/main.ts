@@ -208,5 +208,10 @@ if (root) {
     go: (search) => game.set(buildState(new URLSearchParams(search))),
   };
   if (!params.has('preset') && !params.has('screen')) showIndex(root);
-  else mountUi(root, game.store, game.actions);
+  else {
+    mountUi(root, game.store, game.actions);
+    // click=<selector>: what a tap on this opens (a sheet of the screen itself).
+    const target = query.get('click');
+    if (target) root.querySelector<HTMLElement>(target)?.click();
+  }
 }

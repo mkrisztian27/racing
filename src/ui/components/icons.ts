@@ -14,6 +14,9 @@ export const ICON = {
     '<circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2.90-1.2 1.9"/><path d="M12 17.2v.100"/>',
   ),
   share: line('<path d="M12 15V3.5M7.5 7.5L12 3l4.5 4.5M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'),
+  qr: line(
+    '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5M20 14v2.5M14 17.5V20M17.5 20H20M17.5 17h.01"/>',
+  ),
   crown:
     '<svg viewBox="0 0 24 24" focusable="false"><path d="M3 18.5L2 7l5.5 4.5L12 4l4.5 7.5L22 7l-1 11.5Z" fill="currentColor"/></svg>',
   bolt: '<svg viewBox="0 0 24 24" focusable="false"><path d="M13.5 1.5L4.5 13.5h6l-1.5 9l10-12.5h-6.5Z" fill="currentColor"/></svg>',

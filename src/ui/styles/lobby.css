@@ -21,6 +21,80 @@
 .nd-lobby__room .nd-code {
   font-size: 1.15em;
 }
+.nd-lobby__qr {
+  flex: none;
+}
+/* Narrow bars: the code under its label, and the button as a picture only, so that Leave, the room,
+   the code and the settings fit side by side on a 320 px wide phone. */
+@media (max-width: 899px) {
+  .nd-lobby__qr-label {
+    display: none;
+  }
+  .nd-bar > .nd-lobby__qr {
+    width: var(--tap);
+    min-width: var(--tap);
+    padding: 0;
+  }
+}
+@media (max-width: 479px) {
+  .nd-lobby__room {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    line-height: 1.05;
+  }
+  .nd-lobby .nd-bar {
+    gap: 6px;
+  }
+}
+
+/* The link as a picture. White to its edge: the light border is part of the code. */
+.nd-qr__card {
+  align-items: center;
+  text-align: center;
+}
+.nd-qr__code {
+  flex: none;
+  width: min(100%, 320px);
+  border-radius: 14px;
+  background: #fff;
+  fill: #04081e;
+  shape-rendering: crispEdges;
+}
+.nd-qr__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  width: 100%;
+  min-width: 0;
+}
+.nd-qr__how,
+.nd-qr__address {
+  margin: 0;
+}
+.nd-qr__how {
+  color: var(--dim);
+}
+.nd-qr__address {
+  font-size: 12px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+/* Sideways phones: side by side, so that the code gets the whole height. */
+@media (max-height: 560px) and (min-width: 480px) {
+  .nd-qr__card {
+    flex-direction: row;
+    gap: calc(var(--gap) + 6px);
+    max-width: 620px;
+  }
+  .nd-qr__code {
+    width: min(50%, 100vh - 44px);
+    width: min(50%, 100dvh - 44px);
+  }
+  .nd-qr__side {
+    flex: 1;
+  }
+}
 .nd-lobby__net {
   font-size: max(12px, 0.8em);
   font-weight: 800;
@@ -355,7 +429,8 @@
   .nd-lobby .nd-bar > .nd-btn {
     min-height: 40px;
   }
-  .nd-lobby .nd-bar > .nd-btn--icon {
+  .nd-lobby .nd-bar > .nd-btn--icon,
+  .nd-lobby .nd-bar > .nd-lobby__qr {
     width: 40px;
     min-width: 40px;
   }

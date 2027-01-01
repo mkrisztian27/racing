@@ -37,6 +37,7 @@ export const PRESETS: Record<string, string> = {
   'lobby-alone': 'screen=lobby&role=host&players=1',
   'lobby-guest': 'screen=lobby&role=guest&players=3&cup=1',
   'lobby-full-long': 'screen=lobby&role=host&players=8&long=1&touch=1',
+  'lobby-qr': 'screen=lobby&role=host&players=1&touch=1&click=.nd-lobby__qr',
   'lobby-reconnecting': 'screen=lobby&role=guest&players=4&net=reconnecting&away=1',
   loading: 'screen=loading&role=solo&cup=1',
   'loading-room': 'screen=loading&net=connecting&loading=Opening+a+room%E2%80%A6',

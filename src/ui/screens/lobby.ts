@@ -6,6 +6,7 @@ import { art, button, el, enterFullscreen, setShown, setStyleVar, setText } from
 import { ICON } from '../components/icons';
 import { splitLink } from '../components/moments';
 import { profileBlock } from '../components/pilot-picker';
+import { qrSheet } from '../components/qr-sheet';
 import { raceSettingsForm } from '../components/race-settings';
 import type { UiContext, ViewFactory } from './types';
 
@@ -142,6 +143,11 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const leave = button([art(ICON.back), el('span', '', 'Leave')], 'ghost', () => actions.leaveRoom());
   const gear = button(art(ICON.gear), 'icon', () => actions.setOverlay('settings'));
   gear.setAttribute('aria-label', 'Settings');
+  // For friends in the same room: no chat app, no typing, just the camera.
+  const qr = qrSheet(() => holdPanel());
+  const qrOpen = button([art(ICON.qr), el('span', 'nd-lobby__qr-label', 'QR code')], 'ghost', qr.open);
+  qrOpen.classList.add('nd-lobby__qr');
+  qrOpen.setAttribute('aria-label', 'Show the link as a QR code');
 
   const shareLabel = el('span', '', SHARE_LABEL);
   let labelTimer = 0;
@@ -176,7 +182,10 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   // A small sheet for changing your own name and pilot without leaving the lobby.
   const profile = profileBlock(actions);
   const sheet = el('div', 'nd-sheet');
-  const closeSheet = (): void => setShown(sheet, false);
+  const closeSheet = (): void => {
+    setShown(sheet, false);
+    holdPanel();
+  };
   const done = button('Done', 'primary', closeSheet);
   sheet.append(el('div', 'nd-panel nd-sheet__card', el('h2', 'nd-heading', 'Your racer'), profile.el, done));
   sheet.hidden = true;
@@ -185,6 +194,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   });
   const openSheet = (): void => {
     setShown(sheet, true);
+    holdPanel();
     done.focus({ preventScroll: true });
   };
 
@@ -196,6 +206,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const closeRemove = (): void => {
     removeId = '';
     setShown(removeSheet, false);
+    holdPanel();
   };
   const keep = button('Cancel', 'primary', closeRemove);
   const remove = button('Remove', 'hot', () => {
@@ -223,6 +234,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
     removeId = playerId;
     setText(removeTitle, `Remove ${name}?`);
     setShown(removeSheet, true);
+    holdPanel();
     keep.focus({ preventScroll: true });
   };
 
@@ -249,28 +261,28 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const waitingText = el('span', '');
   const waiting = el('p', 'nd-lobby__waiting', el('span', 'nd-spinner'), waitingText);
 
-  const root = el(
-    'section',
-    'nd-screen nd-lobby',
+  const panel = el(
+    'div',
+    'nd-panel nd-lobby__panel',
     el(
-      'div',
-      'nd-panel nd-lobby__panel',
-      el(
-        'header',
-        'nd-bar',
-        leave,
-        el('h1', 'nd-heading nd-lobby__room', el('span', 'nd-lobby__room-label', 'Room'), code),
-        status,
-        gear,
-      ),
-      el('div', 'nd-lobby__players', list),
-      el('div', 'nd-lobby__settings', form.el),
-      el('div', 'nd-lobby__invite', share, link, hint),
-      el('div', 'nd-lobby__start', start, waiting),
+      'header',
+      'nd-bar',
+      leave,
+      el('h1', 'nd-heading nd-lobby__room', el('span', 'nd-lobby__room-label', 'Room'), code),
+      status,
+      qrOpen,
+      gear,
     ),
-    sheet,
-    removeSheet,
+    el('div', 'nd-lobby__players', list),
+    el('div', 'nd-lobby__settings', form.el),
+    el('div', 'nd-lobby__invite', share, link, hint),
+    el('div', 'nd-lobby__start', start, waiting),
   );
+  const root = el('section', 'nd-screen nd-lobby', panel, sheet, removeSheet, qr.el);
+  /** Under an open sheet nothing of the panel takes the focus or a key. */
+  function holdPanel(): void {
+    panel.inert = !(sheet.hidden && removeSheet.hidden && qr.el.hidden);
+  }
 
   let canStart = false;
   return {
@@ -285,6 +297,9 @@ export const lobbyScreen: ViewFactory = (ctx) => {
         net === 'reconnecting' ? 'Reconnecting…' : state.net.hostSilent ? 'Host is not answering…' : '',
       );
       setShown(status, status.textContent !== '');
+      // (the same place in the bar: while the line to the host is down nobody can come in anyway)
+      qr.setLink(state.shareUrl);
+      setShown(qrOpen, qr.ready() && status.textContent === '');
 
       const bySeat = new Map(room.players.map((p) => [p.seat, p]));
       seats.forEach((row, seat) => row.patch(bySeat.get(seat) ?? null, state));
@@ -334,10 +349,12 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       // The one hint that must be read on every screen size: a page that is put away lets nobody in.
       hint.classList.toggle('nd-lobby__hint--alone', hint.textContent === ALONE_TEXT);
     },
-    primary: () => (!removeSheet.hidden ? keep : !sheet.hidden ? done : canStart ? start : null),
+    primary: () =>
+      !removeSheet.hidden ? keep : !sheet.hidden ? done : !qr.el.hidden ? qr.done : canStart ? start : null,
     // Esc only closes the sheets: leaving a room full of friends should take a deliberate tap.
     back: () => {
       if (!removeSheet.hidden) closeRemove();
+      else if (!qr.el.hidden) qr.close();
       else closeSheet();
     },
     dispose: () => window.clearTimeout(labelTimer),
