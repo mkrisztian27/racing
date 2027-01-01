@@ -73,7 +73,8 @@ export const UPGRADES: Record<UpgradeId, UpgradeInfo> = {
   magnet: { id: 'magnet', name: 'Magnet', blurb: 'Grab item boxes from twice as far.' },
   luckyDip: { id: 'luckyDip', name: 'Lucky Dip', blurb: 'Items roll as if you were two places further back.' },
   plating: { id: 'plating', name: 'Plating', blurb: 'Spin-outs are 35% shorter.' },
-  slipstreamer: { id: 'slipstreamer', name: 'Slipstreamer', blurb: 'Slipstream charges twice as fast.' },
+  // (a soft hyphen: on a phone's narrow cards the long word may break there)
+  slipstreamer: { id: 'slipstreamer', name: 'Slip\u00adstreamer', blurb: 'Slipstream charges twice as fast.' },
   allTerrain: { id: 'allTerrain', name: 'All-Terrain', blurb: 'Off-road slowdown halved.' },
   recycler: { id: 'recycler', name: 'Recycler', blurb: '25% chance an item is not used up.' },
 };

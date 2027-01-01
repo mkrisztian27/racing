@@ -97,6 +97,8 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
       const worth = taken ? 'new' : draftCardWorth(card.upgrade, owned);
       const wasted = worth === 'wasted' && !noChoice;
       b.classList.toggle('nd-upgrade--have', worth === 'wasted');
+      // A plate lies over the foot of the card: the text ends above it.
+      b.classList.toggle('nd-upgrade--plate', taken || worth !== 'new');
       setShown(p.have, worth !== 'new');
       setText(p.have, worth === 'wasted' ? 'You have this' : worth === 'more' ? 'You have one: stacks' : '');
       const disabled = taken || !myTurn || wasted;

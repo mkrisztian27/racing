@@ -126,6 +126,14 @@
   line-height: 1.18;
   color: #c9d5ff;
 }
+/* With a plate over its foot (the owner, or "You have this") a small card has room for two lines. */
+.nd-upgrade--plate .nd-upgrade__blurb {
+  display: -webkit-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 /* My turn: every free card lights up and can be tapped. */
 .nd-upgrade:enabled {
   cursor: pointer;
@@ -363,6 +371,9 @@
     width: 30px;
     height: 30px;
   }
+  .nd-upgrade--plate .nd-upgrade__blurb {
+    -webkit-line-clamp: 4;
+  }
   .nd-pick {
     padding: 5px 8px 5px 6px;
   }
@@ -384,5 +395,8 @@
   }
   .nd-upgrade {
     min-height: 84px;
+  }
+  .nd-upgrade--plate .nd-upgrade__blurb {
+    -webkit-line-clamp: 1;
   }
 }
