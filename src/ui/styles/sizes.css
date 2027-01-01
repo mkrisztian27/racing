@@ -17,6 +17,15 @@
   .nd-btn--big {
     min-height: 50px;
   }
+  /* Bar buttons are drawn 40 px high here; the target reaches into the spare space around them. */
+  .nd-bar > .nd-btn {
+    position: relative;
+  }
+  .nd-bar > .nd-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px -2px;
+  }
 }
 
 @media (max-width: 360px) {

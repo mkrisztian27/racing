@@ -294,14 +294,7 @@
     min-height: 40px;
   }
   .nd-lobby .nd-bar > .nd-btn {
-    position: relative;
     min-height: 40px;
-  }
-  /* Drawn 40 px high to leave room for eight seats; the target reaches into the spare space around it. */
-  .nd-lobby .nd-bar > .nd-btn::after {
-    content: '';
-    position: absolute;
-    inset: -4px -2px;
   }
   .nd-lobby .nd-bar > .nd-btn--icon {
     width: 40px;
@@ -316,7 +309,13 @@
     gap: 3px;
   }
   .nd-seat {
-    height: clamp(27px, 8.4vh, 34px);
+    /* Eight rows share what is left under the bar, also when a home bar takes some of the height:
+       92 px is the bar, the panel's padding and the gaps between the rows. */
+    height: clamp(
+      24px,
+      calc((100vh - max(var(--edge), var(--safe-top)) - max(var(--edge), var(--safe-bottom)) - 92px) / 8),
+      34px
+    );
     border-radius: 9px;
   }
   .nd-seat .nd-avatar {
@@ -329,7 +328,14 @@
     height: 14px;
   }
   .nd-lobby .nd-seg__opt {
+    padding: 0;
     font-size: max(12px, 0.82em);
+    letter-spacing: -0.01em;
+  }
+  /* Four options ("None Easy Normal Hard") must fit on a 667 px wide phone too. */
+  .nd-lobby .nd-field {
+    grid-template-columns: 3.1em minmax(0, 1fr);
+    column-gap: 6px;
   }
   .nd-lobby .nd-track {
     min-height: 50px;

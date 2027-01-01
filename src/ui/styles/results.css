@@ -198,3 +198,9 @@
     --av: 38px;
   }
 }
+
+/* "Your best lap" when it is not a record: the same pill, without the gold. */
+.nd-results__badges .nd-tag:not(.nd-tag--gold) {
+  color: var(--text);
+  background: var(--soft);
+}

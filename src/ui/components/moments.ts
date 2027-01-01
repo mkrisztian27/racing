@@ -46,7 +46,9 @@ export function leftRoom(previousMode: AppState['mode'], mode: AppState['mode'])
  * room is gone, so "as the room ends" means within a moment of it.
  */
 export function toastTime(msSinceLeftRoom: number | null): number {
-  return msSinceLeftRoom !== null && msSinceLeftRoom >= 0 && msSinceLeftRoom < 1000 ? TOAST_THROWN_OUT_MS : TOAST_MS;
+  return msSinceLeftRoom !== null && msSinceLeftRoom >= 0 && msSinceLeftRoom < 1000
+    ? TOAST_THROWN_OUT_MS
+    : TOAST_MS;
 }
 
 /** 'https://host/path?r=CODE' → ['https://', 'host/path?r=CODE']; no scheme → ['', text]. */

@@ -42,7 +42,7 @@ function createRow(result: RaceResult): HTMLElement {
 export const resultsScreen: ViewFactory = ({ actions, get }) => {
   const title = el('h1', 'nd-heading');
   const sub = el('span', 'nd-results__sub');
-  const bestLap = el('span', 'nd-tag nd-tag--gold', 'New best lap!');
+  const bestLap = el('span', 'nd-tag');
   const bestRace = el('span', 'nd-tag nd-tag--gold', 'New best time!');
   const list = el('ol', 'nd-results__list');
 
@@ -123,7 +123,12 @@ export const resultsScreen: ViewFactory = ({ actions, get }) => {
           ? `Nebula Cup · race ${Math.min(cup.raceIndex + 1, cup.tracks.length)} of ${cup.tracks.length}`
           : 'Race results',
       );
-      setShown(bestLap, results.newBestLap);
+      // My own best lap of this race, in gold when it beats everything this device has seen here.
+      const mine = results.results.find((r) => r.entrant !== '' && r.entrant === results.me);
+      const lap = mine && mine.bestLap > 0 ? formatTime(mine.bestLap) : '';
+      setText(bestLap, results.newBestLap ? `New best lap! ${lap}` : `Your best lap ${lap}`);
+      bestLap.classList.toggle('nd-tag--gold', results.newBestLap);
+      setShown(bestLap, results.newBestLap || lap !== '');
       setShown(bestRace, results.newBestRace);
       fastest = fastestLapEntrant(results.results);
       rows.update([...results.results].sort((a, b) => a.rank - b.rank));
@@ -137,8 +142,7 @@ export const resultsScreen: ViewFactory = ({ actions, get }) => {
       setShown(back, control && cup === null);
       setText(backLabel, solo ? 'Change track' : 'Back to lobby');
       setShown(waiting, !control);
-      setShown(leave, !(solo && cup === null));
-      setText(leaveLabel, solo ? 'Quit cup' : 'Leave');
+      setText(leaveLabel, solo ? (cup ? 'Quit cup' : 'Home') : 'Leave');
     },
     primary: () => (!next.hidden ? next : !again.hidden ? again : null),
   };
