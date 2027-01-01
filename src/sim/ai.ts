@@ -1,19 +1,21 @@
 /**
- * Computer drivers. PLACEHOLDER: full throttle, holding a lane. The real driver (design §6.3)
- * replaces the body; keep the exported signature. Per-kart memory can live in world.scratch[k.id].
+ * Computer drivers (design §6.3). They drive the same kart through the same inputs as a person:
+ * this module only fills an InputState. The work is in sim/ai/:
+ *   line.ts       racing line, its curvature and the drift zones, baked once per track
+ *   profile.ts    target speeds with a braking pass
+ *   route.ts      distances along the road across shortcut junctions
+ *   awareness.ts  hazards, traffic and the rubber band
+ *   use-items.ts  when to press the item button
+ *   driver.ts     the controller that puts it together
+ * Each driver's memory lives in world.scratch[kart].ai; its randomness is forked from world.rng.
  */
 import type { InputState } from '@/core/input';
-import { clamp } from '@/core/math';
 import type { KartState } from '@/core/sim';
+import { drive } from './ai/driver';
+import { aiMemory } from './ai/memory';
 import type { World } from './world';
 
 /** Fills `out` with this tick's input for an 'ai' kart. */
 export function aiInput(world: World, k: KartState, out: InputState): void {
-  const lane = ((k.id % 4) - 1.5) * 2.2;
-  out.steer = clamp((lane - k.at.d) * 0.4, -1, 1);
-  out.throttle = world.phase === 'countdown' ? 0 : 0.9 + (k.id % 3) * 0.05;
-  out.brake = 0;
-  out.drift = false;
-  out.item = false;
-  out.lookBack = false;
+  drive(world, k, aiMemory(world, k), out);
 }
