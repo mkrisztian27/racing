@@ -21,6 +21,12 @@ export interface KartMemo {
   /** Seconds left in which a Drift press counts as a trick. */
   trickT: number;
   wallCd: number;
+  /** The wall the kart last touched (+1 right, -1 left) and seconds since then it still counts as touching. */
+  wallSide: -1 | 0 | 1;
+  wallT: number;
+  /** A weaker boost still running underneath the one in boostT/boostMul (see applyBoost). */
+  boost2Mul: number;
+  boost2T: number;
   bumpCd: number;
   stuckT: number;
   wasGrounded: boolean;
@@ -44,6 +50,10 @@ export function kartMemo(world: World, k: KartState): KartMemo {
       wasDrifting: false,
       trickT: 0,
       wallCd: 0,
+      wallSide: 0,
+      wallT: 0,
+      boost2Mul: 1,
+      boost2T: 0,
       bumpCd: 0,
       stuckT: 0,
       wasGrounded: k.grounded,

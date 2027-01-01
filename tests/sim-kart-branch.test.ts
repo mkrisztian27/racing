@@ -4,7 +4,7 @@ import { clamp, cross, dot, sub, vec3 } from '@/core/math';
 import type { SimEvent } from '@/core/sim';
 import { EDGE_JUNCTION, makeTrackPos, type TrackDef } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
-import { KART, TOP_SPEED } from '@/sim/tuning';
+import { BOOST, KART, TOP_SPEED } from '@/sim/tuning';
 import type { World } from '@/sim/world';
 import { makeOvalDef } from '@/tracks/placeholder';
 import { bare, input, makeWorld, placeKart, run, seconds, skipCountdown } from './helpers/bot';
@@ -117,5 +117,36 @@ describe('junctions and shortcuts', () => {
     expect(k.at.ribbon).toBe(1);
     expect(Math.abs(k.at.d)).toBeLessThanOrEqual(5 - KART.radius + 1e-3);
     expect(k.grounded).toBe(true);
+  });
+
+  it('hands a warping kart over to the main road where the shortcut meets it, without a jump', () => {
+    const world = skipCountdown(makeWorld(track));
+    const branch = track.ribbons[1]!;
+    const k = world.karts[0]!;
+    track.toWorld(1, branch.length - 30, 0, 0, k.pos);
+    k.at.ribbon = 1;
+    k.at.s = branch.length - 30;
+    k.at.d = 0;
+    k.at.h = 0;
+    k.warpT = 2;
+    world.setInput(0, input());
+    const perTick = (BOOST.warp * TOP_SPEED.race) / 60;
+    const last = vec3();
+    let furthest = 0;
+    let handedOver = false;
+    for (let i = 0; i < seconds(1.5); i++) {
+      last.x = k.pos.x;
+      last.y = k.pos.y;
+      last.z = k.pos.z;
+      run(world, 1);
+      sub(to, k.pos, last);
+      furthest = Math.max(furthest, Math.hypot(to.x, to.y, to.z));
+      if (k.at.ribbon === 0) handedOver = true;
+    }
+    expect(handedOver).toBe(true);
+    expect(furthest).toBeLessThan(perTick * 1.5);
+    // and it is on the main road past the junction, easing back to the centre line
+    expect(k.at.s).toBeGreaterThan(track.sOf({ tag: 'hazards' }));
+    expect(Math.abs(k.at.d)).toBeLessThan(3);
   });
 });

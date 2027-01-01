@@ -34,6 +34,13 @@ export const KART = {
   yawMax: 1.9,
   yawFalloff: 0.25,
   yawSpeedDiv: 3.5,
+  /**
+   * With the pedal down the steering works as if the kart rolled at least this fast (m/s), so a
+   * kart resting against a gate or pillar can turn its nose away and drive off …
+   */
+  crawlSteer: 3,
+  /** … but only while the nose points down the track by more than this cosine, or the wheel is turning it back. */
+  crawlFacing: 0.5,
   /** Seconds for the applied steering to follow the input from centre to full lock. */
   steerRamp: 0.15,
   /**
@@ -61,6 +68,8 @@ export const KART = {
   wallBounce: 0.3,
   /** After a wall hit the nose swings along the wall at this rate (rad/s), so karts scrape, never stick. */
   wallAlign: 8,
+  /** The swing turns the nose to face back down the track only if it points further back than this (cosine). */
+  wallReverse: -0.5,
   /** Outward speed (m/s) below which touching a wall is a slide, not a hit; seconds between hits. */
   wallMinSpeed: 1,
   wallCooldown: 0.25,
@@ -74,6 +83,8 @@ export const KART = {
   /** Under stuckSpeed for stuckTime with the throttle held → rescue. */
   stuckSpeed: 2,
   stuckTime: 3,
+  /** A stuck kart is set down this far back from where it stood, so it arrives with speed and steering. */
+  stuckRunUp: 15,
   /** Share of the overlap removed per tick when karts touch, bounce, and the extra shove (m/s). */
   bumpStiffness: 0.5,
   bumpBounce: 0.3,
@@ -103,6 +114,8 @@ export const DRIFT = {
   /** A drift ends without a boost below this share of minSpeed, or on a wall hit squarer than this sine. */
   keepSpeed: 0.6,
   wallCancel: 0.5,
+  /** A drift stops charging while the kart leans on the wall on its inner side, and for this long after. */
+  wallPause: 0.1,
 } as const;
 
 export const BOOST = {
@@ -148,6 +161,11 @@ export const CLASS_STATS: Record<WeightClass, { topSpeed: number; accel: number;
 export const RACE = {
   /** Seconds the remaining humans get after the first human finishes. */
   finishGrace: 40,
+  /**
+   * A remote kart whose snapshots say "finished" for this long without its finish event having
+   * arrived (lost in a reconnect) is counted as finished anyway.
+   */
+  finishHeal: 1,
   gridRowSpacing: 4.5,
   gridColumnOffset: 2.6,
   gridFirstRow: 5,
@@ -156,4 +174,10 @@ export const RACE = {
   /** How often a kart's last safe place is refreshed, and how far from an open edge it is kept. */
   safeInterval: 0.5,
   safeInset: 3,
+  /**
+   * No set-down with a launch span or a gap starting within this distance ahead: from a standing
+   * start the kart needs the run-up to clear the jump. Checked every safeLookStep metres.
+   */
+  safeRunUp: 60,
+  safeLookStep: 5,
 } as const;

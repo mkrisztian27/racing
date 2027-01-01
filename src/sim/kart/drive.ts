@@ -60,6 +60,12 @@ function steerInput(k: KartState): number {
   return k.spinT > 0 || !Number.isFinite(s) ? 0 : clamp(s, -1, 1);
 }
 
+/** True when the driver is asking to go forward and the kart can answer. */
+function pedalDown(k: KartState): boolean {
+  const throttle = k.input.throttle || 0;
+  return k.spinT <= 0 && k.stallT <= 0 && throttle > 0.5 && throttle > (k.input.brake || 0);
+}
+
 function endDrift(world: World, k: KartState, fire: boolean): void {
   const tier = fire ? k.driftTier : 0;
   k.driftDir = 0;
@@ -108,7 +114,8 @@ export function updateDrift(world: World, k: KartState, m: KartMemo, dt: number)
     endDrift(world, k, true);
   } else if (k.spinT > 0 || k.speed < DRIFT.minSpeed * DRIFT.keepSpeed) {
     endDrift(world, k, false);
-  } else if (k.grounded) {
+  } else if (k.grounded && !(m.wallT > 0 && m.wallSide === k.driftDir)) {
+    // (No charge while leaning on the inside wall: pinned there the kart drives straight, it does not drift.)
     const into = clamp(k.steer * k.driftDir, 0, DRIFT.chargeFullSteer) / DRIFT.chargeFullSteer;
     k.driftCharge +=
       (DRIFT.chargeBase + (DRIFT.chargeMax - DRIFT.chargeBase) * into) * k.mods.driftCharge * dt;
@@ -148,7 +155,8 @@ function controlSpeed(world: World, k: KartState, s: number, dt: number): number
   if (boosting && !stalled) {
     if (s < cap)
       return Math.min(cap, s + Math.min(KART.boostAccel, KART.boostAccelGain * (cap - s) + 2) * dt);
-    return s;
+    // Faster than this boost can make it (a warp or a stronger boost just ended): the excess bleeds.
+    return cap + (s - cap) * Math.exp(-KART.excessDecay * dt);
   }
   if (s > cap) {
     // Over the cap: after a boost, or arriving on the rough. The excess bleeds off, it is not cut.
@@ -182,14 +190,22 @@ export function driveGrounded(world: World, k: KartState, f: Frame, dt: number, 
   projectOnPlane(vp, k.vel, n);
   const planar = length(vp);
   let v = sticky ? length(k.vel) : planar;
-  if (planar > 0.05) scale(dir, vp, 1 / planar);
+  // (The threshold is far below one tick of the gentlest reverse, or a light brake could never back up.)
+  if (planar > 1e-4) scale(dir, vp, 1 / planar);
   else copy(dir, k.fwd);
 
   // Rolling backwards slowly is reversing: the travel direction then follows the tail.
   const sgn = dot(dir, k.fwd) < 0 && v < KART.reverseMax * 1.5 ? -1 : 1;
 
   k.steer = approach(k.steer, steerInput(k), dt / KART.steerRamp);
-  const limit = yawLimit(v, top) * k.mods.turn;
+  // Pedal down at a crawl (pulling away, or pressed against something solid): the wheel still
+  // turns the nose, and the way the driver means, whichever way a bounce has the kart rolling.
+  // It turns the nose along an obstacle, never on round to face back down the track.
+  const crawling =
+    v < KART.crawlSteer &&
+    pedalDown(k) &&
+    (dot(k.fwd, f.t) > KART.crawlFacing || k.steer * dot(k.fwd, f.r) <= 0);
+  const limit = yawLimit(crawling ? KART.crawlSteer : v, top) * k.mods.turn;
   let yaw: number;
   let grip: number;
   if (k.driftDir !== 0) {
@@ -197,7 +213,7 @@ export function driveGrounded(world: World, k: KartState, f: Frame, dt: number, 
     yaw = k.driftDir * limit * (DRIFT.arcBase + DRIFT.arcSteer * s);
     grip = DRIFT.grip;
   } else {
-    yaw = k.steer * limit * sgn;
+    yaw = k.steer * limit * (crawling ? 1 : sgn);
     grip = KART.grip;
   }
   k.yawRate = yaw;

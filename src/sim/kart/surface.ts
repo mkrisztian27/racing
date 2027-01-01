@@ -47,6 +47,8 @@ function hitWall(
 ): void {
   addScaled(k.pos, k.pos, f.r, -side * over);
   k.at.d -= side * over;
+  m.wallSide = side;
+  m.wallT = DRIFT.wallPause;
 
   const out = dot(k.vel, f.r) * side;
   if (out > 0) {
@@ -69,7 +71,9 @@ function hitWall(
   const nose = dot(k.fwd, f.r) * side;
   if (nose > 1e-3) {
     const turn = Math.min(Math.asin(Math.min(1, nose)), KART.wallAlign * dt);
-    const along = dot(k.fwd, f.t) >= 0 ? 1 : -1;
+    // A nose a little past square still belongs to a kart going the racing way: swinging it on
+    // round would beat the steering and send the kart off backwards along the wall.
+    const along = dot(k.fwd, f.t) >= KART.wallReverse ? 1 : -1;
     rotateAround(k.fwd, k.fwd, f.n, side * along * turn);
     normalize(k.fwd, k.fwd);
   }
@@ -155,7 +159,13 @@ export function applyGround(
   const h = k.at.h;
   if (wasGrounded) {
     if (!floor) {
-      // Ran out of road: a fall, not a jump.
+      // Driving into a gap is a jump, whatever the lip before it did: the kart need not have
+      // lifted off the launch span first (at some speeds and lip shapes it never does).
+      if (f.surface & SURF_GAP) {
+        takeOff(world, k, m, true);
+        return;
+      }
+      // Ran out of road anywhere else: a fall, not a jump.
       k.grounded = false;
       k.airTime = 0;
       m.trickT = 0;

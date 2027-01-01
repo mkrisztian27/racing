@@ -7,6 +7,7 @@ import { addScaled, clamp, copy, damp, dot, normalize } from '@/core/math';
 import type { KartState } from '@/core/sim';
 import { makeFrame, SURF_LAUNCH, SURF_ROUGH } from '@/core/track';
 import { rescueKart } from '../actions';
+import { setBackSafePlace } from '../race';
 import { KART } from '../tuning';
 import type { World } from '../world';
 import { driveAirborne, driveGrounded, updateDrift } from './drive';
@@ -33,8 +34,20 @@ function tick(t: number, dt: number): number {
 
 /** Counts down the timers this module owns (see actions.ts). respawnT is counted by the rescue flight. */
 function tickTimers(k: KartState, m: KartMemo, dt: number): void {
+  const boosting = k.boostT > 0;
   k.boostT = tick(k.boostT, dt);
-  if (k.boostT <= 0) k.boostMul = 1;
+  m.boost2T = tick(m.boost2T, dt);
+  if (k.boostT <= 0) {
+    // The boost ran out: a weaker one still running underneath takes over (see applyBoost). One
+    // that was taken away between ticks (boostT set to 0 by a hit) takes the other with it.
+    if (boosting && m.boost2T > 0) {
+      k.boostT = m.boost2T;
+      k.boostMul = m.boost2Mul;
+    } else {
+      k.boostMul = 1;
+    }
+    m.boost2T = 0;
+  }
   k.spinT = tick(k.spinT, dt);
   k.invulnT = tick(k.invulnT, dt);
   k.stallT = tick(k.stallT, dt);
@@ -42,6 +55,7 @@ function tickTimers(k: KartState, m: KartMemo, dt: number): void {
   k.hopT = tick(k.hopT, dt);
   m.trickT = tick(m.trickT, dt);
   m.wallCd = tick(m.wallCd, dt);
+  m.wallT = tick(m.wallT, dt);
   m.bumpCd = tick(m.bumpCd, dt);
 }
 
@@ -52,6 +66,8 @@ function watchStuck(world: World, k: KartState, m: KartMemo, dt: number): void {
     m.stuckT += dt;
     if (m.stuckT >= KART.stuckTime) {
       m.stuckT = 0;
+      // The last safe place is the spot where it is stuck: set it down a run-up back instead.
+      if (k.respawnT <= 0) setBackSafePlace(world, k, KART.stuckRunUp);
       rescueKart(world, k);
     }
   } else {
