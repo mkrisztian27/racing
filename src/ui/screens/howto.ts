@@ -1,6 +1,10 @@
-/** The first-run card: steer, drift for a boost, use items. Three pictures, a sentence each. */
+/**
+ * The first-run card: steer, drift for a boost, use items. Three pictures, a sentence each, and the
+ * one helper a first-time player may want before the first race: Steering help.
+ */
+import { toggle } from '../components/controls';
 import { art, button, el, setText } from '../components/dom';
-import { howToText } from '../components/moments';
+import { howToText, STEER_HELP_HINT } from '../components/moments';
 import type { ViewFactory } from './types';
 
 const KART = (x: number, y: number, turn: number, color = '#29e6ff'): string =>
@@ -54,6 +58,14 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
   };
   const tip = el('p', 'nd-how__tip');
   const ok = button('Got it!', 'primary', close);
+  // Same setting as the switch in Settings: a beginner can turn it on right here, before racing.
+  const help = toggle('Steering help', (on) => actions.setSettings({ steerAssist: on }));
+  const helpRow = el(
+    'div',
+    'nd-how__help',
+    el('span', 'nd-how__help-words', el('b', '', 'Steering help'), el('small', '', STEER_HELP_HINT)),
+    help.el,
+  );
   /** A controller only shows up once a button on it has been pressed, so ask each time. */
   const padConnected = (): boolean => {
     try {
@@ -78,7 +90,7 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
         card('Grab items', PIC_ITEMS, texts[2]!),
       ),
       tip,
-      el('footer', 'nd-actions', ok),
+      el('footer', 'nd-actions nd-how__foot', helpRow, ok),
     ),
   );
   root.setAttribute('role', 'dialog');
@@ -99,6 +111,7 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
       setText(texts[1]!, words.drift);
       setText(texts[2]!, words.items);
       setText(tip, words.tip);
+      help.set(state.settings.steerAssist);
     },
     primary: () => ok,
     back: close,

@@ -14,6 +14,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
 const SIDEWAYS = { viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+const UPRIGHT_SMALL = { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
 const LAPTOP = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
 
 async function main() {
@@ -200,7 +201,24 @@ async function main() {
             .filter((row) => row.getClientRects().length > 0)
             .map((row) => row.querySelector('.nd-field__label').firstChild.textContent),
         );
-      assert.deepEqual(await rows(laptop), ['Name', 'Music', 'Effects', 'Auto-accelerate', 'Quality', 'Reduced motion']);
+      assert.deepEqual(await rows(laptop), [
+        'Name',
+        'Music',
+        'Effects',
+        'Auto-accelerate',
+        'Steering help',
+        'Quality',
+        'Reduced motion',
+      ]);
+      // Steering help: a switch that is off, says what it does, and sets the setting the race reads.
+      const help = laptop.locator('.nd-settings [role="switch"][aria-label="Steering help"]');
+      assert.equal(await help.getAttribute('aria-checked'), 'false', 'Steering help is off by default');
+      assert.match(await laptop.textContent('.nd-settings'), /Keeps you away from walls and edges/);
+      await help.click();
+      assert.ok((await calls(laptop)).includes('setSettings({"steerAssist":true})'));
+      assert.equal(await help.getAttribute('aria-checked'), 'true');
+      await help.click();
+      assert.ok((await calls(laptop)).includes('setSettings({"steerAssist":false})'));
       const quality = laptop.locator('.nd-settings [aria-label="Picture quality"] .nd-seg__opt');
       assert.deepEqual(await quality.allTextContents(), ['Auto', 'Low', 'Medium', 'High']);
       assert.match(await laptop.textContent('.nd-settings'), /Glow and effects\. Auto picks for this device\./);
@@ -209,7 +227,34 @@ async function main() {
       await laptop.context().close();
       const phone = await openIn(PHONE, 'preset=settings-touch');
       assert.ok((await rows(phone)).includes('Touch steering'), 'a phone can choose its touch steering');
+      assert.ok((await rows(phone)).includes('Steering help'), 'Steering help is offered on every device');
       await phone.context().close();
+      // The switch is there, whole and large enough for a thumb, on the smallest phone either way up,
+      // in Settings and on the how-to card, and neither panel has to scroll for it.
+      for (const size of [SIDEWAYS, UPRIGHT_SMALL]) {
+        for (const preset of ['settings-touch', 'howto-touch']) {
+          const page = await openIn(size, `preset=${preset}`);
+          await pause(400);
+          const found = await page.evaluate(() => {
+            const panel = document.querySelector('.nd-settings__panel, .nd-how__panel');
+            const box = panel.querySelector('[role="switch"][aria-label="Steering help"]').getBoundingClientRect();
+            const frame = panel.getBoundingClientRect();
+            return {
+              scrolls: panel.scrollHeight > panel.clientHeight + 1,
+              inside: box.top >= frame.top && box.bottom <= frame.bottom && box.left >= frame.left && box.right <= frame.right,
+              onScreen: frame.top >= -0.5 && frame.bottom <= window.innerHeight + 0.5,
+              target: Math.min(box.width + 8, box.height + 14),
+            };
+          });
+          const where = `${preset} at ${size.viewport.width}x${size.viewport.height}`;
+          assert.equal(found.scrolls, false, `${where}: the panel fits without scrolling`);
+          assert.ok(found.inside && found.onScreen, `${where}: the Steering help switch is on show`);
+          assert.ok(found.target >= 44, `${where}: the switch is a thumb-sized target (${found.target})`);
+          await page.locator('[role="switch"][aria-label="Steering help"]:visible').tap();
+          assert.ok((await calls(page)).includes('setSettings({"steerAssist":true})'), `${where}: a tap switches it on`);
+          await page.context().close();
+        }
+      }
     }
 
     // ---- the how-to card follows the controls in use ---------------------------------------------
@@ -229,6 +274,13 @@ async function main() {
         window.__uiPreview.set({ settings: { ...s.settings, touchScheme: 'tilt', autoAccel: 'auto' } });
       });
       assert.match(await text(), /Tilt your phone like a steering wheel/);
+      // A beginner can switch Steering help on right on the card, and the card follows the setting.
+      assert.match(await text(), /Steering help\s*Keeps you away from walls and edges/);
+      const help = page.locator('.nd-how [role="switch"][aria-label="Steering help"]');
+      assert.equal(await help.getAttribute('aria-checked'), 'false');
+      await help.tap();
+      assert.ok((await calls(page)).includes('setSettings({"steerAssist":true})'));
+      assert.equal(await help.getAttribute('aria-checked'), 'true');
       await page.context().close();
 
       const keys = await openIn(LAPTOP, 'preset=howto');
