@@ -1,25 +1,33 @@
-// PLACEHOLDER. This file only proves that the pipeline works end to end (TypeScript → Vite → Three.js → WebGL2
-// on a phone or a laptop). The real entry point replaces it; nothing here is game code.
-
-import {
-  Color,
-  DirectionalLight,
-  HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  Scene,
-  TorusKnotGeometry,
-  WebGLRenderer,
-} from 'three';
+/**
+ * Entry point: creates the presentation modules, hands them to the game shell (game/app.ts),
+ * and connects the shell to the page — animation frames, visibility, errors, the test hook.
+ */
+import type { AppActions, AppState } from '@/core/app';
+import { parseFlags } from '@/core/flags';
+import type { GameRenderer } from '@/core/view';
 import { GAME_TITLE } from '@/config';
+import { createAudio } from '@/audio';
+import { createApp, type App, type RaceSnapshot } from '@/game/app';
+import { startLoop } from '@/game/browser/loop';
+import { createDebugReadout, createProblemCard } from '@/game/browser/overlays';
+import { browserShare, browserStorage, copyText, createWakeLock, deviceInfo } from '@/game/browser/platform';
+import { createInput } from '@/input';
+import { createRenderer } from '@/render';
+import { mountUi } from '@/ui';
 
-/** Test hook read by the browser tests (design §7.4). The game extends it later. */
+/** What browser tests (and curious players) can read and drive. See design §7.4. */
 interface TestHook {
+  /** 'boot', then the current screen; 'failed' when the game could not start. */
   phase: string;
-  /** Frames per second, measured over the last half second. */
+  /** Frames per second over the last half second. */
   fps: number;
   webgl2: boolean;
+  /** Uncaught errors and other problems, oldest first. */
+  errors: string[];
+  state(): AppState | null;
+  race(): RaceSnapshot | null;
+  diagnostics(): string;
+  actions: AppActions | null;
 }
 
 declare global {
@@ -28,55 +36,124 @@ declare global {
   }
 }
 
-const BACKGROUND = 0x070a1a;
-const MAX_PIXEL_RATIO = 2;
-const CAMERA_DISTANCE = 6;
+const DEBUG_REFRESH_MS = 250;
+const NO_WEBGL =
+  `${GAME_TITLE} needs WebGL 2, and this browser could not start it. ` +
+  'Try updating your browser, or open the link in Chrome, Safari, Firefox or Edge.';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-const ui = document.querySelector<HTMLElement>('#ui')!;
+const uiRoot = document.querySelector<HTMLElement>('#ui')!;
+const flags = parseFlags(window.location.search);
+const problemCard = createProblemCard(document.body);
 
-const hook: TestHook = { phase: 'boot', fps: 0, webgl2: false };
+let app: App | null = null;
+let bootFailed = false;
+const bootErrors: string[] = [];
+const hook: TestHook = {
+  get phase() {
+    return app ? app.store.get().screen : bootFailed ? 'failed' : 'boot';
+  },
+  get fps() {
+    return app ? app.fps() : 0;
+  },
+  webgl2: false,
+  get errors() {
+    return app ? app.problems : bootErrors;
+  },
+  state: () => (app ? app.store.get() : null),
+  race: () => (app ? app.race() : null),
+  diagnostics: () => (app ? app.diagnostics() : bootErrors.join('\n')),
+  get actions() {
+    return app ? app.actions : null;
+  },
+};
 window.__nd = hook;
 
-function showNote(text: string, place: 'bottom' | 'middle'): void {
-  const note = document.createElement('p');
-  note.textContent = text;
-  note.style.cssText =
-    'position:absolute;left:0;right:0;margin:0;padding:0 24px;text-align:center;' +
-    'font-size:14px;letter-spacing:0.04em;opacity:0.8;' +
-    (place === 'bottom' ? 'bottom:calc(var(--safe-bottom) + 20px);' : 'top:50%;transform:translateY(-50%);');
-  ui.replaceChildren(note);
+function report(problem: string): void {
+  if (app) app.reportProblem(problem);
+  else bootErrors.push(problem);
 }
 
-function createRenderer(): WebGLRenderer | null {
+// Nothing may fail silently: an error the code did not expect is recorded and shown, with a way on.
+window.addEventListener('error', (event) => {
+  report(`error: ${event.message}${event.filename ? ` (${event.filename.split('/').pop()}:${event.lineno})` : ''}`);
+  problemCard.show('The game hit an unexpected error. Reloading usually fixes it.', { canContinue: true });
+});
+window.addEventListener('unhandledrejection', (event) => {
+  const reason: unknown = event.reason;
+  report(`unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}`);
+  problemCard.show('The game hit an unexpected error. Reloading usually fixes it.', { canContinue: true });
+});
+
+/** Stands in for the renderer when there is nothing to draw with and drawing is switched off anyway. */
+function noRenderer(): GameRenderer {
+  return {
+    setOptions() {},
+    resize() {},
+    showMenu() {},
+    loadRace: () => Promise.resolve(),
+    setCamera() {},
+    handleEvents() {},
+    render() {},
+    stats: () => ({ fps: 0, drawCalls: 0, triangles: 0, quality: 'low', resolutionScale: 1 }),
+    dispose() {},
+  };
+}
+
+function makeRenderer(): GameRenderer | null {
   try {
-    return new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  } catch {
-    return null; // no WebGL2 on this device, or the browser refused to create a context
+    const renderer = createRenderer(canvas, { quality: flags.quality ?? 'auto', reducedMotion: false });
+    hook.webgl2 = canvas.getContext('webgl2') !== null;
+    return renderer;
+  } catch (error) {
+    report(`no WebGL: ${error instanceof Error ? error.message : String(error)}`);
+    return flags.noRender ? noRenderer() : null;
   }
 }
 
-function start(renderer: WebGLRenderer): void {
-  const gl = renderer.getContext();
-  hook.webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+function boot(renderer: GameRenderer): void {
+  const audio = createAudio();
+  const input = createInput(uiRoot);
+  const game = createApp({
+    flags,
+    renderer,
+    audio,
+    input,
+    storage: browserStorage(),
+    baseUrl: window.location.origin + window.location.pathname,
+    query: window.location.search,
+    prefersReducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+    share: browserShare(),
+    copyText,
+    wakeLock: createWakeLock(),
+    deviceInfo,
+  });
+  app = game;
+  game.setUi(mountUi(uiRoot, game.store, game.actions));
 
-  const scene = new Scene();
-  scene.background = new Color(BACKGROUND);
+  input.onPause = () => {
+    // Esc (or the pause button) opens and closes the pause menu. Only a solo race actually stops.
+    const { screen, overlay } = game.store.get();
+    if (screen !== 'race') return;
+    game.actions.setOverlay(overlay === 'pause' ? 'none' : 'pause');
+  };
 
-  const camera = new PerspectiveCamera(50, 1, 0.1, 100);
+  // Browsers only start sound from a tap or a key press; every one of them is a chance to.
+  const unlock = (): void => audio.unlock();
+  window.addEventListener('pointerup', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
 
-  const knot = new Mesh(
-    new TorusKnotGeometry(1.15, 0.36, 220, 32),
-    new MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.35, emissive: 0x2a0a66 }),
-  );
-  scene.add(knot);
+  document.addEventListener('visibilitychange', () => {
+    game.setHidden(document.hidden);
+    if (document.hidden) audio.suspend();
+    else audio.resume();
+  });
 
-  // Neon look: cyan from one side, magenta from the other, a little sky light in between.
-  const cyan = new DirectionalLight(0x29e6ff, 3);
-  cyan.position.set(3, 2, 4);
-  const magenta = new DirectionalLight(0xff3df2, 3);
-  magenta.position.set(-3, -2, 2);
-  scene.add(cyan, magenta, new HemisphereLight(0x9fd8ff, 0x1a0633, 0.5));
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    report('WebGL context lost');
+    problemCard.show('The browser reset the graphics (this can happen when memory runs low). Reload to carry on.');
+  });
 
   // The drawing buffer follows the canvas's CSS size. It is checked every frame rather than on `resize`
   // events: that also covers turning the phone, mobile toolbars sliding away and the window moving to a
@@ -84,48 +161,42 @@ function start(renderer: WebGLRenderer): void {
   let width = 0;
   let height = 0;
   let pixelRatio = 0;
-  function fitToCanvas(): void {
+  const fitToCanvas = (): void => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const pr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    const pr = window.devicePixelRatio || 1;
     if (w === 0 || h === 0 || (w === width && h === height && pr === pixelRatio)) return;
     width = w;
     height = h;
     pixelRatio = pr;
-    renderer.setPixelRatio(pr);
-    renderer.setSize(w, h, false); // false: the stylesheet sizes the canvas, not the renderer
-    camera.aspect = w / h;
-    camera.position.z = CAMERA_DISTANCE / Math.min(1, camera.aspect); // step back in portrait so the knot fits
-    camera.updateProjectionMatrix();
-  }
+    renderer.resize();
+  };
 
-  let frames = 0;
-  let windowStart = performance.now();
-  renderer.setAnimationLoop(() => {
-    const now = performance.now();
-    frames += 1;
-    if (now - windowStart >= 500) {
-      hook.fps = Math.round((frames * 1000) / (now - windowStart));
-      frames = 0;
-      windowStart = now;
-    }
+  const debug = flags.debug ? createDebugReadout(document.body) : null;
+  let debugAt = 0;
 
-    fitToCanvas();
-    const seconds = now / 1000;
-    knot.rotation.set(seconds * 0.4, seconds * 0.6, 0);
-    renderer.render(scene, camera);
-  });
+  startLoop(
+    (dt, hidden) => {
+      if (!hidden) fitToCanvas();
+      game.frame(dt, hidden);
+      if (debug && !hidden) {
+        const now = performance.now();
+        if (now - debugAt >= DEBUG_REFRESH_MS) {
+          debugAt = now;
+          debug.set(game.debugLines());
+        }
+      }
+    },
+    () => game.backgroundTickMs(),
+  );
 
-  showNote(`${GAME_TITLE} — under construction`, 'bottom');
+  game.start();
 }
 
-const renderer = createRenderer();
+const renderer = makeRenderer();
 if (renderer) {
-  start(renderer);
+  boot(renderer);
 } else {
-  showNote(
-    `${GAME_TITLE} needs WebGL 2, and this browser could not start it. ` +
-      'Try updating your browser, or open the link in Chrome, Safari, Firefox or Edge.',
-    'middle',
-  );
+  bootFailed = true;
+  problemCard.show(NO_WEBGL);
 }
