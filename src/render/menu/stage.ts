@@ -129,6 +129,10 @@ export class MenuStage {
 
   // the camera, in stage space: where it is and how it frames, eased toward the goal
   private framed = false;
+  private framing: Framing | null = null;
+  private framedWidth = 0;
+  private framedHeight = 0;
+  private framedCount = -1;
   private readonly eye = new Vector3();
   private readonly subject = new Vector3();
   private anchorX = 0.5;
@@ -351,7 +355,14 @@ export class MenuStage {
     this.renderer.getSize(this.size);
     const width = this.size.x > 0 ? this.size.x : 1;
     const height = this.size.y > 0 ? this.size.y : 1;
-    const framing: Framing = this.count <= 1 ? heroFraming(width, height) : lobbyFraming(width, height, this.rowWidth);
+    // the framing only changes with the window or the line-up: nothing is worked out (or allocated) per frame
+    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount) {
+      this.framing = this.count <= 1 ? heroFraming(width, height) : lobbyFraming(width, height, this.rowWidth);
+      this.framedWidth = width;
+      this.framedHeight = height;
+      this.framedCount = this.count;
+    }
+    const framing = this.framing;
     const distance = distanceFor(framing);
     const stand = standFor(framing, camera.aspect, this.stand);
     const calm = this.reducedMotion;

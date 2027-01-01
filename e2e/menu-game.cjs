@@ -4,7 +4,10 @@
 // e2e/out/menu-game-<size>-*.png for a person to look at; the script fails only when a screen
 // never appears or the page reports an error.
 //
-//   node e2e/menu-game.cjs [laptop] [small] [sideways] [upright] [quality=low|medium|high] [friends=7]
+//   node e2e/menu-game.cjs [laptop] [small] [sideways] [upright] [quality=low|medium|high] [friends=3]
+//
+// More than three friends tend to drop out on a shared machine (their tabs are in the background and
+// fall silent); for a full lobby of eight look at the preview page's pictures (e2e/menu-shots.cjs).
 
 'use strict';
 
@@ -22,7 +25,7 @@ const SIZES = {
 const args = process.argv.slice(2);
 const option = (name) => (args.find((a) => a.startsWith(`${name}=`)) || '').slice(name.length + 1);
 const quality = option('quality');
-const friends = Math.max(0, Math.min(7, Number(option('friends') || 7)));
+const friends = Math.max(0, Math.min(7, Number(option('friends') || 3)));
 const sizes = args.filter((a) => SIZES[a]);
 
 async function press(page, selector) {

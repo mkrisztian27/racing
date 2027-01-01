@@ -50,8 +50,8 @@ describe('menu backdrop: where the racers stand on the screen', () => {
       const at = project(-stand.side * d, -stand.lift * d, -d, aim, framing.fov, w / h);
       expect(at.x).toBeCloseTo(framing.x, 4);
       expect(at.y).toBeCloseTo(framing.y, 4);
-      // and, where the hero is in the lower half, it looks straight down the deck
-      if (framing.y > 0.6) expect(Math.abs(aim.yaw)).toBeLessThan(0.02);
+      // and, where the hero is in the lower half, it looks straight down the deck (or as far left as asked)
+      if (framing.y > 0.6) expect(aim.yaw).toBeCloseTo(framing.turn ?? 0, 1);
       expect(stand.lift).toBeGreaterThan(0);
     });
 

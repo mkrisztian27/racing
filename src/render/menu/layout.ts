@@ -33,6 +33,12 @@ export interface Framing {
   size: number;
   /** Vertical field of view, degrees. */
   fov: number;
+  /**
+   * Radians the camera looks to the left of "straight down the deck" (default 0). It slides the
+   * gantry with its start lights and its hologram to the right on the screen: out from behind a
+   * title that sits in the middle, to above a hero that stands on the right.
+   */
+  turn?: number;
 }
 
 /** True where the home screen shows two columns (see src/ui/styles/home.css). */
@@ -47,17 +53,17 @@ export function heroFraming(width: number, height: number): Framing {
   if (twoColumns(w, h)) {
     // Laptops: the strip under the card is 28 % of the height. Sideways phones: 18 %, so the
     // hero is smaller and sits lower, with its underside at the very edge of the screen.
-    if (h <= 480) return { x: 0.8, y: 0.9, size: 0.24, fov: 38 };
-    return { x: 0.715, y: 0.848, size: 0.235, fov: 38 };
+    if (h <= 480) return { x: 0.8, y: 0.885, size: 0.2, fov: 38 };
+    return { x: 0.715, y: 0.855, size: 0.225, fov: 38 };
   }
   // one column, at most 440 px wide, in the middle
   const margin = (w - Math.min(440, w)) / 2;
   if (margin >= 150) {
     const size = Math.min(0.32, (margin * 0.86) / 1.5 / h);
-    return { x: 1 - (margin * 0.5) / w, y: 0.66, size, fov: 38 };
+    return { x: 1 - (margin * 0.5) / w, y: 0.66, size, fov: 38, turn: 19 * RAD };
   }
-  // a phone held upright: the top of the screen, the pilot's head above the title
-  return { x: 0.5, y: 0.12, size: 0.15, fov: 44 };
+  // a phone held upright: the very top of the screen, the pilot looking out over the title
+  return { x: 0.5, y: 0.07, size: 0.125, fov: 44 };
 }
 
 /** The lobby: `count` racers in a row, `rowWidth` metres from the first to the last. */
@@ -68,11 +74,11 @@ export function lobbyFraming(width: number, height: number, rowWidth: number): F
   const upright = aspect < 1;
   const fov = upright ? 44 : 38;
   // as big as the free band allows, as small as it takes to show the whole row
-  const most = upright ? 0.13 : h <= 480 ? 0.24 : 0.2;
+  const most = upright ? 0.13 : h <= 480 ? 0.2 : 0.17;
   // the row, with half a kart of air at both ends, inside 94 % of the width
   const fit = (KART_HEIGHT * aspect * 0.94) / (rowWidth + SLOT_SPACING);
   const size = Math.min(most, fit);
-  return { x: 0.5, y: upright ? 0.075 : h <= 480 ? 0.9 : 0.895, size, fov };
+  return { x: 0.5, y: upright ? 0.075 : 0.9, size, fov };
 }
 
 /** The sky's band above the menus is composed for a camera that looks this far above level, straight down the deck. */
@@ -85,15 +91,15 @@ export interface Stand {
 }
 
 /**
- * Where the camera must stand so that it looks straight down the deck (and AXIS_RISE above
- * level) while its subject sits at the framing's place on the screen. That keeps the deck, the
+ * Where the camera must stand so that it looks straight down the deck (or `turn` to the left of
+ * that, and AXIS_RISE above level) while its subject sits at the framing's place on the screen. That keeps the deck, the
  * gantry and the sky where they were composed on every screen; only the subject's place changes.
  * A subject near the top of the screen would need a camera under the deck: it stays just above
  * the subject's own height and looks down instead.
  */
 export function standFor(framing: Framing, aspect: number, out: Stand): Stand {
   const tanV = Math.tan((framing.fov * RAD) / 2);
-  out.side = -(2 * framing.x - 1) * tanV * aspect;
+  out.side = -Math.tan(Math.atan((2 * framing.x - 1) * tanV * aspect) - (framing.turn ?? 0));
   const below = Math.atan((2 * framing.y - 1) * tanV);
   out.lift = Math.max(0.07, Math.tan(below - AXIS_RISE));
   return out;

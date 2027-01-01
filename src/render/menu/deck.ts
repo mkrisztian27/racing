@@ -88,10 +88,9 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   // ---- the slab -------------------------------------------------------------------------------
   s.rbox(W * 2, 1.5, depth, 0.4, { color: HULL, at: [0, -0.75, midZ], gloss: 0.3 }, 2);
   s.rbox(W * 2 - 5, 1.8, depth - 5, 0.7, { color: HULL_DARK, at: [0, -2.2, midZ] });
-  // a bevelled nose under the near edge, with the deck's name plate of light
+  // a bevelled nose under the near edge
   s.rbox(W * 2 - 1.2, 0.5, 0.5, 0.12, { color: STEEL, at: [0, -0.5, DECK.front + 0.05], gloss: 0.5 });
-  // (dim: on a phone held upright the camera looks down over this edge, and the racer card lies on top of it)
-  s.box(W * 2 - 3, 0.1, 0.1, { color: CYAN, glow: 0.22, at: [0, -0.5, DECK.front + 0.33], shade: false });
+  // (no light along this edge: on a phone held upright the camera looks down over it, and the racer card lies on top)
   // engine pods under the corners
   for (const x of [-W + 3.5, W - 3.5]) {
     for (const z of [DECK.front - 3.5, DECK.back + 3.5]) {
@@ -185,7 +184,7 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   s.rbox(legX * 2 + 2.6, 1.05, 1.5, 0.26, { color: '#2f3884', at: [0, by + 0.3, gz], gloss: 0.5 }, 2);
   s.rbox(legX * 2 - 3, 0.3, 1.0, 0.1, { color: STEEL_LIGHT, at: [0, by - 0.4, gz], gloss: 0.5 });
   s.box(legX * 2 + 1.6, 0.1, 0.1, { color: CYAN, glow: 1, at: [0, by + 0.86, gz + 0.72], shade: false });
-  s.box(legX * 2 + 1.6, 0.1, 0.1, { color: MAGENTA, glow: 1, at: [0, by - 0.24, gz + 0.72], shade: false });
+  // (no neon on the beam's lower edge: on the home screen the top of the title lies across it)
   // the start lights: five pairs of red that come on one by one, then green
   const lampZ = gz + 0.62;
   s.rbox(7.4, 1.9, 0.5, 0.16, { color: '#10132e', at: [0, by - 1.55, gz + 0.3], gloss: 0.6 });
@@ -260,7 +259,7 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   crate([W - 3.0, 0.05, 0.6], 1.1, '#3f8cff', 0.3);
   crate([W - 4.3, 0.05, 1.3], 0.9, '#d8a21c', -0.2);
   crate([W - 3.2, 1.15, 0.7], 0.8, '#ff4d6d', 0.7);
-  crate([-W + 7.6, 0.05, -9.4], 1.2, '#7dff6b', 0.2);
+  crate([-W + 6.6, 0.05, -10.2], 1.2, '#2f6fd0', 0.2);
   if (rich) {
     crate([-W + 2.6, 0.05, -1.4], 1.0, '#a86bff', 0.5);
     crate([W - 6.6, 0.05, -10.6], 1.3, '#3f8cff', -0.4);
@@ -284,20 +283,17 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
       g.box(0.85, 0.02, 0.11, { color: CYAN, glow: 1.25, at: [x, 0.08, -3.1 + dir * 0.27], rot: [0, dir * 0.7, 0], gloss: LIGHT.run + 0.75 - i * 0.12 });
     }
   }
-  // a cargo sled with two crates and a lit edge
-  s.rbox(2.6, 0.26, 1.5, 0.1, { color: STEEL, at: [-8.4, 0.3, -5.0], rot: [0, 0.25, 0], gloss: 0.5 });
-  s.box(2.5, 0.06, 0.06, { color: MAGENTA, glow: 0.9, at: [-8.2, 0.3, -4.26], rot: [0, 0.25, 0], shade: false });
-  crate([-8.9, 0.43, -5.1], 0.8, '#3f8cff', 0.25);
-  crate([-7.8, 0.43, -4.8], 0.62, '#d8a21c', 0.6);
-  // a tool stand with a small screen
-  s.rbox(0.7, 0.9, 0.5, 0.12, { color: '#e9ecff', at: [-4.6, 0.5, -4.3], rot: [0, -0.3, 0], gloss: 0.7 });
-  s.box(0.5, 0.3, 0.04, { color: '#7dff6b', glow: 0.8, at: [-4.52, 0.68, -4.04], rot: [0, -0.3, 0], shade: false });
+  // a cargo sled with two crates and a lit edge, out by the kerb
+  s.rbox(2.6, 0.26, 1.5, 0.1, { color: STEEL, at: [-12.6, 0.3, -2.6], rot: [0, 0.25, 0], gloss: 0.5 });
+  s.box(2.5, 0.06, 0.06, { color: MAGENTA, glow: 0.9, at: [-12.4, 0.3, -1.86], rot: [0, 0.25, 0], shade: false });
+  crate([-13.1, 0.43, -2.7], 0.8, '#3f8cff', 0.25);
+  crate([-12.0, 0.43, -2.4], 0.62, '#d8a21c', 0.6);
   for (const [x, z] of [
-    [-6.2, -3.9],
-    [-11.3, -3.6],
+    [-5.6, -3.2],
+    [-11.1, -3.5],
   ] as const) {
-    s.cone(0.26, 0.64, { color: '#ff7a1a', at: [x, 0.38, z], gloss: 0.6 }, 8);
-    s.cyl(0.36, 0.38, 0.07, { color: '#ff7a1a', at: [x, 0.085, z] }, 8);
+    s.cone(0.24, 0.58, { color: '#ff7a1a', at: [x, 0.35, z], gloss: 0.6 }, 8);
+    s.cyl(0.34, 0.36, 0.07, { color: '#ff7a1a', at: [x, 0.085, z] }, 8);
   }
 
   // ---- lights that move -----------------------------------------------------------------------
