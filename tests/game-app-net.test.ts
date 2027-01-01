@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TransportError, type LobbyState, type NetSession, type NetStatus, type SessionHandlers } from '@/core/net';
+import {
+  TransportError,
+  type LobbyState,
+  type NetSession,
+  type NetStatus,
+  type SessionHandlers,
+} from '@/core/net';
 import type { RaceSetup } from '@/core/sim';
 import type { NetFactories } from '@/game/app';
 import { CONNECT_FAILED } from '@/game/flow';
@@ -15,7 +21,14 @@ function lobby(phase: LobbyState['phase'], names: string[]): LobbyState {
   return {
     roomCode: 'ABQ7K',
     phase,
-    players: names.map((name, seat) => ({ id: `p${seat}`, seat, name, pilot: 'pix', host: seat === 0, connected: true })),
+    players: names.map((name, seat) => ({
+      id: `p${seat}`,
+      seat,
+      name,
+      pilot: 'pix',
+      host: seat === 0,
+      connected: true,
+    })),
     settings: { ...DEFAULT_RACE_SETTINGS },
     cup: null,
     succession: [],
@@ -69,7 +82,15 @@ function raceSetup(karts: number): RaceSetup {
     speed: 'race',
     cpu: 'normal',
     seed: 1,
-    karts: Array.from({ length: karts }, (_, id) => ({ id, seat: id, name: `K${id}`, pilot: 'pix' as const, human: id < 2, entrant: `p${id}`, upgrades: [] })),
+    karts: Array.from({ length: karts }, (_, id) => ({
+      id,
+      seat: id,
+      name: `K${id}`,
+      pilot: 'pix' as const,
+      human: id < 2,
+      entrant: `p${id}`,
+      upgrades: [],
+    })),
   };
 }
 
@@ -140,8 +161,10 @@ describe('hosting', () => {
     let copyWorks = true;
     const { app } = rig('', {
       net: factories({ createHostSession: () => Promise.resolve(f.session) }),
-      share: (d) => (shareWorks ? (shared.push(d.url), Promise.resolve()) : Promise.reject(new Error('NotAllowedError'))),
-      copyText: (t) => (copyWorks ? (copied.push(t), Promise.resolve()) : Promise.reject(new Error('denied'))),
+      share: (d) =>
+        shareWorks ? (shared.push(d.url), Promise.resolve()) : Promise.reject(new Error('NotAllowedError')),
+      copyText: (t) =>
+        copyWorks ? (copied.push(t), Promise.resolve()) : Promise.reject(new Error('denied')),
     });
     expect(await app.actions.share()).toBe('failed'); // nothing to share yet
     app.actions.createRoom();
@@ -169,7 +192,9 @@ describe('hosting', () => {
   it('drops a room that opens after the player gave up', async () => {
     const f = fakeSession('host', 'p0');
     let open!: (s: NetSession) => void;
-    const { app } = rig('', { net: factories({ createHostSession: () => new Promise((resolve) => (open = resolve)) }) });
+    const { app } = rig('', {
+      net: factories({ createHostSession: () => new Promise((resolve) => (open = resolve)) }),
+    });
     app.actions.createRoom();
     await settle();
     app.actions.goHome();
@@ -188,7 +213,9 @@ describe('joining', () => {
 
   it('keeps the card up with a friendly sentence when the room cannot be reached', async () => {
     const { app } = rig('?r=ABQ7K', {
-      net: factories({ createGuestSession: () => Promise.reject(new TransportError('room-not-found', 'peer-unavailable')) }),
+      net: factories({
+        createGuestSession: () => Promise.reject(new TransportError('room-not-found', 'peer-unavailable')),
+      }),
     });
     app.actions.joinRoom('ABQ7K');
     expect(app.store.get().net.state).toBe('connecting');
@@ -221,7 +248,14 @@ describe('joining', () => {
     app.actions.joinRoom('abq7k');
     await settle();
     expect(joined).toEqual(['ABQ7K', 'Turbo Otter']);
-    expect(app.store.get()).toMatchObject({ screen: 'lobby', mode: 'guest', canControl: false, shareUrl: null, myPlayerId: 'p1' });
+    // A guest can pass the link on too.
+    expect(app.store.get()).toMatchObject({
+      screen: 'lobby',
+      mode: 'guest',
+      canControl: false,
+      shareUrl: 'https://example.org/racing/?r=ABQ7K',
+      myPlayerId: 'p1',
+    });
     expect(r.calls.at(-1)).toBe('menu:Host,Guest');
 
     // A guest cannot run the room.
@@ -274,10 +308,22 @@ describe('joining', () => {
 
     runUntil(app, () => app.race()!.time > 3, 200);
     const results = app.race()!.karts.map((k) => ({
-      kart: k.id, entrant: `p${k.id}`, name: `K${k.id}`, pilot: 'pix' as const, seat: k.id, human: k.id < 2, rank: k.id + 1, time: 20 + k.id, bestLap: 20 + k.id, finished: true,
+      kart: k.id,
+      entrant: `p${k.id}`,
+      name: `K${k.id}`,
+      pilot: 'pix' as const,
+      seat: k.id,
+      human: k.id < 2,
+      rank: k.id + 1,
+      time: 20 + k.id,
+      bestLap: 20 + k.id,
+      finished: true,
     }));
     h.raceEnd!(results, lobby('results', ['Host', 'Guest', 'Third']));
-    expect(app.store.get()).toMatchObject({ screen: 'results', results: { me: 'p1', trackId: 'megacity', cup: null } });
+    expect(app.store.get()).toMatchObject({
+      screen: 'results',
+      results: { me: 'p1', trackId: 'megacity', cup: null },
+    });
     const stepsAtEnd = f.steps.after;
     runUntil(app, () => false, 10);
     expect(f.calls.at(-1)).toBe('detach');
@@ -299,7 +345,9 @@ describe('joining', () => {
 
   it('watches as a spectator when it has no kart', async () => {
     const f = fakeSession('guest', 'p5');
-    const { app, r, i, hud } = rig('?r=ABQ7K', { net: factories({ createGuestSession: () => Promise.resolve(f.session) }) });
+    const { app, r, i, hud } = rig('?r=ABQ7K', {
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
     app.actions.joinRoom('ABQ7K');
     await settle();
     f.session.handlers.raceInit!(raceSetup(2), -1, ['remote', 'remote']);
@@ -316,7 +364,9 @@ describe('joining', () => {
 
   it('returns to the join card when the connection is lost, ready to rejoin', async () => {
     const f = fakeSession('guest', 'p1');
-    const { app } = rig('?r=ABQ7K', { net: factories({ createGuestSession: () => Promise.resolve(f.session) }) });
+    const { app } = rig('?r=ABQ7K', {
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
     app.actions.joinRoom('ABQ7K');
     await settle();
     f.session.handlers.raceInit!(raceSetup(2), 1, ['remote', 'local']);
@@ -334,7 +384,9 @@ describe('joining', () => {
 
   it('survives a race it cannot build', async () => {
     const f = fakeSession('guest', 'p1');
-    const { app } = rig('?r=ABQ7K', { net: factories({ createGuestSession: () => Promise.resolve(f.session) }) });
+    const { app } = rig('?r=ABQ7K', {
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
     app.actions.joinRoom('ABQ7K');
     await settle();
     const bad = raceSetup(2);

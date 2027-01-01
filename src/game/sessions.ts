@@ -4,7 +4,13 @@
  * and guest share this one code path; only how the session is made differs.
  */
 import type { AppState } from '@/core/app';
-import { TransportError, type LobbyState, type NetSession, type NetStatus, type RaceSettings } from '@/core/net';
+import {
+  TransportError,
+  type LobbyState,
+  type NetSession,
+  type NetStatus,
+  type RaceSettings,
+} from '@/core/net';
 import type { RaceResult, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { KartControl } from '@/core/types';
@@ -58,7 +64,8 @@ export function createSessions(shell: Shell): Sessions {
       myPlayerId: s.myPlayerId,
       canControl: s.role !== 'guest',
       net: { ...s.status },
-      shareUrl: s.role === 'host' ? shareLink(deps.baseUrl, s.room.roomCode) : null,
+      // Anyone in a room can pass the link on, not only the host.
+      shareUrl: s.role !== 'solo' ? shareLink(deps.baseUrl, s.room.roomCode) : null,
       results: null,
       loadingText: null,
       ...patch,
@@ -101,7 +108,8 @@ export function createSessions(shell: Shell): Sessions {
     // The HUD draws its minimap from the track's outline.
     shell.ui?.setTrack?.(track);
     shell.playMusic(setup.trackId);
-    store.update({ screen: 'loading', loadingText: track.def.name, results: null });
+    // A card left open in the lobby (how to play, settings) must not sit over the race.
+    store.update({ screen: 'loading', overlay: 'none', loadingText: track.def.name, results: null });
     if (shell.race !== runner) return; // a listener left the room
     runner.attach();
     deps.renderer.loadRace(track, runner.world, runner.myKart).then(
@@ -154,7 +162,14 @@ export function createSessions(shell: Shell): Sessions {
       screen: 'results',
       overlay: state.overlay === 'pause' ? 'none' : state.overlay,
       loadingText: null,
-      results: { trackId: runner.setup.trackId, results, cup: room.cup, me: mine ? mine.entrant : '', newBestLap, newBestRace },
+      results: {
+        trackId: runner.setup.trackId,
+        results,
+        cup: room.cup,
+        me: mine ? mine.entrant : '',
+        newBestLap,
+        newBestRace,
+      },
     });
     if (bests !== state.bests) shell.persist();
   }
@@ -173,14 +188,22 @@ export function createSessions(shell: Shell): Sessions {
       // Back to the join card: one tap gets the player back in with the same link.
       shell.resetToHome({ screen: 'join', net: failed(text) });
     } else {
-      shell.resetToHome();
+      // A room that is gone for good must not be offered again on the home screen.
+      shell.resetToHome(reason === 'kicked' || reason === 'host-left' ? { joinCode: null } : {});
       if (text) shell.toast(text);
     }
     if (text) shell.sound('error');
   }
 
-  function startSolo(settings: Partial<RaceSettings>, screen: 'setup' | 'loading', resume?: LobbyState): NetSession {
-    const authority = createRoomAuthority('SOLO', settings, { ...shell.roomOptions(), ...(resume ? { resume } : {}) });
+  function startSolo(
+    settings: Partial<RaceSettings>,
+    screen: 'setup' | 'loading',
+    resume?: LobbyState,
+  ): NetSession {
+    const authority = createRoomAuthority('SOLO', settings, {
+      ...shell.roomOptions(),
+      ...(resume ? { resume } : {}),
+    });
     const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());
     adopt(s, { screen, overlay: 'none' });
     return s;
@@ -202,9 +225,18 @@ export function createSessions(shell: Shell): Sessions {
     // A fresh code can collide with a room that already exists ('closed'): try another.
     for (let tries = 0; tries < 3; tries++) {
       try {
-        const authority = createRoomAuthority(makeRoomCode(shell.random), shell.raceSettings, shell.roomOptions());
+        const authority = createRoomAuthority(
+          makeRoomCode(shell.random),
+          shell.raceSettings,
+          shell.roomOptions(),
+        );
         const transport = shell.net.createTransport(flags.transport);
-        const s = await shell.net.createHostSession(transport, authority, shell.profile(), shell.sessionOptions());
+        const s = await shell.net.createHostSession(
+          transport,
+          authority,
+          shell.profile(),
+          shell.sessionOptions(),
+        );
         if (my !== shell.attempt) {
           s.leave();
           return;
@@ -229,7 +261,13 @@ export function createSessions(shell: Shell): Sessions {
   async function connectToRoom(my: number, code: string): Promise<void> {
     try {
       const transport = shell.net.createTransport(flags.transport);
-      const s = await shell.net.createGuestSession(transport, code, shell.profile(), shell.sessionOptions());
+      const s = await shell.net.createGuestSession(transport, code, shell.profile(), {
+        ...shell.sessionOptions(),
+        // Until the room answers, show whether we are still connecting or waiting for the host.
+        onStatus: (status) => {
+          if (my === shell.attempt && shell.connecting) store.update({ net: { ...status } });
+        },
+      });
       if (my !== shell.attempt) {
         s.leave();
         return;

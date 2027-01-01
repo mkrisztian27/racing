@@ -177,7 +177,8 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
       myTurn = phase.kind === 'mine';
       root.dataset.phase = phase.kind;
 
-      const nextTrack = cup.tracks[cup.raceIndex + 1] ?? cup.tracks[cup.raceIndex];
+      // While the draft is open the cup already points at the race about to be run.
+      const nextTrack = cup.tracks[cup.raceIndex];
       setText(sub, nextTrack ? `Next: ${TRACK_CARDS[nextTrack].name}` : '');
       const picker = phase.picker ? entrants.get(phase.picker) : undefined;
       setText(

@@ -74,6 +74,10 @@ async function main({ browser, url }) {
     await act(host, 'startRace');
     await Promise.all([waitForScreen(host, 'race', 60_000), waitForScreen(guest, 'race', 60_000)]);
     await Promise.all([waitForRaceTime(host, 6, 120_000), waitForRaceTime(guest, 6, 120_000)]);
+    // A first-visit card left open in the lobby must not sit over the race.
+    for (const [who, page] of [['host', host], ['guest', guest]]) {
+      assert.equal((await readState(page)).overlay, 'none', `${who}: a card is open over the race`);
+    }
     if (SHOTS) {
       await host.screenshot({ path: path.join(OUT_DIR, `mp-${MODE}-host-race.png`) });
       await guest.screenshot({ path: path.join(OUT_DIR, `mp-${MODE}-guest-race.png`) });

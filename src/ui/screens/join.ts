@@ -65,7 +65,9 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
       setText(
         statusText,
         stage === 'connecting'
-          ? 'Connecting…'
+          ? state.net.waitingForHost
+            ? 'Waiting for the host to open the room…'
+            : 'Connecting…'
           : stage === 'waiting'
             ? 'You are in! Waiting for the host…'
             : stage === 'failed'
