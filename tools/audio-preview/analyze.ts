@@ -230,3 +230,74 @@ export function analyze(left: Float32Array, right: Float32Array, sampleRate: num
     tempo: estimateTempo(fullEnv),
   };
 }
+
+// ---- the score's shape: five orchestral bands, loudness over time, section against section --------
+
+/** Upper edges of the bands in Hz: sub, low drums, brass, strings; everything above is air. */
+export const BAND_EDGES: readonly number[] = [60, 150, 600, 3000];
+export const BAND_NAMES: readonly string[] = ['sub', 'drums', 'brass', 'strings', 'air'];
+
+export function monoOf(left: Float32Array, right: Float32Array): Float32Array {
+  const n = Math.min(left.length, right.length);
+  const mono = new Float32Array(n);
+  for (let i = 0; i < n; i++) mono[i] = ((left[i] as number) + (right[i] as number)) / 2;
+  return mono;
+}
+
+/** Mean power in each of the five bands (same units as the signal squared). */
+export function bandPowers(mono: Float32Array, sampleRate: number): number[] {
+  const size = 4096;
+  const out = new Array<number>(BAND_EDGES.length + 1).fill(0);
+  if (mono.length < size) return out;
+  const power = powerSpectrum(mono, size);
+  const binHz = sampleRate / size;
+  for (let i = 1; i < power.length; i++) {
+    const hz = i * binHz;
+    let band = 0;
+    while (band < BAND_EDGES.length && hz >= (BAND_EDGES[band] as number)) band++;
+    out[band] = (out[band] as number) + (power[i] as number);
+  }
+  return out;
+}
+
+/** The share of the energy in each band, summing to 1. */
+export function bandShares(mono: Float32Array, sampleRate: number): number[] {
+  const powers = bandPowers(mono, sampleRate);
+  const total = powers.reduce((a, b) => a + b, 0) || 1;
+  return powers.map((p) => p / total);
+}
+
+/** RMS of each `window` seconds, in order. */
+export function loudnessOverTime(mono: Float32Array, sampleRate: number, window = 1): number[] {
+  const size = Math.floor(window * sampleRate);
+  const out: number[] = [];
+  for (let start = 0; start + size <= mono.length; start += size) {
+    let sum = 0;
+    for (let i = start; i < start + size; i++) sum += (mono[i] as number) * (mono[i] as number);
+    out.push(Math.sqrt(sum / size));
+  }
+  return out;
+}
+
+/**
+ * For each whole section of `sectionSeconds` starting at `start`: the level of the five bands in
+ * dB and the number of onsets per second. Two sections arranged alike give nearly the same row.
+ */
+export function sectionProfiles(mono: Float32Array, sampleRate: number, start: number, sectionSeconds: number): number[][] {
+  const rows: number[][] = [];
+  const length = Math.floor(sectionSeconds * sampleRate);
+  for (let from = Math.floor(start * sampleRate); from + length <= mono.length; from += length) {
+    const part = mono.subarray(from, from + length);
+    const bands = bandPowers(part, sampleRate).map((p) => 10 * Math.log10(p + 1e-12));
+    rows.push([...bands, countOnsets(envelope(part, sampleRate)) / sectionSeconds]);
+  }
+  return rows;
+}
+
+/** How different two section profiles are: the mean band difference in dB plus the change in busyness. */
+export function profileDistance(a: readonly number[], b: readonly number[]): number {
+  const bands = BAND_EDGES.length + 1;
+  let sum = 0;
+  for (let i = 0; i < bands; i++) sum += Math.abs((a[i] as number) - (b[i] as number));
+  return sum / bands + Math.abs((a[bands] as number) - (b[bands] as number)) * 0.5;
+}

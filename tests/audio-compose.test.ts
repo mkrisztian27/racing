@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { MusicDef } from '@/core/track';
 import {
   composeBar,
+  FINAL_FORM,
   FINAL_LIFT,
   FINAL_TEMPO,
+  FORM,
+  FORM_BARS,
+  formFor,
   INTRO_BARS,
   isPitched,
   LOOP_BARS,
+  MENU_FORM,
   planBar,
   SECTION_BARS,
   sectionStart,
@@ -107,8 +112,10 @@ describe('composeBar', () => {
     for (const def of ALL) {
       const scale = SCALES[def.scale];
       for (const options of [NORMAL, { intensity: 3, finalLap: false }, FINAL]) {
-        const lift = options.finalLap ? FINAL_LIFT : 0;
-        for (const events of bars(def, 0, INTRO_BARS + LOOP_BARS, options)) {
+        const song = buildSong(def);
+        bars(def, 0, INTRO_BARS + FORM_BARS, options).forEach((events, bar) => {
+          // A section may sit in another key (the bridge): its notes belong to the scale built there.
+          const lift = (options.finalLap ? FINAL_LIFT : 0) + (planBar(song, bar, options).arrangement?.shift ?? 0);
           for (const e of events) {
             expect(e.step).toBeGreaterThanOrEqual(0);
             expect(e.step).toBeLessThan(16);
@@ -118,12 +125,12 @@ describe('composeBar', () => {
             const pitchClass = (((e.midi - def.root - lift) % 12) + 12) % 12;
             expect(scale, `${def.mood} ${e.layer} midi ${e.midi}`).toContain(pitchClass);
           }
-        }
+        });
       }
     }
   });
 
-  it('has an intro, then sections A and B of eight bars that repeat', () => {
+  it('has an intro, then themes A and B in sections of eight bars, and a form that comes round', () => {
     const song = buildSong(CITY);
     expect(planBar(song, 0, NORMAL).section).toBe('intro');
     expect(planBar(song, INTRO_BARS - 1, NORMAL).section).toBe('intro');
@@ -132,8 +139,9 @@ describe('composeBar', () => {
     expect(planBar(song, INTRO_BARS + LOOP_BARS, NORMAL)).toMatchObject({ section: 'A', barInSection: 0 });
     expect(sectionStart(1)).toBe(0);
     expect(sectionStart(INTRO_BARS + 11)).toBe(INTRO_BARS + SECTION_BARS);
-    // The loop repeats exactly.
-    expect(composeBar(song, INTRO_BARS + 3, NORMAL)).toEqual(composeBar(song, INTRO_BARS + LOOP_BARS + 3, NORMAL));
+    // The whole form repeats exactly; sixteen bars on, the same theme is arranged differently.
+    expect(composeBar(song, INTRO_BARS + 3, NORMAL)).toEqual(composeBar(song, INTRO_BARS + FORM_BARS + 3, NORMAL));
+    expect(composeBar(song, INTRO_BARS + 3, NORMAL)).not.toEqual(composeBar(song, INTRO_BARS + LOOP_BARS + 3, NORMAL));
     // Each chord lasts two bars.
     expect(planBar(song, INTRO_BARS + 2, NORMAL).chord).toBe(song.prog.A[1]);
     expect(planBar(song, INTRO_BARS + 3, NORMAL).chord).toBe(song.prog.A[1]);
@@ -155,7 +163,7 @@ describe('composeBar', () => {
       let previousLayers = 0;
       let previousNotes = 0;
       for (let intensity = 0; intensity <= 2; intensity++) {
-        const loop = Array.from({ length: LOOP_BARS }, (_, i) => composeBar(song, INTRO_BARS + i, { intensity, finalLap: false }));
+        const loop = Array.from({ length: FORM_BARS }, (_, i) => composeBar(song, INTRO_BARS + i, { intensity, finalLap: false }));
         const layers = new Set(loop.flatMap((events) => [...layersOf(events)])).size;
         const notes = loop.reduce((sum, events) => sum + events.length, 0);
         expect(layers, `${def.mood} layers at ${intensity}`).toBeGreaterThanOrEqual(previousLayers);
@@ -177,7 +185,7 @@ describe('composeBar', () => {
       let normalDrums = 0;
       let finalDrums = 0;
       const finalLayers = new Set<Layer>();
-      for (let i = 0; i < LOOP_BARS; i++) {
+      for (let i = 0; i < FORM_BARS; i++) {
         const normal = composeBar(song, INTRO_BARS + i, top);
         const final = composeBar(song, INTRO_BARS + i, FINAL);
         normalNotes += normal.length;
@@ -206,8 +214,8 @@ describe('composeBar', () => {
     // City: relentless sixteenths and a four-on-the-floor pulse.
     expect(count(city, 'ostinato')).toBe(16);
     expect(count(city, 'lowDrum')).toBe(4);
-    // Space: half as busy, with few drum hits.
-    expect(count(space, 'ostinato')).toBe(8);
+    // Space: broad eighths on the first lap, with few drum hits.
+    expect(composeBar(space, INTRO_BARS + 1, NORMAL).filter((e) => e.layer === 'ostinato')).toHaveLength(8);
     expect(count(space, 'taiko')).toBeLessThan(count(city, 'taiko'));
     expect(count(space, 'lowDrum')).toBe(1);
     // Jungle: the most drums, sticks on the off-beats, voices from early on.
@@ -225,12 +233,143 @@ describe('composeBar', () => {
 
   it('keeps the menu theme calm: no snare, no shaker, soft drums', () => {
     const song = songFor('menu');
-    const loop = Array.from({ length: LOOP_BARS * 2 }, (_, i) => composeBar(song, INTRO_BARS + i, NORMAL)).flat();
+    const loop = Array.from({ length: MENU_FORM.length * SECTION_BARS }, (_, i) => composeBar(song, INTRO_BARS + i, NORMAL)).flat();
     const layers = layersOf(loop);
     expect(layers.has('snare')).toBe(false);
     expect(layers.has('shaker')).toBe(false);
     expect(layers.has('lead')).toBe(true);
     expect(layers.has('brass')).toBe(true);
     expect(song.bpm).toBeLessThan(100);
+  });
+});
+
+/** One eight-bar section as a set of "layer@step:pitch" strings, for comparing arrangements. */
+function sectionNotes(def: SongDef, index: number, options = NORMAL): Set<string> {
+  const out = new Set<string>();
+  bars(def, INTRO_BARS + index * SECTION_BARS, SECTION_BARS, options).forEach((events, bar) => {
+    for (const e of events) out.add(`${e.layer}@${bar * 16 + e.step}:${e.midi}:${e.dur}`);
+  });
+  return out;
+}
+
+/** Share of the notes that two sections do not have in common: 0 = identical, 1 = nothing shared. */
+function difference(a: Set<string>, b: Set<string>): number {
+  let shared = 0;
+  for (const key of a) if (b.has(key)) shared++;
+  return 1 - shared / (a.size + b.size - shared);
+}
+
+describe('form: every eight bars something changes', () => {
+  it('never arranges two neighbouring sections alike, nor a section like the one two before', () => {
+    for (const form of [FORM, FINAL_FORM, MENU_FORM]) {
+      for (let i = 0; i < form.length; i++) {
+        for (const back of [1, 2]) {
+          const a = form[i];
+          const b = form[(i + form.length - back) % form.length];
+          const changes = (['theme', 'drums', 'brass', 'lead', 'stringsUp', 'shift'] as const).filter((key) => a?.[key] !== b?.[key]).length;
+          expect(changes, `section ${i} against ${back} before`).toBeGreaterThanOrEqual(2);
+        }
+      }
+      // The two themes still alternate.
+      form.forEach((a, i) => expect(a.theme).toBe(i % 2 === 0 ? 'A' : 'B'));
+    }
+    expect(FORM_BARS).toBe(64);
+    expect(formFor('menu', false)).toBe(MENU_FORM);
+    expect(formFor('city', true)).toBe(FINAL_FORM);
+    expect(formFor('jungle', false)).toBe(FORM);
+  });
+
+  it('writes audibly different notes in consecutive sections on every lap, for three minutes', () => {
+    for (const def of [CITY, SPACE, JUNGLE]) {
+      for (const options of [NORMAL, { intensity: 1, finalLap: false }, { intensity: 2, finalLap: false }, FINAL]) {
+        // Three minutes at the slowest tempo used by a track is about eleven sections.
+        const sections = Array.from({ length: 12 }, (_, i) => sectionNotes(def, i, options));
+        for (let i = 1; i < sections.length; i++) {
+          expect(difference(sections[i] as Set<string>, sections[i - 1] as Set<string>), `${def.mood} section ${i} vs ${i - 1}`).toBeGreaterThan(0.35);
+          if (i >= 2) expect(difference(sections[i] as Set<string>, sections[i - 2] as Set<string>), `${def.mood} section ${i} vs ${i - 2}`).toBeGreaterThan(0.12);
+        }
+      }
+    }
+  });
+
+  it('opens every section with an impact and a sub drop, and announces it with a riser', () => {
+    for (const def of [CITY, SPACE, JUNGLE]) {
+      const song = buildSong(def);
+      for (let index = 0; index < FORM.length; index++) {
+        const first = composeBar(song, INTRO_BARS + index * SECTION_BARS, NORMAL);
+        expect(first.filter((e) => e.layer === 'impact' && e.step === 0), `${def.mood} section ${index}`).toHaveLength(1);
+        expect(first.filter((e) => e.layer === 'sub' && e.step === 0), `${def.mood} section ${index}`).toHaveLength(1);
+        const risers = bars(def, INTRO_BARS + index * SECTION_BARS, SECTION_BARS).map((events) => events.filter((e) => e.layer === 'riser'));
+        const breakdown = FORM[index]?.drums === 'half' || FORM[index]?.drums === 'build';
+        // Out of a breakdown the riser is a long one over the last two bars; otherwise one bar.
+        expect(risers.map((r) => r.length), `${def.mood} section ${index}`).toEqual(breakdown ? [0, 0, 0, 0, 0, 0, 1, 0] : [0, 0, 0, 0, 0, 0, 0, 1]);
+        expect(risers.flat()[0]?.dur).toBe(breakdown ? 32 : 16);
+      }
+    }
+  });
+
+  it('gives the brass slow swells that grow through a section and run over into the next', () => {
+    const song = buildSong(CITY);
+    const options = { intensity: 1, finalLap: false };
+    const swellSection = FORM.findIndex((a) => a.brass === 'swell');
+    const notes = bars(CITY, INTRO_BARS + swellSection * SECTION_BARS, SECTION_BARS, options).map((events) => events.filter((e) => e.layer === 'brass' && e.voice === 0));
+    // One swell per chord (two bars), each stronger than the last, the final one past the bar line.
+    expect(notes.map((n) => n.length)).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
+    const swells = notes.flat();
+    expect(swells.map((n) => n.dur >= 30)).toEqual([true, true, true, true]);
+    for (let i = 1; i < swells.length; i++) expect(swells[i]?.vel).toBeGreaterThan(swells[i - 1]?.vel as number);
+    expect(swells[3]?.dur).toBeGreaterThan(32);
+    // Every arrangement, whatever its brass part, ends on a swell into the next section.
+    for (let index = 0; index < FORM.length; index++) {
+      const secondLast = composeBar(song, INTRO_BARS + index * SECTION_BARS + SECTION_BARS - 2, { intensity: 3, finalLap: false });
+      const into = secondLast.find((e) => e.layer === 'brass' && e.voice === 0 && e.step === 0);
+      expect(into?.dur, `section ${index}`).toBeGreaterThan(32);
+    }
+    // Accents: short notes on the big drum hits.
+    const stabSection = FORM.findIndex((a) => a.brass === 'stabs');
+    const stabs = composeBar(song, INTRO_BARS + stabSection * SECTION_BARS, { intensity: 3, finalLap: false }).filter((e) => e.layer === 'brass' && e.voice === 0);
+    expect(stabs.length).toBeGreaterThanOrEqual(2);
+    expect(stabs.every((e) => e.dur <= 3)).toBe(true);
+  });
+
+  it('drops to a breakdown and builds back with quarters, eighths and sixteenths', () => {
+    const song = buildSong(CITY);
+    const top = { intensity: 2, finalLap: false };
+    const half = FORM.findIndex((a) => a.drums === 'half');
+    const quiet = composeBar(song, INTRO_BARS + half * SECTION_BARS + 1, top);
+    expect(layersOf(quiet).has('snare')).toBe(false);
+    expect(layersOf(quiet).has('shaker')).toBe(false);
+    expect(quiet.filter((e) => e.layer === 'taiko')).toHaveLength(1);
+    expect(layersOf(quiet).has('ostinato')).toBe(true);
+
+    const build = FORM.findIndex((a) => a.drums === 'build');
+    const hits = bars(CITY, INTRO_BARS + build * SECTION_BARS, SECTION_BARS, top).map((events) => events.filter((e) => e.layer === 'taiko'));
+    expect(hits.slice(4).map((h) => h.length)).toEqual([4, 4, 8, 16]);
+    const climb = hits.slice(4).flat().map((e) => e.vel);
+    for (let i = 1; i < climb.length; i++) expect(climb[i]).toBeGreaterThan(climb[i - 1] as number);
+  });
+
+  it('keeps the string ostinato relentless: sixteenths in the city, filling in on the station as the race heats up', () => {
+    const count = (def: SongDef, index: number, options: typeof NORMAL) =>
+      composeBar(buildSong(def), INTRO_BARS + index * SECTION_BARS + 1, options).filter((e) => e.layer === 'ostinato').length;
+    for (let index = 0; index < FORM.length; index++) {
+      for (const intensity of [0, 1, 2]) expect(count(CITY, index, { intensity, finalLap: false })).toBe(16);
+      expect(count(JUNGLE, index, NORMAL)).toBeGreaterThanOrEqual(9);
+      expect(count(SPACE, index, NORMAL)).toBeGreaterThanOrEqual(8);
+      expect(count(SPACE, index, { intensity: 2, finalLap: false })).toBe(16);
+      expect(count(SPACE, index, FINAL)).toBe(16);
+    }
+  });
+
+  it('puts the low drum on every beat of the final lap and never breaks down there', () => {
+    for (const def of [CITY, SPACE, JUNGLE]) {
+      const song = buildSong(def);
+      for (let bar = INTRO_BARS; bar < INTRO_BARS + FINAL_FORM.length * SECTION_BARS; bar++) {
+        const events = composeBar(song, bar, FINAL);
+        const beats = new Set(events.filter((e) => e.layer === 'lowDrum').map((e) => e.step));
+        for (const beat of [0, 4, 8, 12]) expect(beats.has(beat), `${def.mood} bar ${bar} beat ${beat}`).toBe(true);
+        expect(planBar(song, bar, FINAL).arrangement?.drums).toBe('drive');
+      }
+    }
   });
 });

@@ -8,7 +8,7 @@ import { HALF_DISTANCE, OTHER_GAIN, place, type Placement } from '@/audio/spatia
 import { vec3 } from '@/core/math';
 import type { IWorld } from '@/core/sim';
 import { ROLLABLE_ITEMS } from '@/core/types';
-import { analyze, estimateTempo, tempoRatio } from '../tools/audio-preview/analyze';
+import { analyze, BAND_NAMES, bandShares, estimateTempo, loudnessOverTime, profileDistance, sectionProfiles, tempoRatio } from '../tools/audio-preview/analyze';
 
 describe('createAudio without Web Audio', () => {
   it('returns a silent engine and nothing throws', () => {
@@ -196,5 +196,32 @@ describe('measurement tools', () => {
     const b = analyze(high, high, sampleRate);
     expect(b.high).toBeGreaterThan(0.95);
     expect(b.centroid).toBeGreaterThan(2500);
+  });
+
+  it('sorts energy into the five orchestral bands and follows loudness over time', () => {
+    const sampleRate = 22050;
+    const tone = (hz: number, seconds: number, level = 0.5) => Float32Array.from({ length: sampleRate * seconds }, (_, i) => level * Math.sin((2 * Math.PI * hz * i) / sampleRate));
+    const homes: [number, string][] = [[40, 'sub'], [100, 'drums'], [300, 'brass'], [1200, 'strings'], [6000, 'air']];
+    for (const [hz, band] of homes) {
+      const shares = bandShares(tone(hz, 1), sampleRate);
+      expect(shares[BAND_NAMES.indexOf(band)], `${hz} Hz belongs to ${band}`).toBeGreaterThan(0.9);
+      expect(shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    }
+    const swelling = Float32Array.from([...tone(300, 1, 0.1), ...tone(300, 1, 0.4)]);
+    const loudness = loudnessOverTime(swelling, sampleRate);
+    expect(loudness).toHaveLength(2);
+    expect((loudness[1] as number) / (loudness[0] as number)).toBeCloseTo(4, 1);
+  });
+
+  it('tells a repeated section from a re-arranged one', () => {
+    const sampleRate = 22050;
+    const section = (hz: number, level: number) => Float32Array.from({ length: sampleRate * 2 }, (_, i) => level * Math.sin((2 * Math.PI * hz * i) / sampleRate));
+    // Two identical sections, then the same notes with strings on top, then much quieter drums.
+    const piece = Float32Array.from([...section(100, 0.5), ...section(100, 0.5), ...section(100, 0.5).map((v, i) => v + 0.3 * Math.sin((2 * Math.PI * 1500 * i) / sampleRate)), ...section(100, 0.1)]);
+    const rows = sectionProfiles(piece, sampleRate, 0, 2);
+    expect(rows).toHaveLength(4);
+    expect(profileDistance(rows[1] as number[], rows[0] as number[])).toBeLessThan(0.1);
+    expect(profileDistance(rows[2] as number[], rows[1] as number[])).toBeGreaterThan(1);
+    expect(profileDistance(rows[3] as number[], rows[1] as number[])).toBeGreaterThan(1);
   });
 });

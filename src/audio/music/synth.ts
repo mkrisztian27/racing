@@ -4,8 +4,8 @@
  * Drums are pre-rendered buffers (see samples.ts): one short-lived source per hit.
  */
 import type { Mixer } from '../mixer';
-import type { DrumLayer, NoteEvent } from './compose';
-import { isPitched } from './compose';
+import type { DrumLayer, NoteEvent, PitchedLayer } from './compose';
+import { isPitched, PITCHED_LAYERS } from './compose';
 import { PALETTES, type Palette } from './palette';
 import type { Mood } from './song';
 import { midiToHz } from './theory';
@@ -30,8 +30,26 @@ function osc(ctx: BaseAudioContext, type: OscillatorType | PeriodicWave, detune:
 /** Hits scheduled ahead of time, remembered so a jump in the score can silence them. */
 interface Pending {
   source: AudioScheduledSourceNode | null;
+  /** The hit's own level, so it can be faded when it has to give way. */
+  gain: GainNode | null;
   time: number;
+  end: number;
+  /** Changes every time the slot is reused. */
+  serial: number;
 }
+
+interface Recent {
+  slot: Pending;
+  serial: number;
+}
+
+/**
+ * A drum that is struck again stops ringing: the taiko group from the stroke before last (there are
+ * several drums in it), every other drum from the last. This bounds the number of live sources
+ * however dense the final lap gets.
+ */
+const HITS_PER_DRUM = 2;
+const CHOKE = 0.03;
 
 const PENDING_SLOTS = 48;
 const FINAL_LEVEL = 1.2;
@@ -47,6 +65,11 @@ export class MusicSynth {
   private readonly extra: AudioScheduledSourceNode[] = [];
   private readonly pending: Pending[] = [];
   private pendingAt = 0;
+  /** The last hits of each drum, newest first, for the choke. */
+  private readonly recent = new Map<string, Recent[]>();
+  private serial = 0;
+  /** When each pitched layer's last note ends (audio clock), for counting voices. */
+  private readonly layerEnd: Record<PitchedLayer, number> = { bass: 0, ostinato: 0, brass: 0, pad: 0, choir: 0, lead: 0 };
   /** Final lap: every pitched layer a little louder and brighter. */
   finalLap = false;
 
@@ -78,7 +101,7 @@ export class MusicSynth {
     this.out.connect(mixer.musicIn);
     // Layers send to the hall before `out`, so a fade has to turn down both.
     this.verb.connect(mixer.musicVerb);
-    for (let i = 0; i < PENDING_SLOTS; i++) this.pending.push({ source: null, time: 0 });
+    for (let i = 0; i < PENDING_SLOTS; i++) this.pending.push({ source: null, gain: null, time: 0, end: 0, serial: -1 });
 
     // --- strings: three saws, one an octave up, through a filter that snaps open on each note ---
     this.stringFilter = ctx.createBiquadFilter();
@@ -178,8 +201,13 @@ export class MusicSynth {
     this.leadOscs.push(this.keep(osc(ctx, 'sawtooth', -5, this.leadFilter)), this.keep(osc(ctx, 'sawtooth', 6, this.leadFilter)), this.keep(osc(ctx, 'triangle', -1200, leadLow)));
 
     const now = ctx.currentTime;
-    for (const o of this.sources) o.start(now);
+    for (const o of this.sources) {
+      mixer.track(o);
+      o.start(now);
+    }
+    mixer.track(breath);
     breath.start(now);
+    mixer.live.musicPieces++;
   }
 
   private keep(o: OscillatorNode): OscillatorNode {
@@ -212,6 +240,7 @@ export class MusicSynth {
       else this.hit(ev.layer, time, level, ev.voice);
       return;
     }
+    this.layerEnd[ev.layer] = time + dur;
     switch (ev.layer) {
       case 'ostinato': {
         for (const o of this.stringOscs) o.frequency.setValueAtTime(hz, time);
@@ -232,9 +261,11 @@ export class MusicSynth {
         const oscs = this.brassOscs[ev.voice % 3] as OscillatorNode[];
         for (const o of oscs) o.frequency.setTargetAtTime(hz, time, 0.02);
         if (ev.voice === 0) {
-          // The swell: loudness and brightness rise together over most of the note.
-          swell(this.brassGain.gain, time, level, dur * 0.55, dur * 0.8, 0.35);
-          swell(this.brassFilter.frequency, time, (350 + p.brassOpen * ev.vel) * bright, dur * 0.7, dur * 0.8, 0.4, 240);
+          // The swell: loudness and brightness rise together over most of the note. Short notes are
+          // accents: they speak at once and are gone before the next one.
+          const accent = dur < 0.6;
+          swell(this.brassGain.gain, time, level, accent ? 0.03 : dur * 0.55, dur * 0.8, accent ? 0.12 : 0.35);
+          swell(this.brassFilter.frequency, time, (350 + p.brassOpen * ev.vel) * bright, accent ? 0.05 : dur * 0.7, dur * 0.8, accent ? 0.15 : 0.4, 240);
         }
         break;
       }
@@ -258,11 +289,51 @@ export class MusicSynth {
     }
   }
 
-  private remember(source: AudioScheduledSourceNode, time: number): void {
+  private remember(source: AudioScheduledSourceNode, gain: GainNode, time: number, seconds: number): Pending {
     const slot = this.pending[this.pendingAt] as Pending;
     slot.source = source;
+    slot.gain = gain;
     slot.time = time;
+    slot.end = time + seconds;
+    slot.serial = this.serial++;
     this.pendingAt = (this.pendingAt + 1) % PENDING_SLOTS;
+    return slot;
+  }
+
+  /** Fades out the hit of `layer` from `HITS_PER_DRUM` strokes ago as the new one lands at `time`. */
+  private choke(layer: string, hit: Pending, time: number): void {
+    let list = this.recent.get(layer);
+    if (!list) {
+      list = [];
+      for (let i = 0; i < HITS_PER_DRUM; i++) list.push({ slot: hit, serial: -1 });
+      this.recent.set(layer, list);
+    }
+    const oldest = list[layer === 'taiko' ? HITS_PER_DRUM - 1 : 0] as Recent;
+    const old = oldest.slot;
+    // Slots are reused: only touch this one while it still holds that older hit.
+    if (old.serial === oldest.serial && old.source && old.gain && old.time < time && old.end > time) {
+      old.gain.gain.setTargetAtTime(0, time, CHOKE);
+      try {
+        old.source.stop(time + CHOKE * 4);
+      } catch {
+        // Already stopped.
+      }
+      old.end = time + CHOKE * 4;
+    }
+    for (let i = HITS_PER_DRUM - 1; i > 0; i--) {
+      (list[i] as Recent).slot = (list[i - 1] as Recent).slot;
+      (list[i] as Recent).serial = (list[i - 1] as Recent).serial;
+    }
+    (list[0] as Recent).slot = hit;
+    (list[0] as Recent).serial = hit.serial;
+  }
+
+  /** How many parts of the score are sounding at `now`: pitched layers plus live drum hits. */
+  voices(now: number): number {
+    let n = 0;
+    for (const layer of PITCHED_LAYERS) if (this.layerEnd[layer] > now) n++;
+    for (const slot of this.pending) if (slot.source && slot.time <= now && slot.end > now) n++;
+    return n;
   }
 
   private hit(layer: Exclude<DrumLayer, 'riser'>, time: number, level: number, tune: number): void {
@@ -281,8 +352,10 @@ export class MusicSynth {
       toHall.gain.value = send;
       gain.connect(toHall).connect(this.verb);
     }
+    this.mixer.track(source);
     source.start(time);
-    this.remember(source, time);
+    const seconds = (source.buffer as AudioBuffer).duration / source.playbackRate.value;
+    this.choke(layer, this.remember(source, gain, time, seconds), time);
   }
 
   /** Filtered noise sweeping upwards and getting louder, cut off at the bar line. */
@@ -305,9 +378,23 @@ export class MusicSynth {
     const toHall = ctx.createGain();
     toHall.gain.value = this.palette.verb.riser ?? 0;
     gain.connect(toHall).connect(this.verb);
+    this.mixer.track(source);
     source.start(time);
     source.stop(time + dur + 0.02);
-    this.remember(source, time);
+    this.remember(source, gain, time, dur + 0.02);
+  }
+
+  /** A riser and an accelerating drum roll filling `dur` seconds before the score lands somewhere new. */
+  windUp(time: number, dur: number): void {
+    const p = this.palette;
+    this.riser(time, dur, p.level.riser * 1.6);
+    const hits = 7;
+    for (let i = 0; i < hits; i++) {
+      // Closer and closer together, higher and louder.
+      const at = time + dur * Math.sqrt(i / hits);
+      this.hit('taiko', at, p.level.taiko * (0.45 + 0.5 * (i / (hits - 1))), i);
+      if (i >= 3) this.hit('snare', at, p.level.snare * (0.4 + 0.1 * i), 0);
+    }
   }
 
   /** Silences everything scheduled from `time` on, ready for the score to jump somewhere else. */
@@ -320,6 +407,7 @@ export class MusicSynth {
           // Already stopped.
         }
         slot.source = null;
+        slot.gain = null;
       }
     }
     const gains = [this.stringGain, this.bassGain, this.brassGain, this.padGain, this.choirGain, this.leadGain];
@@ -353,12 +441,15 @@ export class MusicSynth {
         }
       }
       slot.source = null;
+      slot.gain = null;
     }
+    this.recent.clear();
     const last = this.sources[0];
     if (last) {
       last.onended = () => {
         this.out.disconnect();
         this.verb.disconnect();
+        this.mixer.live.musicPieces--;
       };
     }
   }

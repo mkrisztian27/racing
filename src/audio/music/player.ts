@@ -10,6 +10,11 @@ import { MusicSynth } from './synth';
 
 /** How far ahead of the audio clock notes are scheduled. Covers a slow frame or a late timer. */
 const LOOK_AHEAD = 0.3;
+/**
+ * The final lap does not cut in: the score stops, a riser and a drum roll wind up for this long,
+ * and the new arrangement lands on its impact. Matches the pickup of the final-lap fanfare.
+ */
+export const FINAL_WIND_UP = 0.42;
 
 export class MusicPlayer {
   readonly synth: MusicSynth;
@@ -78,15 +83,16 @@ export class MusicPlayer {
     this.finalLap = on;
     this.synth.finalLap = on;
     if (this.inIntro) this.loadBar();
-    else this.jumpTo(sectionStart(this.bar));
+    else this.jumpTo(sectionStart(this.bar), on ? FINAL_WIND_UP : 0);
   }
 
-  private jumpTo(bar: number): void {
+  private jumpTo(bar: number, windUp = 0): void {
     const now = this.mixer.ctx.currentTime + 0.04;
     this.synth.flush(now);
+    if (windUp > 0) this.synth.windUp(now, windUp);
     this.bar = bar;
     this.step = 0;
-    this.nextTime = now;
+    this.nextTime = now + windUp;
     this.loadBar();
     this.pump();
   }

@@ -7,7 +7,7 @@ import { Rng } from '@/core/rng';
 
 const TAU = Math.PI * 2;
 
-export type SampleName = 'taiko' | 'lowDrum' | 'snare' | 'hat' | 'shaker' | 'clack' | 'impact' | 'noise';
+export type SampleName = 'taiko' | 'lowDrum' | 'snare' | 'hat' | 'shaker' | 'clack' | 'impact' | 'sub' | 'noise';
 
 /** One-pole low-pass coefficient for a cutoff in Hz. */
 function lpCoef(cutoff: number, sampleRate: number): number {
@@ -130,6 +130,24 @@ function impact(sampleRate: number): Float32Array {
   return fadeOut(normalize(data, 0.95), 2048);
 }
 
+/**
+ * The floor dropping away under a section change: a pure tone sliding from the bottom of the drums
+ * down to the edge of hearing. Felt more than heard on big speakers; phones simply lose it, which
+ * is why it carries a quiet second harmonic that small speakers can still show.
+ */
+function subDrop(sampleRate: number): Float32Array {
+  const data = new Float32Array(Math.floor(sampleRate * 2.2));
+  let phase = 0;
+  for (let i = 0; i < data.length; i++) {
+    const t = i / sampleRate;
+    const f = 36 + 62 * Math.exp(-t / 0.35);
+    phase += (TAU * f) / sampleRate;
+    const env = Math.min(1, t / 0.012) * Math.exp(-t / 0.75);
+    data[i] = (Math.sin(phase) + 0.18 * Math.sin(2 * phase)) * env;
+  }
+  return fadeOut(normalize(data, 0.9), 2048);
+}
+
 function whiteNoise(sampleRate: number, seconds: number): Float32Array {
   const rng = new Rng(3);
   const data = new Float32Array(Math.floor(sampleRate * seconds));
@@ -153,12 +171,14 @@ export function renderSample(name: SampleName, sampleRate: number): Float32Array
       return clack(sampleRate);
     case 'impact':
       return impact(sampleRate);
+    case 'sub':
+      return subDrop(sampleRate);
     case 'noise':
       return whiteNoise(sampleRate, 2);
   }
 }
 
-export const SAMPLE_NAMES: readonly SampleName[] = ['taiko', 'lowDrum', 'snare', 'hat', 'shaker', 'clack', 'impact', 'noise'];
+export const SAMPLE_NAMES: readonly SampleName[] = ['taiko', 'lowDrum', 'snare', 'hat', 'shaker', 'clack', 'impact', 'sub', 'noise'];
 
 /**
  * A large hall as an impulse response: a short gap, a few early echoes, then noise that dies away

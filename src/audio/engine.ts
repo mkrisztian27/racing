@@ -34,6 +34,12 @@ const CROSS_FADE = 1.2;
 const PUMP_MS = 60;
 /** Intensity comes from the lap; the final lap has its own switch. */
 const MAX_LAP_INTENSITY = 2;
+/** Things sounding at once, over everything: what a phone mixes without dropping frames. */
+export const VOICE_BUDGET = 24;
+/** Effects are never squeezed below this many, however busy the score is. */
+const MIN_EFFECTS = 3;
+/** The score is counted as at least this many voices: it may grow denser after an effect was let in. */
+const SCORE_RESERVE = 12;
 
 /** Internals for the preview page and the browser tests. */
 export interface AudioDebug {
@@ -41,6 +47,10 @@ export interface AudioDebug {
   readonly mixer: Mixer | null;
   readonly player: MusicPlayer | null;
   readonly sfx: SfxPlayer | null;
+  /** Sources started and not yet ended, and pieces of music alive: must not grow from race to race. */
+  live(): { sources: number; musicPieces: number };
+  /** Things sounding at once: effects, continuous race sounds and the parts of the score. */
+  voices(): number;
 }
 
 export type WebAudioEngine = AudioEngine & { readonly debug: AudioDebug };
@@ -68,19 +78,49 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   let hidden = false;
   let warned = false;
 
+  function report(what: string, error: unknown): void {
+    if (warned) return;
+    warned = true;
+    console.warn(`audio: ${what} failed`, error);
+  }
+
   function guard(what: string, run: () => void): void {
     if (broken) return;
     try {
       run();
     } catch (error) {
-      if (!warned) {
-        warned = true;
-        console.warn(`audio: ${what} failed`, error);
-      }
+      report(what, error);
     }
   }
 
+  /** The per-frame work. A plain function, so update() allocates nothing (no closure per frame). */
+  function tick(world: IWorld | null, localKart: number, dt: number): void {
+    loops?.update(world, localKart, dt);
+    if (!player) return;
+    if (world) {
+      if (world.phase !== 'countdown') {
+        // Covers a missed countdown event (joined late, tab was hidden at GO).
+        player.go();
+      } else if (!player.waitingForGo && wanted !== 'menu' && world.time < -0.5) {
+        // A rematch on the same track: the piece is still where the last race left it.
+        playingKey = '';
+        finalLap = false;
+        startMusic();
+      }
+      const kart = world.karts[localKart];
+      // Across the line the score winds down to its first-lap arrangement under the results.
+      if (kart) player?.setIntensity(kart.finished ? 0 : clamp(kart.lap - 1, 0, MAX_LAP_INTENSITY));
+    }
+    player?.pump();
+  }
+
   const running = () => ctx !== null && ctx.state === 'running';
+  /** The score and the continuous race sounds: everything but the one-shot effects. */
+  const backgroundVoices = () => (ctx && loops ? loops.audible() + (player ? player.synth.voices(ctx.currentTime) : 0) : 0);
+  const effectBudget = () => {
+    const score = ctx && player ? Math.max(SCORE_RESERVE, player.synth.voices(ctx.currentTime)) : 0;
+    return Math.max(MIN_EFFECTS, VOICE_BUDGET - score - (loops ? loops.audible() : 0));
+  };
 
   function wake(): void {
     if (!ctx || hidden || ctx.state === 'running' || ctx.state === 'closed') return;
@@ -114,6 +154,7 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       mixer.setVolumes(musicVolume, sfxVolume);
       sfx = new SfxPlayer(mixer);
       loops = new RaceLoops(mixer, sfx);
+      sfx.budget = effectBudget;
     } catch (error) {
       broken = true;
       console.warn('audio: could not start, continuing without sound', error);
@@ -131,17 +172,22 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     startMusic();
   }
 
+  /** iOS 17+: without this the ring/silent switch mutes the whole game (mobile-web note 10). */
+  function claimPlayback(): void {
+    if (typeof navigator === 'undefined') return;
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (!session || session.type === 'playback') return;
+    try {
+      session.type = 'playback';
+    } catch {
+      // Older Safari: the property exists but rejects the value.
+    }
+  }
+
   function unlock(): void {
     guard('unlock', () => {
-      // iOS: without this the ring/silent switch mutes the whole game.
-      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-      if (session && session.type !== 'playback') {
-        try {
-          session.type = 'playback';
-        } catch {
-          // Older Safari: the property exists but rejects the value.
-        }
-      }
+      // Again on every unlock: iOS may hand the session back to "auto" after an interruption.
+      claimPlayback();
       build();
       wake();
     });
@@ -185,25 +231,12 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       });
     },
     update(world, localKart, dt) {
-      if (!running()) return;
-      guard('update', () => {
-        loops?.update(world, localKart, dt);
-        if (!player) return;
-        if (world) {
-          if (world.phase !== 'countdown') {
-            // Covers a missed countdown event (joined late, tab was hidden at GO).
-            player.go();
-          } else if (!player.waitingForGo && wanted !== 'menu' && world.time < -0.5) {
-            // A rematch on the same track: the piece is still where the last race left it.
-            playingKey = '';
-            finalLap = false;
-            startMusic();
-          }
-          const kart = world.karts[localKart];
-          if (kart) player.setIntensity(clamp(kart.lap - 1, 0, MAX_LAP_INTENSITY));
-        }
-        player.pump();
-      });
+      if (broken || !running()) return;
+      try {
+        tick(world, localKart, dt);
+      } catch (error) {
+        report('update', error);
+      }
     },
     suspend() {
       hidden = true;
@@ -228,6 +261,8 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       get sfx() {
         return sfx;
       },
+      voices: () => (sfx ? sfx.kit.active() + backgroundVoices() : 0),
+      live: () => ({ sources: mixer?.live.sources ?? 0, musicPieces: mixer?.live.musicPieces ?? 0 }),
     },
   };
 

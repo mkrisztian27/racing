@@ -11,16 +11,18 @@ import type { SimEvent } from '@/core/sim';
 import type { MusicDef } from '@/core/track';
 import { Item, type ItemId } from '@/core/types';
 import type { UiSound } from '@/core/view';
-import { analyze, powerSpectrum, type AudioStats } from './analyze';
+import { FINAL_TEMPO, INTRO_BARS, SECTION_BARS, STEPS_PER_BAR } from '@/audio/music/compose';
+import { getTrackDef } from '@/tracks';
+import { analyze, bandShares, loudnessOverTime, monoOf, powerSpectrum, profileDistance, sectionProfiles, type AudioStats } from './analyze';
 import { makeFakeWorld, seekerChasing } from './fake-world';
 
 type ThemeName = 'city' | 'space' | 'jungle' | 'menu';
 
-/** Example definitions, one per mood. Tracks bring their own MusicDef; these show the range. */
+/** The scores of the three tracks as the game plays them, and the menu theme. */
 const THEMES: Record<ThemeName, MusicDef | 'menu'> = {
-  city: { bpm: 132, root: 38, scale: 'minor', mood: 'city', seed: 7 },
-  space: { bpm: 92, root: 36, scale: 'dorian', mood: 'space', seed: 19 },
-  jungle: { bpm: 116, root: 40, scale: 'phrygian', mood: 'jungle', seed: 31 },
+  city: getTrackDef('megacity').music,
+  space: getTrackDef('orbital').music,
+  jungle: getTrackDef('alien').music,
   menu: 'menu',
 };
 
@@ -240,15 +242,39 @@ function draw(left: Float32Array, right: Float32Array, sampleRate: number): void
   }
 }
 
-async function renderTheme(name: ThemeName, seconds = 20, options: OfflineOptions = {}): Promise<AudioStats> {
+/** What analyze() finds, plus the shape of the score: bands, loudness second by second, section against section. */
+interface ThemeStats extends AudioStats {
+  /** Share of the energy: sub (below 60 Hz), low drums (to 150), brass (to 600), strings (to 3 kHz), air. */
+  bands: number[];
+  /** RMS of every second. */
+  loudness: number[];
+  /** For each eight-bar section after the first: how far it is from the one before (dB; 0 = a repeat). */
+  sectionChange: number[];
+  /** The same against the section two back, which is where a plain A-B loop would repeat. */
+  sectionChangeTwoBack: number[];
+}
+
+async function renderTheme(name: ThemeName, seconds = 20, options: OfflineOptions = {}): Promise<ThemeStats> {
   const buffer = await renderMusicOffline(THEMES[name], seconds, options);
   const left = buffer.getChannelData(0);
   const right = buffer.getChannelData(1);
-  const stats = analyze(left, right, buffer.sampleRate);
+  const mono = monoOf(left, right);
+  const theme = THEMES[name];
+  const bpm = (theme === 'menu' ? 84 : theme.bpm) * (options.finalLap ? FINAL_TEMPO : 1);
+  const barSeconds = (60 / bpm / 4) * STEPS_PER_BAR;
+  const profiles = sectionProfiles(mono, buffer.sampleRate, 0.05 + (options.skipIntro ? 0 : INTRO_BARS * barSeconds), SECTION_BARS * barSeconds);
+  const stats: ThemeStats = {
+    ...analyze(left, right, buffer.sampleRate),
+    bands: bandShares(mono, buffer.sampleRate),
+    loudness: loudnessOverTime(mono, buffer.sampleRate),
+    sectionChange: profiles.slice(1).map((row, i) => profileDistance(row, profiles[i] as number[])),
+    sectionChangeTwoBack: profiles.slice(2).map((row, i) => profileDistance(row, profiles[i] as number[])),
+  };
   draw(left, right, buffer.sampleRate);
   if (statsBox) {
     const label = options.finalLap ? `${name} (final lap)` : `${name}, lap ${(options.intensity ?? 0) + 1}`;
-    const lines = Object.entries(stats).map(([key, value]) => `${key}: ${(value as number).toFixed(3)}`);
+    const show = (value: number | number[]) => (Array.isArray(value) ? value.map((v) => v.toFixed(2)).join(' ') : value.toFixed(3));
+    const lines = Object.entries(stats).map(([key, value]) => `${key}: ${show(value as number | number[])}`);
     statsBox.textContent = `${label}\n${lines.join('   ')}`;
   }
   return stats;
