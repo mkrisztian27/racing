@@ -3,8 +3,8 @@
  *
  * A guest simulates only its own kart. It mirrors the room from the host, keeps an estimate of
  * the host's clock, sends its kart and its gameplay events, and shows everyone else from what the
- * host relays. If the host goes quiet it says so, tries once to reconnect with its rejoin token,
- * and otherwise closes with 'host-left'. Like the host session it runs on update() and the
+ * host relays. If the host goes quiet it says so, keeps trying for a while to reconnect with its
+ * rejoin token, and otherwise closes with 'host-left'. Like the host session it runs on update() and the
  * per-tick hooks, not on timers (the one exception: getting in — the wait for the first welcome,
  * and trying again while the room does not answer — when there is no session to update yet).
  */
@@ -51,6 +51,21 @@ export interface GuestSessionOptions {
   onStatus?: (status: NetStatus) => void;
   /** Runs `fn` after `ms` and returns a way to call it off. Defaults to setTimeout. */
   timer?: (fn: () => void, ms: number) => () => void;
+  /**
+   * Which generations of the room to knock on (see Transport.host). Default: the address in the
+   * share link, generation 0.
+   */
+  generations?: number[];
+  /**
+   * Generations to knock on as well when the first do not open quickly or at all: the host may
+   * have changed since the link was made. Default: the next few after the share link's; none
+   * when `generations` is given.
+   */
+  alsoTry?: number[];
+  /** How long the first knock gets before the others start, ms. */
+  probeDelayMs?: number;
+  /** Re-joining after a host handover: the player id this device had in the room. */
+  seat?: string;
 }
 
 /** Failures of a join that mean "nobody there (yet)": worth another try. */
@@ -77,7 +92,9 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   kicked: 'The host removed you from this room.',
   closed: 'That race has ended.',
 };
-const HOST_LEFT_TEXT = 'Host connection lost.';
+/** The closing message when the host was lost without a goodbye (it may still be there). */
+export const HOST_LOST_TEXT = 'Host connection lost.';
+const HOST_LEFT_TEXT = HOST_LOST_TEXT;
 const SNAPSHOT_EVERY = Math.max(1, Math.round(TICK_RATE / NET.snapshotHz));
 /** A returning player takes the wheel once the world has caught up to within this of the present, s. */
 const TAKEOVER_FRESH = 0.5;
@@ -94,6 +111,8 @@ interface Race {
   ended: boolean;
   /** Our kart is still driven by the host's computer driver; we take over once in step with it. */
   takeover: boolean;
+  /** When the wait to take over began (this device's clock). */
+  takeoverSince: number;
   /** Laps and finishes already applied, so a replay after a reconnect does not repeat them. */
   seen: Set<string>;
 }
@@ -121,7 +140,9 @@ export function createGuest(
   const scratch = makeKartNetState();
 
   let link: Link | null = null;
-  let myId = '';
+  let myId = options.seat ?? '';
+  /** The generation of the room we got into: a reconnect goes to the same host. */
+  let joinedGen = 0;
   let room: LobbyState | null = null;
   let race: Race | null = null;
   let world: IWorld | null = null;
@@ -137,9 +158,13 @@ export function createGuest(
   let lastPing = -Infinity;
   let burst = 0;
   let lastHousekeeping = -Infinity;
-  /** Deadline of the reconnect attempt under way, or 0. */
+  /** Deadline of the reconnecting under way, or 0. */
   let reconnectUntil = 0;
-  let reconnectSpent = false;
+  /** While reconnecting: when to knock again if no connection has come of the last knock. */
+  let nextKnockAt = 0;
+  let knocks = 0;
+  /** When this device last noticed that it had been frozen for a while (its own clock). */
+  let frozeAt = -Infinity;
   let closed = false;
   /** Set while the join is under way: how to finish it, and how to call off its timer. */
   let settle: {
@@ -207,34 +232,66 @@ export function createGuest(
     handlers.closed?.(reason, message);
   };
 
-  /** The connection is gone or silent: one attempt to get back in with the token, then give up. */
-  const lost = (): void => {
-    if (closed) return;
-    if (settle || reconnectSpent) return close('host-left', HOST_LEFT_TEXT);
-    reconnectSpent = true;
-    unbind();
-    clock.reset();
-    const until = (reconnectUntil = now() + NET.reconnectMs);
-    status.state = 'reconnecting';
-    tellStatus();
-    transport.join(roomCode).then(
+  /**
+   * One knock on the host's door while reconnecting. A knock that is turned away is repeated
+   * soon; one that gets no answer at all is followed by another after a while (a connection
+   * between two browsers sometimes simply fails to form, and the next one works).
+   */
+  const knockAgain = (): void => {
+    const until = reconnectUntil;
+    const mine = ++knocks;
+    nextKnockAt = now() + NET.reconnectKnockMs;
+    transport.join(roomCode, joinedGen).then(
       (l) => {
-        if (closed || reconnectUntil !== until) l.close();
+        if (closed || reconnectUntil !== until || link) l.close();
         else bind(l);
       },
       () => {
-        if (!closed && reconnectUntil === until) close('host-left', HOST_LEFT_TEXT);
+        if (closed || reconnectUntil !== until || link || mine !== knocks) return;
+        nextKnockAt = Math.min(nextKnockAt, now() + NET.reconnectRetryMs);
       },
     );
+  };
+
+  /**
+   * The connection is gone or silent: keep trying to get back in with the token for a while
+   * (the host may be fine and only this device's connection broke), then give up.
+   */
+  const lost = (): void => {
+    if (closed) return;
+    if (settle) return close('host-left', HOST_LEFT_TEXT);
+    unbind();
+    // Already reconnecting (the connection just made broke again): the next knock is due soon.
+    if (reconnectUntil !== 0) {
+      nextKnockAt = Math.min(nextKnockAt, now() + NET.reconnectRetryMs);
+      return;
+    }
+    clock.reset();
+    reconnectUntil = now() + NET.reconnectMs;
+    status.state = 'reconnecting';
+    tellStatus();
+    knockAgain();
   };
 
   // ---- races ------------------------------------------------------------------------------------
 
   const ownControl = (): KartControl => (options.autopilot ? 'ai' : 'local');
 
+  /** Our kart is the host's to drive until we are in step with it (see beforeStep). */
+  const waitToTakeOver = (): void => {
+    if (!race || race.myKart < 0 || race.takeover) return;
+    race.takeover = true;
+    race.takeoverSince = now();
+    world?.setControl(race.myKart, 'remote');
+    remote.forget(race.myKart);
+  };
+
   const tellGo = (): void => {
     if (!race || !race.loaded || race.goAt === 0 || race.goTold) return;
     race.goTold = true;
+    // Loaded long after GO (a slow device): the race began without us and the host's computer
+    // driver has our kart. Driving it from the grid now would drag it back there for everyone.
+    if (now() + clock.offset - race.goAt > NET.lateStartMs) waitToTakeOver();
     handlers.raceGo?.(race.goAt);
   };
 
@@ -264,6 +321,7 @@ export function createGuest(
       goTold: false,
       ended: false,
       takeover,
+      takeoverSince: now(),
       seen: new Set(),
     };
     world = null;
@@ -289,8 +347,15 @@ export function createGuest(
       if (resume.kart !== race.myKart) {
         if (race.myKart >= 0) world.setControl(race.myKart, 'remote');
         race.myKart = resume.kart;
+        race.takeover = false;
       }
       if (race.goAt === 0 && resume.goAt !== 0) race.goAt = resume.goAt;
+      // Unless it was this device that stood still (a locked phone, a blocked page) while the
+      // host's computer driver drove on: then our picture of our own kart is the stale one, and
+      // we take the kart from where the host has it instead of dragging it back.
+      const behind =
+        race.goAt !== 0 && (now() + clock.offset - race.goAt) / 1000 - world.time > TAKEOVER_FRESH;
+      if (resume.driven && race.myKart >= 0 && (behind || now() - frozeAt < NET.frozeMemoryMs)) waitToTakeOver();
       tellGo();
       return;
     }
@@ -333,7 +398,9 @@ export function createGuest(
           unbind();
           reject(new JoinRejected(msg.reason));
         } else {
-          close(msg.reason === 'kicked' ? 'kicked' : 'host-left', REJECT_TEXT[msg.reason]);
+          // The host is there and will not have us back (the room filled up, the versions differ):
+          // that is not a host that left, and no reason to look for another one.
+          close(msg.reason === 'kicked' ? 'kicked' : 'error', REJECT_TEXT[msg.reason]);
         }
         break;
       case 'room':
@@ -391,7 +458,6 @@ export function createGuest(
     burst = NET.syncBurst - 1;
     ping();
     reconnectUntil = 0;
-    reconnectSpent = false;
     status.state = 'online';
     status.error = null;
     status.hostSilent = false;
@@ -414,21 +480,39 @@ export function createGuest(
   const housekeeping = (): void => {
     if (closed || settle) return;
     const t = now();
+    const gap = lastHousekeeping === -Infinity ? 0 : t - lastHousekeeping;
     lastHousekeeping = t;
     deliverInit();
     deliverEnd();
     if (reconnectUntil !== 0) {
-      if (t >= reconnectUntil) close('host-left', HOST_LEFT_TEXT);
+      // A knock that got through and is waiting for its welcome is given a little longer.
+      if (t >= reconnectUntil + (link ? NET.reconnectGraceMs : 0)) close('host-left', HOST_LEFT_TEXT);
+      else if (!link && t >= nextKnockAt) knockAgain();
       return;
     }
+    // A host that is loading its track can say nothing until that is done (a slow phone takes
+    // seconds): between "load this race" and GO it is given the whole loading time.
+    const loading = race !== null && !race.ended && race.goAt === 0;
+    if (gap >= NET.frozenMs) {
+      // It was this device that stood still, not the host that went quiet.
+      frozeAt = t;
+      // Long enough for the host to have given our kart to its computer driver: ask for it back
+      // at once. Otherwise listen for a moment before judging the host by a silence of our own.
+      if (gap >= NET.guestGoneMs + 500 && !loading) return lost();
+      lastHeard = Math.max(lastHeard, t - (NET.hostGoneMs - NET.frozenMs));
+      ping();
+    }
     const silence = t - lastHeard;
-    if (silence >= NET.hostGoneMs) return lost();
+    if (silence >= (loading ? NET.loadTimeoutMs + NET.loadSilenceExtraMs : NET.hostGoneMs)) return lost();
     const silent = silence >= NET.hostSilentMs;
     if (silent !== status.hostSilent) {
       status.hostSilent = silent;
       tellStatus();
     }
-    if (t - lastPing >= NET.heartbeatMs) ping();
+    // Housekeeping runs every quarter to half second: ask a little early rather than one round
+    // late, so that the host never hears less than once a second from a guest that is there
+    // (it takes a seat for abandoned after 1.5 s of quiet when its token turns up again).
+    if (t - lastPing >= NET.heartbeatMs - 300) ping();
   };
 
   const onPageHide = (): void => {
@@ -507,7 +591,15 @@ export function createGuest(
       remote.apply(world);
       if (race.takeover && race.myKart >= 0) {
         const seen = remote.latestTime(race.myKart);
-        if (seen !== undefined && Math.abs(world.time - seen) < TAKEOVER_FRESH) {
+        // No sign of our kart from the host for this long, with the connection up: the host is
+        // not driving it after all, so nobody is. Take it as it stands.
+        const connected = link !== null && reconnectUntil === 0;
+        const nobody = seen === undefined && connected && now() - race.takeoverSince > NET.takeoverWaitMs;
+        // In step: connected, the world has caught up with the race clock, and what the host
+        // last said of our kart is from this moment (not something heard before a gap).
+        const present = (now() + clock.offset - race.goAt) / 1000 - world.time < TAKEOVER_FRESH;
+        const inStep = connected && present && seen !== undefined && Math.abs(world.time - seen) < TAKEOVER_FRESH;
+        if (nobody || inStep) {
           race.takeover = false;
           world.setControl(race.myKart, ownControl());
           remote.forget(race.myKart);
@@ -516,8 +608,11 @@ export function createGuest(
     },
     afterStep() {
       if (!world || !race || race.ended) return;
-      for (const ev of world.drainNetEvents()) send({ t: 'ev', raceId: race.raceId, ev });
-      const mine = race.takeover ? undefined : world.karts[race.myKart];
+      // Until the host has welcomed us back it has no use for what we say of our kart — and our
+      // first word of it would make its computer driver let go before we know whether to drive.
+      const away = reconnectUntil !== 0;
+      for (const ev of world.drainNetEvents()) if (!away) send({ t: 'ev', raceId: race.raceId, ev });
+      const mine = race.takeover || away ? undefined : world.karts[race.myKart];
       if (mine && mine.control !== 'remote' && race.goAt !== 0 && world.tick % SNAPSHOT_EVERY === 0) {
         const packet = encodeSnapshots(race.raceId, [
           { kart: mine.id, time: world.time, state: world.getNetState(mine.id, scratch) },
@@ -530,6 +625,33 @@ export function createGuest(
       housekeeping();
     },
   };
+
+  const primary = options.generations && options.generations.length > 0 ? options.generations : [0];
+  const extra =
+    options.alsoTry ?? (options.generations ? [] : Array.from({ length: NET.probeSpan }, (_, i) => i + 1));
+  const probeDelayMs = Math.max(0, options.probeDelayMs ?? NET.probeDelayMs);
+
+  /** Knocks on several addresses of the room at once: the first to open wins, the others are let go. */
+  const knock = (gens: readonly number[]): Promise<{ link: Link; gen: number }> =>
+    new Promise((resolveKnock, rejectKnock) => {
+      let left = gens.length;
+      let won = false;
+      let answer: unknown = null;
+      gens.forEach((gen, i) => {
+        transport.join(roomCode, gen).then(
+          (l) => {
+            if (won) return l.close();
+            won = true;
+            resolveKnock({ link: l, gen });
+          },
+          (raw: unknown) => {
+            // What the first address said is the answer, if all of them fail.
+            if (i === 0 || answer === null) answer = raw;
+            if (--left === 0 && !won) rejectKnock(answer);
+          },
+        );
+      });
+    });
 
   return new Promise<NetSession>((resolve, reject) => {
     const retryMs = Math.max(1, options.joinRetryMs ?? NET.joinRetryMs);
@@ -588,17 +710,50 @@ export function createGuest(
         patience,
       );
       settle = { resolve, reject, cancel };
-      transport.join(roomCode).then(
-        (l) => {
-          if (closed || settle?.cancel !== cancel) return l.close();
-          page.addEventListener?.('pagehide', onPageHide);
-          bind(l);
-        },
-        (raw: unknown) => {
-          if (settle?.cancel !== cancel) return;
-          missed(raw instanceof Error ? raw : new TransportError('unreachable', String(raw)));
-        },
-      );
+      const mine = (): boolean => settle?.cancel === cancel;
+      let done = false;
+      /** When the other generations were knocked on (-1: not yet); `probeFailed`: none of them is there. */
+      let probedAt = extra.length === 0 ? -Infinity : -1;
+      let probeFailed = extra.length === 0;
+      let firstAnswer: Error | null = null;
+      const win = (found: { link: Link; gen: number }): void => {
+        if (closed || done || !mine()) return found.link.close();
+        done = true;
+        cancelProbe();
+        joinedGen = found.gen;
+        page.addEventListener?.('pagehide', onPageHide);
+        bind(found.link);
+      };
+      /** The address in the link has said no. Once the others have had their chance too, so has the attempt. */
+      const lose = (): void => {
+        if (done || closed || !mine() || !firstAnswer) return;
+        const owed = probeFailed ? 0 : probedAt + probeDelayMs - now();
+        if (owed > 0) {
+          cancelProbe = timer(lose, owed);
+          return;
+        }
+        done = true;
+        missed(firstAnswer);
+      };
+      // The address in the link first. If it is slow or dead, the room may have changed hosts:
+      // look at its next generations as well.
+      const startProbe = (): void => {
+        if (probedAt !== -1 || done || closed || !mine()) return;
+        probedAt = now();
+        knock(extra).then(win, () => {
+          probeFailed = true;
+          lose();
+        });
+      };
+      let cancelProbe = extra.length > 0 && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
+      knock(primary).then(win, (raw: unknown) => {
+        if (!mine()) return;
+        firstAnswer = raw instanceof Error ? raw : new TransportError('unreachable', String(raw));
+        cancelProbe();
+        startProbe();
+        lose();
+      });
+      if (extra.length > 0 && probeDelayMs === 0) startProbe();
     }
     attempt();
   });

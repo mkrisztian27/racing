@@ -51,6 +51,7 @@ export function createInput(root: HTMLElement): InputManager {
   const listeners = new AbortController();
   const on = { signal: listeners.signal };
   let raceControls = false;
+  let pauseButton = false;
 
   const firePause = (): void => manager.onPause?.();
 
@@ -86,7 +87,7 @@ export function createInput(root: HTMLElement): InputManager {
     if (tilting) tilt.start();
     else tilt.stop();
     touch.setTilt({ active: tilt.active, needsPermission: tilting && tilt.needsPermission });
-    touch.setVisible(raceControls && isTouch);
+    touch.setVisible(raceControls && isTouch, (raceControls || pauseButton) && isTouch);
   }
   tilt.onChange = syncTouch;
   touch.onPause = firePause;
@@ -102,6 +103,10 @@ export function createInput(root: HTMLElement): InputManager {
     },
     setRaceControlsVisible(visible: boolean) {
       raceControls = visible;
+      syncTouch();
+    },
+    setPauseButtonVisible(visible: boolean) {
+      pauseButton = visible;
       syncTouch();
     },
     setTouchHud(state: TouchHudState) {

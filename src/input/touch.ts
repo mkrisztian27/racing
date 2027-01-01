@@ -27,7 +27,11 @@ export interface TouchControls {
   setAutoAccel(on: boolean): void;
   /** Tilt scheme only: whether to show the arrows (no tilt data yet) and the permission button. */
   setTilt(tilt: { active: boolean; needsPermission: boolean }): void;
-  setVisible(visible: boolean): void;
+  /**
+   * `visible`: the driving controls. `pause`: the pause button, which can stay up without them
+   * (defaults to the same as `visible`).
+   */
+  setVisible(visible: boolean, pause?: boolean): void;
   setHud(hud: TouchHudState): void;
   dispose(): void;
 }
@@ -209,8 +213,43 @@ export function createTouchControls(root: HTMLElement): TouchControls {
     zone.style.height = `${rect.height}px`;
   }
   window.addEventListener('resize', layout, on);
+  // Turning the phone, or a toolbar sliding away, does not always raise 'resize' on the window once
+  // the final size is known: follow the box the zone is laid out in as well.
+  window.visualViewport?.addEventListener('resize', layout, on);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => layout());
+    observer.observe(root);
+    listeners.signal.addEventListener('abort', () => observer.disconnect());
+  }
+
+  // A thumb that is down when the page is hidden (the screen locks, another app comes up) or when
+  // the phone is turned may never be reported as lifted: let go of everything, so that the next
+  // touch is not ignored in favour of one that no longer exists.
+  const letGo = (): void => {
+    state.releaseAll();
+    refreshPressed();
+    placeSlider();
+  };
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) letGo();
+    },
+    on,
+  );
+  window.addEventListener('pagehide', letGo, on);
+  window.addEventListener('blur', letGo, on);
+  window.addEventListener(
+    'orientationchange',
+    () => {
+      letGo();
+      layout();
+    },
+    on,
+  );
 
   let visible = false;
+  let pauseShown = false;
   const shown: TouchHudState = { item: Item.None, itemCount: 0, rolling: false, driftTier: 0 };
   let shownOnce = false;
 
@@ -232,10 +271,16 @@ export function createTouchControls(root: HTMLElement): TouchControls {
       layer.classList.toggle('tilt-on', tilt.active);
       layer.classList.toggle('tilt-ask', tilt.needsPermission);
     },
-    setVisible(next) {
+    setVisible(next, pauseToo = next) {
+      const pauseNext = next || pauseToo;
+      if (pauseNext !== pauseShown) {
+        pauseShown = pauseNext;
+        layer.classList.toggle('is-on', pauseNext);
+      }
+      // Only the pause button: the kart is not this player's to drive (finished, or watching).
+      layer.classList.toggle('pause-only', pauseNext && !next);
       if (next === visible) return;
       visible = next;
-      layer.classList.toggle('is-on', next);
       if (next) layout();
       else {
         // Fingers still down when the controls go away must not stay "held".

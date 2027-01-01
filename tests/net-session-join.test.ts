@@ -22,10 +22,12 @@ function knock(options: SessionOptions = {}): {
   const device = hub.transport();
   let attempts = 0;
   const transport: Transport = {
-    host: (code) => device.host(code),
-    join: (code) => {
-      attempts++;
-      return device.join(code);
+    host: (code, generation) => device.host(code, generation),
+    // Knocks on the address in the link are what these tests count; the looks at later
+    // generations of the room that go with them are covered in net-session-handover.test.ts.
+    join: (code, generation) => {
+      if (!generation) attempts++;
+      return device.join(code, generation);
     },
   };
   const statuses: NetStatus[] = [];
@@ -158,8 +160,8 @@ describe('joining a room that is not there yet', () => {
     let outcome: unknown = null;
     const slow: Transport = {
       host: () => Promise.reject(new Error('not used')),
-      join: (code) => {
-        attempts++;
+      join: (code, generation) => {
+        if (!generation) attempts++;
         return new Promise((_resolve, reject) => {
           hub.after(5000, () => reject(new TransportError('room-not-found', `No room ${code}.`)));
         });

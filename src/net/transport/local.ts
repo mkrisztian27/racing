@@ -14,7 +14,7 @@ import {
   type Transport,
   type WireData,
 } from '@/core/net';
-import { normalizeRoomCode, randomRoomCode, randomToken } from './codes';
+import { generationSuffix, normalizeRoomCode, randomRoomCode, randomToken } from './codes';
 import { BaseLink, emptyCounters, type CloseReason, type LinkDiagnostics } from './link';
 
 const CHANNEL_PREFIX = 'nebula-dash-local-';
@@ -102,8 +102,12 @@ class LocalHostPort implements HostPort {
   private waitingGuests: Link[] = [];
   private closed = false;
 
-  constructor(roomCode: string, room: BroadcastChannel, onClosed: () => void) {
+  /** The room's address: its code, plus the generation after a host handover. */
+  private readonly address: string;
+
+  constructor(roomCode: string, address: string, room: BroadcastChannel, onClosed: () => void) {
     this.roomCode = roomCode;
+    this.address = address;
     this.room = room;
     this.onClosed = onClosed;
     room.onmessage = (event) => this.answer(event.data);
@@ -145,7 +149,7 @@ class LocalHostPort implements HostPort {
     } else if (type === 'join') {
       const id = field(message, 'link');
       if (typeof id !== 'string' || !LINK_ID.test(id)) return;
-      const channel = new BroadcastChannel(linkChannelName(this.roomCode, id));
+      const channel = new BroadcastChannel(linkChannelName(this.address, id));
       const open: LinkMessage = { t: 'open' };
       channel.postMessage(open);
       const link: LocalLink = new LocalLink(id, channel, () => this.links.delete(link));
@@ -164,7 +168,11 @@ function linkChannelName(code: string, linkId: string): string {
   return `${CHANNEL_PREFIX}${code}-${linkId}`;
 }
 
-/** Asks on a room's channel whether a host is already there. */
+/**
+ * Asks on a room's channel whether a host is already there. Two tabs that ask at the same moment
+ * (both opening the room again after its host left) hear each other ask: the one with the lower
+ * number gets the room, the other is told it is taken.
+ */
 function roomIsTaken(room: BroadcastChannel): Promise<boolean> {
   return new Promise((resolve) => {
     const nonce = randomToken();
@@ -175,7 +183,16 @@ function roomIsTaken(room: BroadcastChannel): Promise<boolean> {
       resolve(taken);
     };
     room.onmessage = (event) => {
-      if (field(event.data, 't') === 'taken' && field(event.data, 'n') === nonce) finish(true);
+      const type = field(event.data, 't');
+      const n = field(event.data, 'n');
+      if (type === 'taken' && n === nonce) finish(true);
+      if (type !== 'probe' || typeof n !== 'string' || n === nonce) return;
+      if (n < nonce) {
+        finish(true);
+      } else {
+        const taken: RoomMessage = { t: 'taken', n };
+        room.postMessage(taken);
+      }
     };
     const probe: RoomMessage = { t: 'probe', n: nonce };
     room.postMessage(probe);
@@ -187,7 +204,7 @@ class LocalTransport implements Transport {
   private readonly guestLinks = new Set<LocalLink>();
   private listening = false;
 
-  async host(roomCode?: string): Promise<HostPort> {
+  async host(roomCode?: string, generation?: number): Promise<HostPort> {
     this.requireBroadcastChannel();
     const wanted = roomCode === undefined ? null : normalizeRoomCode(roomCode);
     if (roomCode !== undefined && !wanted) throw new TransportError('closed', 'That is not a room code.');
@@ -195,12 +212,13 @@ class LocalTransport implements Transport {
     const attempts = wanted ? 1 : FRESH_CODE_ATTEMPTS;
     for (let attempt = 0; attempt < attempts; attempt++) {
       const code = wanted ?? randomRoomCode();
-      const room = new BroadcastChannel(roomChannelName(code));
+      const address = code + (wanted ? generationSuffix(generation) : '');
+      const room = new BroadcastChannel(roomChannelName(address));
       if (await roomIsTaken(room)) {
         room.close();
         continue;
       }
-      const port: LocalHostPort = new LocalHostPort(code, room, () => this.rooms.delete(port));
+      const port: LocalHostPort = new LocalHostPort(code, address, room, () => this.rooms.delete(port));
       this.rooms.add(port);
       return port;
     }
@@ -210,8 +228,9 @@ class LocalTransport implements Transport {
     );
   }
 
-  join(roomCode: string): Promise<Link> {
-    const code = normalizeRoomCode(roomCode);
+  join(roomCode: string, generation?: number): Promise<Link> {
+    const bare = normalizeRoomCode(roomCode);
+    const code = bare ? bare + generationSuffix(generation) : null;
     if (!code) return Promise.reject(new TransportError('room-not-found', 'That is not a room code.'));
     try {
       this.requireBroadcastChannel();

@@ -17,7 +17,9 @@ import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
 import { RaceRunner } from './race';
-import { createRoomAuthority, rerunState } from './room';
+import { estimateFinishes } from './results';
+import type { SessionOptions, TakeOver } from '@/net';
+import { createRoomAuthority, handoverState, rerunState } from './room';
 import { recordBests } from './settings';
 import { failed, type Shell } from './shell';
 
@@ -36,28 +38,55 @@ export interface Sessions {
 }
 
 function sameStatus(a: NetStatus, b: NetStatus): boolean {
-  return a.state === b.state && a.error === b.error && a.hostSilent === b.hostSilent && a.rttMs === b.rttMs;
+  return (
+    a.state === b.state &&
+    a.error === b.error &&
+    a.hostSilent === b.hostSilent &&
+    a.rttMs === b.rttMs &&
+    !!a.reforming === !!b.reforming
+  );
 }
+
+const hostOf = (room: LobbyState | null): string | null => room?.players.find((p) => p.host)?.id ?? null;
+
+export const HOST_LEFT_FINDING = 'The host left. Finding a new host…';
+export const RACE_CALLED_OFF = 'The race was called off because the host left.';
+export const CANNOT_JOIN_NOW = 'Friends cannot join right now - reconnecting…';
 
 export function createSessions(shell: Shell): Sessions {
   const { deps, flags, store } = shell;
+  /** A race was torn down because its host left: said once the room has its new host. */
+  let calledOff = false;
+  /** True while a session that was just joined hands over what was going on when it got in. */
+  let adopting = false;
+
+  /**
+   * Host handover: the rules for a room this device takes over, from the room as it last saw it.
+   * A race under way is not carried over; everyone returns to the lobby (see handoverState).
+   */
+  const takeOver: TakeOver = (room, me, now) => {
+    const resume = handoverState(room, me);
+    if (!resume) throw new Error('this device is not in the room it was asked to host');
+    return createRoomAuthority(room.roomCode, room.settings, {
+      ...shell.roomOptions(),
+      resume,
+      raceId: room.races ?? 0,
+      now,
+    });
+  };
+  const roomSessionOptions = (): SessionOptions => ({ ...shell.sessionOptions(), takeOver });
 
   function adopt(s: NetSession, patch: Partial<AppState>): void {
     shell.session = s;
+    calledOff = false;
     // A handler of a session that has been replaced must do nothing.
     const mine = <A extends unknown[]>(fn: (s: NetSession, ...args: A) => void) => {
       return (...args: A): void => {
         if (shell.session === s) fn(s, ...args);
       };
     };
-    s.handlers = {
-      room: mine(onRoom),
-      raceInit: mine(onRaceInit),
-      raceGo: mine(onRaceGo),
-      raceEnd: mine(onRaceEnd),
-      status: mine(onStatus),
-      closed: mine(onClosed),
-    };
+    // The screen first, the handlers last: a guest's session hands over a race that is already
+    // running the moment it is listened to, and that race must have the last word on the screen.
     store.update({
       mode: s.role,
       room: s.room,
@@ -70,17 +99,77 @@ export function createSessions(shell: Shell): Sessions {
       loadingText: null,
       ...patch,
     });
+    if (shell.session !== s) return; // a listener left the room
+    adopting = true;
+    try {
+      s.handlers = {
+        room: mine(onRoom),
+        raceInit: mine(onRaceInit),
+        raceGo: mine(onRaceGo),
+        raceEnd: mine(onRaceEnd),
+        status: mine(onStatus),
+        closed: mine(onClosed),
+      };
+    } finally {
+      adopting = false;
+    }
   }
 
   function onRoom(s: NetSession, room: LobbyState): void {
     const state = store.get();
     const before = state.room ? state.room.players.length : room.players.length;
-    store.update({ room, screen: screenForRoom(room.phase, s.role, state.screen, shell.race !== null) });
+    const hostBefore = hostOf(state.room);
+    const host = room.players.find((p) => p.host);
+    const moved = s.role !== 'solo' && hostBefore !== null && host !== undefined && host.id !== hostBefore;
+    store.update({
+      room,
+      // After a handover this device may be the host now (or, as a host left behind, a guest).
+      mode: s.role,
+      myPlayerId: s.myPlayerId,
+      canControl: s.role !== 'guest',
+      // While the room re-forms the spinner stays; a room update from the new host ends the wait.
+      loadingText: moved ? null : state.loadingText,
+      screen: screenForRoom(
+        room.phase,
+        s.role,
+        moved && state.screen === 'loading' && shell.race === null ? 'lobby' : state.screen,
+        shell.race !== null,
+      ),
+    });
+    if (s.role === 'host') {
+      // With friends in the room, the host's own address names it too: a reload or a stray Back
+      // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
+      // A host alone has no room to come back to.
+      const company = room.players.some((p) => p.id !== s.myPlayerId && p.connected);
+      if (company !== (state.joinCode !== null)) {
+        store.update({ joinCode: company ? room.roomCode : null });
+        try {
+          deps.setAddressRoom?.(company ? room.roomCode : null);
+        } catch (error) {
+          shell.reportProblem(`could not set the address: ${String(error)}`);
+        }
+      }
+    }
+    if (moved) {
+      // One clear sentence for everyone: who runs the room now, and what became of the race.
+      const who = host.id === s.myPlayerId ? 'You are hosting now.' : `${host.name} is hosting now.`;
+      const cupWaits = calledOff && room.phase === 'lobby' && room.cup !== null && !room.cup.finished;
+      const why = calledOff
+        ? ` ${RACE_CALLED_OFF}${cupWaits ? ' The cup standings are kept: Start runs this race again.' : ''}`
+        : '';
+      calledOff = false;
+      shell.toast(who + why);
+      shell.sound('join');
+      return;
+    }
     if (room.players.length > before) shell.sound('join');
     else if (room.players.length < before) shell.sound('leave');
   }
 
   function onRaceInit(s: NetSession, setup: RaceSetup, myKart: number, controls: KartControl[]): void {
+    // Someone new who arrives while a race is running has no kart in it: they wait in the lobby
+    // and are in the next race (design §9.5). A returning player's kart is handed back instead.
+    if (adopting && s.role === 'guest' && myKart < 0) return;
     shell.dropRace();
     let runner: RaceRunner;
     let track: TrackRuntime;
@@ -96,6 +185,8 @@ export function createSessions(shell: Shell): Sessions {
         input: deps.input,
         ui: () => shell.ui,
         skipIntro: flags.skipIntro,
+        // The driving controls go away with the finish, not only with the results.
+        onLocalFinish: () => shell.sync(store.get()),
       });
       // A best time must be the player's own, over the track's real distance.
       runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
@@ -106,7 +197,7 @@ export function createSessions(shell: Shell): Sessions {
     }
     shell.race = runner;
     // The HUD draws its minimap from the track's outline.
-    shell.ui?.setTrack?.(track);
+    shell.showTrack(track);
     shell.playMusic(setup.trackId);
     // A card left open in the lobby (how to play, settings) must not sit over the race.
     store.update({ screen: 'loading', overlay: 'none', loadingText: track.def.name, results: null });
@@ -169,13 +260,43 @@ export function createSessions(shell: Shell): Sessions {
         me: mine ? mine.entrant : '',
         newBestLap,
         newBestRace,
+        estimates: estimateFinishes(runner.world, results, room),
       },
     });
     if (bests !== state.bests) shell.persist();
   }
 
-  function onStatus(_s: NetSession, status: NetStatus): void {
-    if (!sameStatus(status, store.get().net)) store.update({ net: { ...status } });
+  function onStatus(s: NetSession, status: NetStatus): void {
+    const state = store.get();
+    if (sameStatus(status, state.net)) return;
+    // A host that has lost the matchmaking service plays on with whoever is in, but nobody can
+    // join or come back meanwhile: it is told so, and told when that is over.
+    if (s.role === 'host' && status.state === 'online' && !status.reforming) {
+      if (status.error && !state.net.error) shell.toast(CANNOT_JOIN_NOW);
+      else if (!status.error && state.net.error && state.net.state === 'online') shell.toast('Friends can join again.');
+    }
+    const reforming = !!status.reforming && !state.net.reforming;
+    if (!reforming) {
+      store.update({ net: { ...status } });
+      return;
+    }
+    // The host is gone and the room is moving to a new one. A race cannot move with it (its
+    // computer drivers lived on the old host): it stops here, and everyone meets in the lobby.
+    const racing = shell.race !== null && !shell.race.ended;
+    if (racing || state.screen === 'loading') {
+      calledOff = racing;
+      shell.dropRace();
+      store.update({
+        net: { ...status },
+        screen: 'loading',
+        overlay: state.overlay === 'pause' ? 'none' : state.overlay,
+        loadingText: HOST_LEFT_FINDING,
+        results: null,
+      });
+    } else {
+      store.update({ net: { ...status } });
+      shell.toast(HOST_LEFT_FINDING);
+    }
   }
 
   function onClosed(s: NetSession, reason: 'kicked' | 'host-left' | 'left' | 'error', message: string): void {
@@ -188,8 +309,9 @@ export function createSessions(shell: Shell): Sessions {
       // Back to the join card: one tap gets the player back in with the same link.
       shell.resetToHome({ screen: 'join', net: failed(text) });
     } else {
-      // A room that is gone for good must not be offered again on the home screen.
-      shell.resetToHome(reason === 'kicked' || reason === 'host-left' ? { joinCode: null } : {});
+      shell.resetToHome();
+      // A room that is gone for good must not be offered again on the home screen, nor by a reload.
+      if (reason === 'kicked' || reason === 'host-left') shell.forgetRoom();
       if (text) shell.toast(text);
     }
     if (text) shell.sound('error');
@@ -235,7 +357,7 @@ export function createSessions(shell: Shell): Sessions {
           transport,
           authority,
           shell.profile(),
-          shell.sessionOptions(),
+          roomSessionOptions(),
         );
         if (my !== shell.attempt) {
           s.leave();
@@ -262,7 +384,7 @@ export function createSessions(shell: Shell): Sessions {
     try {
       const transport = shell.net.createTransport(flags.transport);
       const s = await shell.net.createGuestSession(transport, code, shell.profile(), {
-        ...shell.sessionOptions(),
+        ...roomSessionOptions(),
         // Until the room answers, show whether we are still connecting or waiting for the host.
         onStatus: (status) => {
           if (my === shell.attempt && shell.connecting) store.update({ net: { ...status } });
@@ -273,12 +395,33 @@ export function createSessions(shell: Shell): Sessions {
         return;
       }
       shell.connecting = false;
+      shell.joinDead = false;
       adopt(s, { screen: screenForRoom(s.room.phase, 'guest', 'join', false) });
+      // A reload of this page should come back to this room.
+      try {
+        deps.setAddressRoom?.(s.room.roomCode);
+      } catch (error) {
+        shell.reportProblem(`could not set the address: ${String(error)}`);
+      }
       shell.sound('join');
     } catch (error) {
       if (my !== shell.attempt) return;
       shell.connecting = false;
-      store.update({ screen: 'join', net: failed(connectErrorMessage(error)) });
+      const text = connectErrorMessage(error);
+      const reason = (error as { reason?: unknown } | null)?.reason;
+      if (reason === 'kicked') {
+        // Removed by the host: there is nothing to try again.
+        shell.resetToHome();
+        shell.forgetRoom();
+        shell.toast(text);
+      } else {
+        // The card stays, with "Try again" - but a room that is not there is forgotten once the
+        // player gives up on it.
+        shell.joinDead =
+          reason === 'closed' ||
+          (error instanceof TransportError && (error.kind === 'room-not-found' || error.kind === 'closed'));
+        store.update({ screen: 'join', net: failed(text) });
+      }
       shell.sound('error');
     }
   }
@@ -286,8 +429,13 @@ export function createSessions(shell: Shell): Sessions {
   function leaveAll(): void {
     shell.attempt++;
     shell.connecting = false;
+    // Out of a room on purpose, or giving up on one that did not answer: it is not offered again.
+    // (Backing out of the join card before trying keeps the offer: that room may well be there.)
+    const wasInRoom = shell.session !== null && shell.session.role !== 'solo';
+    const gaveUp = shell.joinDead;
     shell.dropSession();
     shell.resetToHome();
+    if (wasInRoom || gaveUp) shell.forgetRoom();
   }
 
   function leaveRace(): void {

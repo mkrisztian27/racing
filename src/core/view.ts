@@ -90,6 +90,12 @@ export interface InputManager {
   setOptions(options: Partial<InputOptions>): void;
   /** Shows or hides the on-screen driving controls (they live inside `root`). */
   setRaceControlsVisible(visible: boolean): void;
+  /**
+   * Optional. Shows or hides the on-screen pause button for touch users by itself: it stays up while
+   * the driving controls are hidden (the local kart has finished, or this device is only watching),
+   * so that a phone always has a way to the race menu. Showing the driving controls shows it too.
+   */
+  setPauseButtonVisible?(visible: boolean): void;
   /** What the touch buttons should display. */
   setTouchHud(state: TouchHudState): void;
   /** Fills `out` with the current driving input (keyboard, gamepad and touch merged). */

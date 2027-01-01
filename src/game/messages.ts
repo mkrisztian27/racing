@@ -37,7 +37,9 @@ function nameOf(world: IWorld, kart: number): string | null {
 }
 
 function hitMessage(world: IWorld, me: number, ev: Extract<SimEvent, { type: 'hit' }>): string | null {
-  const weapon = ITEMS[HIT_ITEM[ev.by]].name;
+  // A weapon this game does not know (a message from elsewhere) is not worth a line, nor a crash.
+  const item = Object.prototype.hasOwnProperty.call(HIT_ITEM, ev.by) ? HIT_ITEM[ev.by] : undefined;
+  const weapon = item === undefined ? '' : (ITEMS[item]?.name ?? '');
   if (weapon === '') return null; // track hazards need no commentary
   const attacker = ev.attacker === ev.kart ? null : nameOf(world, ev.attacker);
   if (ev.kart === me) {

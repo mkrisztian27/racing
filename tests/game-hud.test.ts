@@ -379,6 +379,12 @@ describe('messages', () => {
     expect(lines([{ type: 'hit', kart: 0, by: 'mine', attacker: 0 }])).toEqual(['You were hit by a Grav Mine!']);
   });
 
+  it('has nothing to say, and does not trip, when the weapon is not one of the game\'s', () => {
+    for (const by of ['laser', 'toString', 'constructor', '__proto__']) {
+      expect(lines([{ type: 'hit', kart: 0, by: by as never, attacker: 1 }])).toEqual([]);
+    }
+  });
+
   it('keeps quiet about other people, hazards and routine events', () => {
     expect(
       lines([

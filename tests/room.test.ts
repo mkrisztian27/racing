@@ -80,6 +80,7 @@ describe('room: lobby', () => {
       cup: null,
       succession: [],
       generation: 0,
+      races: 0,
     });
     expect(createRoomAuthority('ABCDE', { speed: 'hyper' }).state.settings).toEqual({
       ...DEFAULT_RACE_SETTINGS,

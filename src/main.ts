@@ -100,7 +100,15 @@ function noRenderer(): GameRenderer {
   };
 }
 
+/**
+ * ?render=off — no graphics at all: nothing is built, compiled or drawn. For browser tests of the
+ * game's logic on a machine without a GPU, where compiling a race scene takes many seconds.
+ * (?render=0 builds and loads every scene and only skips drawing the frames.)
+ */
+const NO_GRAPHICS = new URLSearchParams(window.location.search).get('render') === 'off';
+
 function makeRenderer(): GameRenderer | null {
+  if (NO_GRAPHICS) return noRenderer();
   try {
     const renderer = createRenderer(canvas, { quality: flags.quality ?? 'auto', reducedMotion: false });
     hook.webgl2 = canvas.getContext('webgl2') !== null;
@@ -111,9 +119,24 @@ function makeRenderer(): GameRenderer | null {
   }
 }
 
+/** Marks the history entry that keeps Back from leaving the page while the player is in a room. */
+const GUARD_STATE = 'nd-in-room';
+
 function boot(renderer: GameRenderer): void {
   const audio = createAudio();
   const input = createInput(uiRoot);
+  /** The room the address should name (see setAddressRoom); null = none. */
+  let addressRoom: string | null | undefined;
+  let backGuarded = false;
+  const writeAddress = (): void => {
+    if (addressRoom === undefined) return;
+    // Only the room changes: every other switch in the address stays as it is.
+    const url = new URL(window.location.href);
+    if (addressRoom) url.searchParams.set('r', addressRoom);
+    else url.searchParams.delete('r');
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  };
+  const guardEntry = (): boolean => (window.history.state as { nd?: unknown } | null)?.nd === GUARD_STATE;
   const game = createApp({
     flags,
     renderer,
@@ -126,10 +149,28 @@ function boot(renderer: GameRenderer): void {
     share: browserShare(),
     copyText,
     wakeLock: createWakeLock(),
+    setAddressRoom: (roomCode) => {
+      addressRoom = roomCode;
+      writeAddress();
+    },
+    // One extra history entry while in a room: Back (an edge swipe on a phone, the Back key)
+    // lands on the entry below, which is this same page, instead of leaving it.
+    backGuard: (on) => {
+      backGuarded = on;
+      if (on && !guardEntry()) window.history.pushState({ nd: GUARD_STATE }, '');
+    },
     deviceInfo,
   });
   app = game;
   game.setUi(mountUi(uiRoot, game.store, game.actions));
+
+  window.addEventListener('popstate', () => {
+    // The entry Back landed on may carry an older address: it names the room it should.
+    writeAddress();
+    if (!backGuarded) return;
+    if (!guardEntry()) window.history.pushState({ nd: GUARD_STATE }, '');
+    game.back();
+  });
 
   input.onPause = () => {
     // Esc (or the pause button) opens and closes the pause menu. Only a solo race actually stops.

@@ -67,6 +67,11 @@ export interface App {
   /** One animation frame, or one timer tick while the page is hidden. `dt` in real seconds. */
   frame(dt: number, hidden: boolean): void;
   setHidden(hidden: boolean): void;
+  /**
+   * The browser's Back was pressed while the player is in a room or a race (see AppDeps.backGuard).
+   * It never leaves: it closes an open card, opens the race menu, or says how to leave.
+   */
+  back(): void;
   /** How often frame() must keep being called while the page is hidden, in ms; 0 = not at all. */
   backgroundTickMs(): number;
   fps(): number;
@@ -199,6 +204,18 @@ export function createApp(deps: AppDeps): App {
       // A solo race waits for the player; a multiplayer race cannot.
       if (hidden && state.mode === 'solo' && state.screen === 'race' && state.overlay === 'none') actions.setOverlay('pause');
       if (!hidden) shell.race?.pageShown();
+    },
+    back() {
+      const state = store.get();
+      if (state.overlay !== 'none') {
+        actions.setOverlay('none');
+      } else if (state.screen === 'race') {
+        actions.setOverlay('pause');
+      } else if (state.mode !== null && state.mode !== 'solo') {
+        shell.toast('You are still in the race room. Use Leave to go.');
+      } else if (state.screen === 'join' && shell.connecting) {
+        shell.toast('Still connecting…');
+      }
     },
     backgroundTickMs() {
       const s = shell.session;

@@ -214,13 +214,61 @@ describe('reliable messages', () => {
     expect(eventOwner({ e: 'gone', id: 1, why: 'hit' })).toBe('any');
     expect(eventOwner({ e: 'pulse', kart: 1, at: { ribbon: 0, s: 0, d: 0, h: 0 }, time: 0 })).toBe('host');
     expect(eventOwner({ e: 'comet', id: 1, owner: 1, target: 2, time: 0 })).toBe('host');
+    // Only the fields an event has are passed on.
     expect(cleanEvent({ e: 'lap', kart: 1, lap: 2, lapTime: 31.5, extra: true })).toEqual({
       e: 'lap',
       kart: 1,
       lap: 2,
       lapTime: 31.5,
-      extra: true,
     });
+  });
+
+  it('passes an event on only when every field has the right type', () => {
+    const spawn = {
+      e: 'spawn',
+      id: 5,
+      kind: 'seeker',
+      owner: 2,
+      at: { ribbon: 0, s: 10, d: 0, h: 0 },
+      vs: 0,
+      vd: 0,
+      target: 1,
+      time: 12,
+    };
+    expect(cleanEvent(spawn)).toEqual(spawn);
+    expect(cleanEvent({ ...spawn, target: -1 })).toEqual({ ...spawn, target: -1 });
+    // A text where a kart number belongs would be looked up on the kart list as a property name.
+    expect(cleanEvent({ ...spawn, target: 'map' })).toBeNull();
+    expect(cleanEvent({ ...spawn, owner: 'length' })).toBeNull();
+    expect(cleanEvent({ ...spawn, id: '5' })).toBeNull();
+    expect(cleanEvent({ ...spawn, kind: 'nuke' })).toBeNull();
+    expect(cleanEvent({ ...spawn, at: { ribbon: 'x', s: 0, d: 0, h: 0 } })).toBeNull();
+    expect(cleanEvent({ ...spawn, at: 7 })).toBeNull();
+    expect(cleanEvent({ ...spawn, time: true })).toBeNull();
+    const { target: _target, ...noTarget } = spawn;
+    expect(cleanEvent(noTarget)).toBeNull();
+
+    const hit = { e: 'hit', kart: 1, by: 'bolt', attacker: 0, entity: 9 };
+    expect(cleanEvent(hit)).toEqual(hit);
+    expect(cleanEvent({ ...hit, by: 'toString' })).toBeNull();
+    expect(cleanEvent({ ...hit, by: 'laser' })).toBeNull();
+    expect(cleanEvent({ ...hit, attacker: 'constructor' })).toBeNull();
+    expect(cleanEvent({ ...hit, kart: 8 })).toBeNull();
+
+    expect(cleanEvent({ e: 'use', kart: 1, item: 3 })).toEqual({ e: 'use', kart: 1, item: 3 });
+    expect(cleanEvent({ e: 'use', kart: 1, item: 99 })).toBeNull();
+    expect(cleanEvent({ e: 'use', kart: 1, item: 'map' })).toBeNull();
+    expect(cleanEvent({ e: 'gone', id: 1, why: 'bored' })).toBeNull();
+    expect(cleanEvent({ e: 'box', kart: 1, box: '0' })).toBeNull();
+    expect(cleanEvent({ e: 'finish', kart: 1, time: 'now' })).toBeNull();
+    expect(cleanEvent({ e: 'comet', id: 1, owner: 1, target: 'map', time: 0 })).toBeNull();
+    // The whole message goes with it, from a guest and from a host alike.
+    const bad = JSON.stringify({ t: 'ev', raceId: 1, ev: { ...spawn, target: 'map' } });
+    expect(parseGuestMsg(bad)).toBeNull();
+    expect(parseHostMsg(bad)).toBeNull();
+    expect(parseGuestMsg(JSON.stringify({ t: 'ev', raceId: 1, ev: spawn }))).toEqual({ t: 'ev', raceId: 1, ev: spawn });
+    expect(cleanEvent({ e: 'teleport', kart: 1 })).toBeNull();
+    expect(cleanEvent({ e: 'constructor', kart: 1 })).toBeNull();
   });
 
   it('checks host messages and cleans the names inside them', () => {

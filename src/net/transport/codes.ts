@@ -50,3 +50,15 @@ export function randomToken(length = 12): string {
   for (let i = 0; i < length; i++) token += alphabet[secureRandomIndex(alphabet.length)];
   return token;
 }
+
+/** The most host handovers a room's address can count (a sanity bound, far beyond any real evening). */
+export const MAX_GENERATION = 999;
+
+/**
+ * What distinguishes a room's address after `generation` host handovers: nothing for the address in
+ * the share link, '-N' after that. Anything that is not a sensible count reads as generation 0.
+ */
+export function generationSuffix(generation: number | undefined): string {
+  if (generation === undefined || !Number.isInteger(generation)) return '';
+  return generation > 0 && generation <= MAX_GENERATION ? `-${generation}` : '';
+}
