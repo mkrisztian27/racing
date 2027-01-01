@@ -1,12 +1,11 @@
 /** A short message that slides in at the bottom and goes away by itself. */
 import { el, setText } from './dom';
-
-const SHOW_MS = 2600;
+import { TOAST_MS } from './moments';
 
 export interface Toast {
   el: HTMLElement;
   /** `onGone` runs when the message has had its time (used to clear the store's toast). */
-  show(text: string, onGone?: () => void): void;
+  show(text: string, onGone?: () => void, ms?: number): void;
   hide(): void;
   dispose(): void;
 }
@@ -25,16 +24,17 @@ export function createToast(): Toast {
   };
   return {
     el: node,
-    show(message, onGone) {
+    show(message, onGone, ms = TOAST_MS) {
       if (message === current) return;
       window.clearTimeout(timer);
       current = message;
       setText(text, message);
       node.hidden = false;
+      node.classList.toggle('nd-toast--long', ms > TOAST_MS);
       timer = window.setTimeout(() => {
         hide();
         onGone?.();
-      }, SHOW_MS);
+      }, ms);
     },
     hide,
     dispose: hide,

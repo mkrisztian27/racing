@@ -4,9 +4,21 @@ import type { AppState } from '@/core/app';
 import { avatar, seatColor, setAvatar } from '../components/avatar';
 import { art, button, el, setShown, setStyleVar, setText } from '../components/dom';
 import { ICON } from '../components/icons';
+import { guestWaitingText, splitLink } from '../components/moments';
 import { profileBlock } from '../components/pilot-picker';
 import { raceSettingsForm } from '../components/race-settings';
 import type { UiContext, ViewFactory } from './types';
+
+const SHARE_LABEL = 'Share link';
+
+function selectText(node: HTMLElement): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  selection.removeAllRanges();
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  selection.addRange(range);
+}
 
 interface SeatRow {
   el: HTMLElement;
@@ -62,13 +74,34 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const gear = button(art(ICON.gear), 'icon', () => actions.setOverlay('settings'));
   gear.setAttribute('aria-label', 'Settings');
 
-  const share = button([art(ICON.share), el('span', '', 'Share link')], 'hot', () => {
+  const shareLabel = el('span', '', SHARE_LABEL);
+  let labelTimer = 0;
+  const share = button([art(ICON.share), shareLabel], 'hot', () => {
     void actions.share().then((outcome) => {
-      if (outcome === 'copied') toast('Link copied — paste it to your friends');
-      else if (outcome === 'failed') toast('Could not share. Tell your friends the room code instead.');
+      if (outcome === 'copied') {
+        toast('Link copied — paste it to your friends');
+        setText(shareLabel, 'Link copied!');
+        window.clearTimeout(labelTimer);
+        labelTimer = window.setTimeout(() => setText(shareLabel, SHARE_LABEL), 2200);
+      } else if (outcome === 'failed') {
+        // No share sheet and no clipboard (or the player closed the sheet): the link is on screen,
+        // so mark it ready to be copied by hand.
+        selectText(link);
+        link.classList.add('nd-lobby__link--pick');
+      }
+      ctx.shared?.();
     });
   });
   share.classList.add('nd-btn--big');
+  // The link itself, always readable: sharing must work even where the browser offers no share
+  // sheet and no clipboard. One tap selects all of it.
+  // The scheme is part of the text (so it is copied) but takes no room: the rest then fits on one
+  // line of the narrowest phone.
+  const linkScheme = el('span', 'nd-lobby__link-scheme');
+  const linkRest = el('span', '');
+  const link = el('p', 'nd-lobby__link', linkScheme, linkRest);
+  link.setAttribute('aria-label', 'Link to this race');
+  link.addEventListener('click', () => selectText(link));
   const hint = el('p', 'nd-lobby__hint');
 
   // A small sheet for changing your own name and pilot without leaving the lobby.
@@ -98,12 +131,8 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   const startLabel = el('span', '');
   const start = button([art(ICON.flag), startLabel], 'primary', () => actions.startRace());
   start.classList.add('nd-btn--big');
-  const waiting = el(
-    'p',
-    'nd-lobby__waiting',
-    el('span', 'nd-spinner'),
-    el('span', '', 'Waiting for the host to start…'),
-  );
+  const waitingText = el('span', '');
+  const waiting = el('p', 'nd-lobby__waiting', el('span', 'nd-spinner'), waitingText);
 
   const root = el(
     'section',
@@ -121,7 +150,7 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       ),
       el('div', 'nd-lobby__players', list),
       el('div', 'nd-lobby__settings', form.el),
-      el('div', 'nd-lobby__invite', share, hint),
+      el('div', 'nd-lobby__invite', share, link, hint),
       el('div', 'nd-lobby__start', start, waiting),
     ),
     sheet,
@@ -150,8 +179,15 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       const alone = room.players.length <= 1;
       canStart = host;
       setShown(share, state.shareUrl !== null || host);
+      const [scheme, rest] = splitLink(state.shareUrl ?? '');
+      setText(linkScheme, scheme);
+      setText(linkRest, rest);
+      setShown(link, state.shareUrl !== null);
+      root.classList.toggle('nd-lobby--link', state.shareUrl !== null);
       setShown(start, host);
       setShown(waiting, !host);
+      // Someone who arrives mid-race sits in the lobby until it ends: say so, or it looks stuck.
+      setText(waitingText, guestWaitingText(room.phase));
       setText(startLabel, room.settings.mode === 'cup' ? 'Start the cup' : 'Start race');
       setText(
         hint,
@@ -168,5 +204,6 @@ export const lobbyScreen: ViewFactory = (ctx) => {
     primary: () => (!sheet.hidden ? done : canStart ? start : null),
     // Esc only closes the sheet: leaving a room full of friends should take a deliberate tap.
     back: () => closeSheet(),
+    dispose: () => window.clearTimeout(labelTimer),
   };
 };

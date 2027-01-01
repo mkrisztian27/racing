@@ -73,7 +73,8 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
               : '',
       );
       setShown(join, stage === 'form');
-      setShown(home, stage === 'form');
+      // A dead link must not be a dead end on a phone, where there is no Esc key.
+      setShown(home, stage === 'form' || stage === 'failed');
       setShown(retry, stage === 'failed');
       setShown(solo, stage === 'failed');
       setShown(cancel, stage === 'connecting' || stage === 'waiting');

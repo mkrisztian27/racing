@@ -20,6 +20,7 @@ import './styles/overlays.css';
 import type { AppState, Overlay, Screen } from '@/core/app';
 import type { MountUi } from '@/core/view';
 import { el } from './components/dom';
+import { howToIsDue, leftRoom, toastTime, toastToShow } from './components/moments';
 import { createMenuNav } from './components/nav';
 import { createToast } from './components/toast';
 import { createHud } from './hud';
@@ -48,6 +49,9 @@ const SCREENS: Record<Screen, ViewFactory | null> = {
   draft: draftScreen,
   podium: podiumScreen,
 };
+
+/** Long enough for "Link copied" to be read before the how-to card comes up. */
+const HOWTO_AFTER_SHARE_MS = 1400;
 
 const OVERLAYS: Record<Overlay, ViewFactory | null> = {
   none: null,
@@ -99,7 +103,18 @@ export const mountUi: MountUi = (root, store, actions) => {
   root.append(ui);
 
   const hud = createHud(hudLayer);
-  const ctx: UiContext = { actions, get: () => store.get(), toast: (text) => toast.show(text) };
+  const ctx: UiContext = {
+    actions,
+    get: () => store.get(),
+    // The game's own message about the same thing wins: two toasts in a row read as a stutter.
+    toast: (text) => {
+      if (store.get().toast === null) toast.show(text);
+    },
+    shared: () => {
+      hostShared = true;
+      window.setTimeout(() => offerHowTo(store.get()), HOWTO_AFTER_SHARE_MS);
+    },
+  };
   const screens = slot(screenLayer, SCREENS, ctx);
   const overlays = slot(overlayLayer, OVERLAYS, ctx);
   const top = (): View | null => overlays.view ?? screens.view;
@@ -111,7 +126,23 @@ export const mountUi: MountUi = (root, store, actions) => {
   });
 
   let offeredHowTo = false;
+  let hostShared = false;
+  let shownToast: string | null = null;
+  let lastMode: AppState['mode'] = store.get().mode;
+  let leftRoomAt: number | null = null;
   let disposed = false;
+
+  // The how-to card shows itself once, at the first quiet moment before a race. It must never stand
+  // between a host and the Share button: on the solo setup screen and for a guest (who can only
+  // wait) that is at once; for a host it is after the link has gone out.
+  function offerHowTo(state: AppState): void {
+    if (disposed || offeredHowTo || !howToIsDue(state, hostShared)) return;
+    offeredHowTo = true;
+    // Deferred so that no action runs inside the store's own notification.
+    queueMicrotask(() => {
+      if (!disposed && !store.get().settings.seenHowTo) actions.setOverlay('howto');
+    });
+  }
 
   function render(state: AppState): void {
     if (disposed) return;
@@ -126,7 +157,16 @@ export const mountUi: MountUi = (root, store, actions) => {
     // While an overlay is open the screen under it takes no focus and no clicks.
     screenLayer.inert = state.overlay !== 'none';
 
-    if (state.toast !== null) toast.show(state.toast, () => actions.dismissToast());
+    // Each message from the game is shown once: without this a message that is still in the state
+    // would pop up again at every later change (a friend joining, a setting).
+    const message = toastToShow(shownToast, state.toast);
+    shownToast = state.toast;
+    if (leftRoom(lastMode, state.mode)) leftRoomAt = performance.now();
+    lastMode = state.mode;
+    if (message !== null) {
+      const since = leftRoomAt === null ? null : performance.now() - leftRoomAt;
+      toast.show(message, () => actions.dismissToast(), toastTime(since));
+    }
 
     // Keyboard and gamepad players get a sensible starting point; on touch a focus ring would
     // only be noise (and focusing a field would pop the on-screen keyboard).
@@ -134,19 +174,7 @@ export const mountUi: MountUi = (root, store, actions) => {
       top()?.primary?.()?.focus({ preventScroll: true });
     }
 
-    // The how-to card shows itself once, at the first quiet moment before a race: the solo setup
-    // screen or the lobby. Deferred so that no action runs inside the store's own notification.
-    if (
-      !offeredHowTo &&
-      !state.settings.seenHowTo &&
-      state.overlay === 'none' &&
-      (state.screen === 'setup' || state.screen === 'lobby')
-    ) {
-      offeredHowTo = true;
-      queueMicrotask(() => {
-        if (!disposed && !store.get().settings.seenHowTo) actions.setOverlay('howto');
-      });
-    }
+    offerHowTo(state);
   }
 
   const unsubscribe = store.subscribe(render);

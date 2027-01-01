@@ -12,7 +12,7 @@
   gap: 8px;
 }
 .nd-lobby__room-label {
-  font-size: 0.6em;
+  font-size: max(12px, 0.6em);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--dim);
@@ -22,7 +22,7 @@
   font-size: 1.15em;
 }
 .nd-lobby__net {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   font-weight: 800;
   color: #ffb3c0;
 }
@@ -33,9 +33,40 @@
   gap: 6px;
   padding-bottom: 4px;
 }
+.nd-lobby__link {
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px dashed rgba(170, 190, 255, 0.35);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: rgba(4, 8, 30, 0.45);
+  /* The one piece of text on the screen a player may need to select and copy by hand. */
+  -webkit-user-select: all;
+  user-select: all;
+  -webkit-touch-callout: default;
+  cursor: text;
+}
+.nd-lobby__link-scheme {
+  font-size: 0; /* still selected and copied with the rest */
+}
+/* Upright phones have no room for both lines: the link is worth more than the hint. */
+@media (max-width: 899px) and (min-height: 481px) {
+  .nd-lobby--link .nd-lobby__invite > .nd-lobby__hint {
+    display: none;
+  }
+}
+.nd-lobby__link--pick {
+  border-style: solid;
+  border-color: var(--yellow);
+  box-shadow: 0 0 12px rgba(255, 225, 77, 0.45);
+}
 .nd-lobby__hint {
   margin: 0;
-  font-size: 0.82em;
+  font-size: max(12px, 0.82em);
   text-align: center;
   color: var(--dim);
 }
@@ -151,7 +182,7 @@
 }
 @media (max-width: 360px) {
   .nd-lobby .nd-seg__opt {
-    font-size: 0.8em;
+    font-size: max(12px, 0.8em);
   }
   .nd-seat__name {
     font-size: 0.86em;
@@ -207,10 +238,21 @@
     min-height: 44px;
   }
   .nd-seat {
-    height: 34px;
+    height: 32px;
+  }
+  .nd-lobby .nd-track {
+    min-height: 48px;
   }
   .nd-lobby__invite > .nd-lobby__hint {
     display: none;
+  }
+  .nd-lobby__link {
+    padding: 2px 6px;
+  }
+  .nd-lobby__invite,
+  .nd-lobby__start {
+    gap: 4px;
+    padding-bottom: 2px;
   }
 }
 
@@ -267,7 +309,13 @@
     gap: 3px;
   }
   .nd-seat {
-    height: clamp(27px, 8.4vh, 34px);
+    /* Eight rows share what is left under the bar, also when a home bar takes some of the height:
+       92 px is the bar, the panel's padding and the gaps between the rows. */
+    height: clamp(
+      24px,
+      calc((100vh - max(var(--edge), var(--safe-top)) - max(var(--edge), var(--safe-bottom)) - 92px) / 8),
+      34px
+    );
     border-radius: 9px;
   }
   .nd-seat .nd-avatar {
@@ -280,7 +328,14 @@
     height: 14px;
   }
   .nd-lobby .nd-seg__opt {
-    font-size: 0.82em;
+    padding: 0;
+    font-size: max(12px, 0.82em);
+    letter-spacing: -0.01em;
+  }
+  /* Four options ("None Easy Normal Hard") must fit on a 667 px wide phone too. */
+  .nd-lobby .nd-field {
+    grid-template-columns: 3.1em minmax(0, 1fr);
+    column-gap: 6px;
   }
   .nd-lobby .nd-track {
     min-height: 50px;

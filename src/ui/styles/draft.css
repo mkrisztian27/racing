@@ -26,7 +26,7 @@
 .nd-draft__sub {
   min-width: 0;
   overflow: hidden;
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   font-weight: 800;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -120,7 +120,7 @@
 .nd-upgrade__blurb {
   grid-area: blurb;
   align-self: start;
-  font-size: 0.76em;
+  font-size: max(12px, 0.76em);
   font-weight: 600;
   line-height: 1.18;
   color: #c9d5ff;
@@ -170,7 +170,7 @@
 .nd-upgrade__owner-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 0.76em;
+  font-size: max(12px, 0.76em);
   font-weight: 800;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -220,7 +220,7 @@
 }
 .nd-pick__what {
   overflow: hidden;
-  font-size: 0.78em;
+  font-size: max(12px, 0.78em);
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--dim);
@@ -316,7 +316,11 @@
     --av: 22px;
   }
   .nd-pick__what {
-    font-size: 0.72em;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .nd-pick__name {
+    line-height: 1;
   }
 }
 @media (min-width: 900px) and (min-height: 600px) {

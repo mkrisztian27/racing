@@ -112,7 +112,7 @@
   }
   .nd-tagline {
     margin-top: 2px;
-    font-size: 0.78em;
+    font-size: max(12px, 0.78em);
   }
   .nd-home__play > .nd-btn {
     min-height: 52px;

@@ -180,7 +180,7 @@
     height: clamp(64px, 26vh, 110px);
   }
   .nd-how__text {
-    font-size: 0.84em;
+    font-size: max(12px, 0.84em);
   }
   .nd-how .nd-actions > .nd-btn {
     min-height: 44px;
