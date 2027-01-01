@@ -107,7 +107,8 @@ void main() {
     // a question mark drawn as a distance field: hook, stem, dot
     vec2 p = vUv - 0.5;
     vec2 h = p - vec2(0.0, 0.13);
-    float hook = (h.y >= 0.0 || h.x >= 0.0) ? abs(length(h) - 0.16) - 0.052 : 1.0;
+    // (in the open quarter of the hook: the distance to the arc's two ends, so the halo has no seam)
+    float hook = (h.y >= 0.0 || h.x >= 0.0) ? abs(length(h) - 0.16) - 0.052 : min(length(h + vec2(0.16, 0.0)), length(h + vec2(0.0, 0.16))) - 0.052;
     vec2 st = abs(p - vec2(0.0, -0.09)) - vec2(0.052, 0.075);
     float stem = max(st.x, st.y);
     float dotD = length(p - vec2(0.0, -0.30)) - 0.064;

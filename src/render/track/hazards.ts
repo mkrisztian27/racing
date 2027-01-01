@@ -8,7 +8,7 @@
  * of each a track has. The shapes and their placement are decided here; their surfaces come from
  * the surface shaders (surface/hazards.ts).
  */
-import { BoxGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type Material, type Texture } from 'three';
 import { GEYSER_ERUPT_TIME, gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { damp } from '@/core/math';
 import { makeFrame, type GateRuntime, type GeyserRuntime, type SweeperRuntime, type TrackRuntime } from '@/core/track';
@@ -150,7 +150,12 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
     const doors = instanced(geo(new BoxGeometry(1, 1, 1)), mat(new MeshBasicMaterial({ map: tile, toneMapped: false })), gates.length * 2);
     // A force field fills each half of the frame while its door is down: the glowing, humming
     // skin that says "shut" from far off, and it goes out cell by cell as the door lifts.
-    const fieldGeometry = geo(new BoxGeometry(1, 1, 1));
+    // only the two faces you drive towards: the field has no sides
+    const fieldGeometry = geo(new BufferGeometry());
+    fieldGeometry.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5]), 3));
+    fieldGeometry.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
+    fieldGeometry.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1]), 2));
+    fieldGeometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
     const fieldState = stateOf(fieldGeometry, gates.length * 2);
     const fields = instanced(fieldGeometry, mat(createHazardMaterial(ctx, 'field')), gates.length * 2, 4);
     gates.forEach((f, g) => {

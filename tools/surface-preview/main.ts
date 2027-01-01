@@ -15,6 +15,7 @@
  *   pause=1               draw a few frames, then stop
  *   reduced=1             reduced motion
  *   taken=1               every second item box was just taken (shows the pop)
+ *   warm=<frames>         simulation steps run before the picture (default 6; 40 shows a taken box's ghost)
  *   scenery=1             add the world's scenery
  *   back, up, d, look     camera: metres behind the kart, above the road, to the right; metres ahead it looks at
  *   hide=a,b              hide objects by name or material name (startLine, itemBoxes, hazards, surface-pads, ...)
@@ -211,7 +212,7 @@ function run(): void {
   window.__sp = preview;
 
   // settle the animated state (box pops, gate doors) over a few steps ending at `time`
-  const WARM = 6;
+  const WARM = Math.max(1, Math.round(num('warm', 6)));
   world.time = time - WARM * DT;
   for (let i = 0; i < WARM; i++) {
     world.time += DT;

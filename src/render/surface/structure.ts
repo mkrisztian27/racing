@@ -148,12 +148,12 @@ void main() {
   float fres = 1.0 - abs(dot(N, V));
   // a highlight that slides over the panes as the camera moves, and one that sweeps by itself
   vec3 dl = reflect(-V, N) - uSunView;
-  float spec = exp(-(dl.x * dl.x * 9.0 + dl.y * dl.y * 9.0));
+  float spec = exp(-(dl.x * dl.x * 22.0 + dl.y * dl.y * 22.0));
   vec2 q = vQuad.xy;
   float hasQuad = step(0.00001, fwidth(q.x) + fwidth(q.y));
   float sweep = tail(fract(q.x * 0.5 + q.y * 0.5 - uTime * 0.35)) * hasQuad;
   float frame = line(0.5 - abs(q.y - 0.5), 0.03, fwidth(q.y) + 0.0005) * hasQuad;
-  a = uOpacity * 0.6 + 0.34 * fres * fres + 0.5 * spec + 0.07 * sweep + 0.16 * frame;
+  a = uOpacity * 0.6 + 0.08 * fres * fres + 0.10 * spec + 0.03 * sweep + 0.07 * frame;
 #endif
   gl_FragColor = vec4(vCol * a * 1.7, 1.0);
   #include <colorspace_fragment>
