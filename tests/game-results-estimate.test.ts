@@ -52,12 +52,12 @@ describe('estimated finishing times', () => {
     expect(est[2]).toBeGreaterThan(est[1]!);
   });
 
-  it('leaves "did not finish" to a player who dropped out and to a kart that never got going', () => {
+  it('leaves "did not finish" to a player who dropped out; a kart that never got going is still racing, without a time', () => {
     const w = world(100, [3000, 2500, 40, 2000]);
     const results = [result(0, 1, 100, true), result(1, 2, -1, true), result(3, 3, -1, true), result(2, 4, -1)];
     const est = estimateFinishes(w, results, room(['p0', 'p3']));
     expect(est[1]).toBeUndefined(); // p1 left the room
-    expect(est[2]).toBeUndefined(); // 0.4 m/s is not racing
+    expect(est[2]).toBe(0); // 0.4 m/s: still racing, but there is no honest time to name
     expect(est[3]).toBeGreaterThan(100); // p3 is still there, just slower
   });
 });

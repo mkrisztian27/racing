@@ -13,8 +13,9 @@ const MAX_AHEAD = 600;
 
 /**
  * Estimated finishing times, by kart id, for the karts in `results` that had not finished. A kart
- * is left out (and reads "Did not finish") when its player had dropped out of the room, or when it
- * was hardly moving. Estimates never undercut the last real finish, and follow the finishing order.
+ * is left out (and reads "Did not finish") when its player had dropped out of the room. One that
+ * was hardly moving gets 0: still racing, but no time to name. Estimates never undercut the last
+ * real finish, and follow the finishing order.
  */
 export function estimateFinishes(
   world: IWorld,
@@ -32,9 +33,11 @@ export function estimateFinishes(
     if (!kart) continue;
     if (r.human && room && !room.players.some((p) => p.id === r.entrant && p.connected)) continue;
     const pace = clock > 0 ? kart.progress / clock : 0;
-    if (!(pace >= MIN_PACE)) continue;
-    const time = clock + Math.max(0, total - kart.progress) / pace;
-    if (!Number.isFinite(time) || time > clock + MAX_AHEAD) continue;
+    const time = pace >= MIN_PACE ? clock + Math.max(0, total - kart.progress) / pace : Infinity;
+    if (!Number.isFinite(time) || time > clock + MAX_AHEAD) {
+      out[r.kart] = 0;
+      continue;
+    }
     floor = Math.max(time, floor + 0.001);
     out[r.kart] = floor;
   }

@@ -170,7 +170,8 @@ async function withPage(browser, url, contextOptions, body, { initScript } = {})
     error.pageProblems = problems;
     throw error;
   } finally {
-    await context.close();
+    // A context that is already gone (the browser died) must not hide the error that got us here.
+    await context.close().catch(() => {});
   }
 }
 

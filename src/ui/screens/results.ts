@@ -66,12 +66,19 @@ export const resultsScreen: ViewFactory = ({ actions, get }) => {
       setShown(p.lap, fastest === r.entrant);
       // Still racing when the race ended: an estimate from the distance left, marked as one.
       const estimate = r.finished ? undefined : results.estimates?.[r.kart];
-      const estimated = estimate !== undefined && Number.isFinite(estimate) && estimate > 0;
+      const racing = estimate !== undefined && Number.isFinite(estimate) && estimate >= 0;
+      const estimated = racing && estimate > 0;
       setText(
         p.time,
-        r.finished ? formatTime(r.time) : estimated ? `~${formatTime(estimate).slice(0, -2)}` : 'Did not finish',
+        r.finished
+          ? formatTime(r.time)
+          : estimated
+            ? `~${formatTime(estimate).slice(0, -2)}`
+            : racing
+              ? 'Still racing'
+              : 'Did not finish',
       );
-      p.time.classList.toggle('nd-result__time--estimated', estimated);
+      p.time.classList.toggle('nd-result__time--estimated', racing);
       if (estimated) p.time.title = 'Estimated: still racing when the race ended';
       else p.time.removeAttribute('title');
       setShown(p.gained, cup !== null);
