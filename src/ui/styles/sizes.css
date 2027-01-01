@@ -1,0 +1,76 @@
+/* The size regimes (see base.css) and reduced motion. Loaded after base.css and controls.css, which it overrides. */
+
+/* ---- size regimes ---------------------------------------------------------------------------- */
+
+/* Phones held sideways: everything a little tighter, layouts go side by side (see the other sheets). */
+@media (max-height: 480px) {
+  .nd-ui {
+    --gap: 8px;
+    --pad: 10px;
+    --edge: 8px;
+    --radius: 16px;
+    font-size: 14px;
+  }
+  .nd-panel {
+    max-width: 100%;
+  }
+  .nd-btn--big {
+    min-height: 50px;
+  }
+}
+
+@media (max-width: 360px) {
+  .nd-seg__opt {
+    font-size: 0.8em;
+  }
+}
+
+/* The smallest upright phones. */
+@media (max-height: 620px) and (max-width: 480px) {
+  .nd-ui {
+    --gap: 8px;
+    --pad: 10px;
+    --edge: 8px;
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-ui {
+    --gap: 14px;
+    --pad: 22px;
+    --edge: 24px;
+    --tap: 52px;
+    --radius: 26px;
+    font-size: 17px;
+  }
+  .nd-btn--big {
+    min-height: 62px;
+  }
+}
+@media (min-width: 1700px) and (min-height: 950px) {
+  .nd-ui {
+    --tap: 60px;
+    font-size: 21px;
+  }
+  .nd-avatar {
+    --av: 52px;
+  }
+}
+
+/* ---- reduced motion: the setting, or the system preference ----------------------------------- */
+
+.nd-ui--calm *,
+.nd-ui--calm *::before,
+.nd-ui--calm *::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-ui *,
+  .nd-ui *::before,
+  .nd-ui *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

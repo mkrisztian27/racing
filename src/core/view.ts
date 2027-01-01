@@ -106,6 +106,8 @@ export interface UiHandle {
   updateHud(frame: HudFrame): void;
   /** A line in the race message feed ("Blip hit you with a Seeker!"). */
   message(text: string): void;
+  /** Optional. Forwards the loaded track to the HUD (minimap outline); null when the race is torn down. */
+  setTrack?(track: TrackRuntime | null): void;
   dispose(): void;
 }
 

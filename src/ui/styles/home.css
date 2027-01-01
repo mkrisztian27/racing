@@ -1,0 +1,230 @@
+/* Home and the join card. */
+
+/* ---- home ------------------------------------------------------------------------------------ */
+
+.nd-home {
+  display: grid;
+  grid-template-columns: minmax(0, 440px);
+  grid-template-areas: 'head' 'profile' 'play' 'foot';
+  align-content: center;
+  justify-content: center;
+  gap: calc(var(--gap) + 4px);
+}
+.nd-home__head {
+  grid-area: head;
+  text-align: center;
+}
+.nd-home__profile {
+  grid-area: profile;
+}
+.nd-home__play {
+  grid-area: play;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) + 2px);
+  padding-bottom: 4px;
+}
+.nd-home__play > .nd-btn {
+  min-height: 56px;
+  font-size: 1.2em;
+}
+.nd-home__foot {
+  grid-area: foot;
+  display: flex;
+  justify-content: center;
+  gap: var(--gap);
+}
+.nd-home__foot > .nd-btn {
+  flex: 1;
+}
+
+.nd-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  font-size: clamp(44px, 15vw, 76px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.92;
+  letter-spacing: 0.02em;
+  /* A hard offset shadow for the cartoon look, and a soft glow for the neon. */
+  filter: drop-shadow(0 3px 0 #1a0a5c) drop-shadow(0 0 16px rgba(41, 230, 255, 0.55));
+}
+.nd-title > span {
+  padding: 0 0.12em; /* italics lean outside their box: keep the last letter inside */
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.nd-title__a {
+  background-image: linear-gradient(180deg, #ffffff 15%, #7af3ff 55%, #21b5ff);
+}
+.nd-title__b {
+  background-image: linear-gradient(180deg, #fff6b8 15%, #ffd23f 50%, #ff4fd8);
+}
+.nd-tagline {
+  margin: 6px 0 0;
+  font-size: 0.9em;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  text-shadow: 0 1px 6px rgba(7, 10, 26, 0.9);
+}
+
+@media (max-height: 700px) and (max-width: 480px) {
+  .nd-home__profile > .nd-label {
+    display: none;
+  }
+  .nd-title {
+    font-size: clamp(40px, 13vw, 60px);
+  }
+}
+@media (max-height: 620px) and (max-width: 480px) {
+  .nd-title {
+    flex-direction: row;
+    justify-content: center;
+    font-size: clamp(30px, 10.5vw, 44px);
+  }
+  .nd-tagline {
+    display: none;
+  }
+  .nd-home__play > .nd-btn {
+    min-height: 52px;
+  }
+}
+
+/* Sideways phones and laptops: title and buttons on the left, the racer on the right. */
+@media (max-height: 480px), (min-width: 900px) and (min-height: 600px) {
+  .nd-home {
+    grid-template-columns: minmax(0, 340px) minmax(0, 360px);
+    grid-template-areas: 'head profile' 'play profile' 'foot profile';
+    align-items: center;
+    column-gap: 22px;
+  }
+}
+@media (max-height: 480px) {
+  .nd-title {
+    flex-direction: row;
+    justify-content: center;
+    font-size: clamp(30px, 6vw, 46px);
+  }
+  .nd-tagline {
+    margin-top: 2px;
+    font-size: 0.78em;
+  }
+  .nd-home__play > .nd-btn {
+    min-height: 52px;
+    font-size: 1.12em;
+  }
+  .nd-home__profile > .nd-label {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-home {
+    grid-template-columns: minmax(0, 27em) minmax(0, 27em);
+    column-gap: 5vw;
+    row-gap: 1.6em;
+  }
+  .nd-title {
+    font-size: clamp(76px, 12.5vh, 150px);
+  }
+  .nd-home__play > .nd-btn {
+    min-height: 66px;
+  }
+  .nd-pilot .nd-avatar {
+    --av: 56px;
+  }
+}
+
+/* ---- join card ------------------------------------------------------------------------------- */
+
+.nd-join__card {
+  max-width: 440px;
+}
+.nd-join__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.nd-join__room {
+  font-size: 0.9em;
+  font-weight: 800;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.nd-join__room .nd-code {
+  font-size: 1.3em;
+}
+.nd-join__busy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 120px;
+  padding: 0 8px;
+  text-align: center;
+}
+.nd-join__busy .nd-spinner {
+  width: 40px;
+  height: 40px;
+  border-width: 5px;
+}
+.nd-join__status {
+  margin: 0;
+  font-size: 1.08em;
+  font-weight: 800;
+}
+.nd-join[data-stage='failed'] .nd-join__status {
+  color: #ffd0d8;
+}
+.nd-join__actions {
+  display: flex;
+  gap: var(--gap);
+  padding-bottom: 4px;
+}
+.nd-join__actions > .nd-btn {
+  flex: 1;
+}
+.nd-join__actions > .nd-btn--primary {
+  flex: 2;
+  min-height: 54px;
+  font-size: 1.16em;
+}
+.nd-join__actions > .nd-btn--ghost {
+  flex: 0 0 auto;
+  order: -1;
+}
+
+@media (max-height: 480px) {
+  .nd-join__card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-areas: 'head form' 'actions form';
+    align-items: center;
+    max-width: 700px;
+    column-gap: 18px;
+  }
+  .nd-join__head {
+    grid-area: head;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: end;
+  }
+  .nd-join__head .nd-heading {
+    font-size: 1.7em;
+  }
+  .nd-join__form,
+  .nd-join__busy {
+    grid-area: form;
+  }
+  .nd-join__actions {
+    grid-area: actions;
+    align-self: start;
+  }
+}

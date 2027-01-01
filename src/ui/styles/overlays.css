@@ -1,0 +1,188 @@
+/* Pause menu, settings, how to play, and the small sheets that open over a screen. */
+
+/* ---- pause ----------------------------------------------------------------------------------- */
+
+.nd-pause__panel {
+  max-width: 340px;
+  text-align: center;
+}
+.nd-pause__note {
+  margin: 0;
+  font-size: 0.88em;
+  color: var(--dim);
+}
+.nd-pause__buttons {
+  display: grid;
+  gap: calc(var(--gap) + 2px);
+  padding-bottom: 4px;
+}
+@media (max-height: 480px) {
+  .nd-pause__panel {
+    max-width: 480px;
+  }
+  .nd-pause__buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- settings -------------------------------------------------------------------------------- */
+
+.nd-settings__panel {
+  max-width: 460px;
+}
+.nd-settings__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 18px;
+}
+.nd-settings .nd-field {
+  grid-template-columns: minmax(84px, 34%) minmax(0, 1fr);
+}
+.nd-settings .nd-actions > .nd-btn--plain {
+  margin-right: auto;
+  padding: 0 12px;
+  font-size: 0.92em;
+}
+.nd-settings .nd-actions > .nd-btn--primary {
+  flex: 0 1 160px;
+}
+
+.nd-diag__text {
+  width: 100%;
+  height: 150px;
+  padding: 8px;
+  border: 1.5px solid var(--soft-line);
+  border-radius: 12px;
+  font:
+    12px/1.35 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--text);
+  background: rgba(4, 8, 30, 0.8);
+  resize: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (max-height: 620px) and (max-width: 480px) {
+  .nd-settings {
+    --tap: 44px;
+  }
+  .nd-settings .nd-field__hint {
+    display: none;
+  }
+  .nd-settings .nd-bar > .nd-btn--icon {
+    display: none; /* Done is right below; the row is needed for the fields */
+  }
+  .nd-settings .nd-bar {
+    min-height: 28px;
+  }
+}
+@media (max-height: 480px) {
+  .nd-settings__panel {
+    max-width: 760px;
+  }
+  .nd-settings {
+    --tap: 44px;
+  }
+  /* Two columns, filled top to bottom so that the two volume sliders stay together. */
+  .nd-settings__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+  }
+  .nd-settings .nd-field__hint {
+    display: none;
+  }
+  .nd-settings .nd-bar {
+    min-height: 36px;
+  }
+  .nd-settings .nd-bar > .nd-btn--icon {
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .nd-diag__text {
+    height: 110px;
+  }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .nd-settings__panel {
+    max-width: 620px;
+  }
+  .nd-settings__grid {
+    gap: 8px;
+  }
+}
+
+/* ---- how to play ----------------------------------------------------------------------------- */
+
+.nd-how__panel {
+  max-width: 460px;
+  text-align: center;
+}
+.nd-how__cards {
+  display: grid;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.nd-how__card {
+  display: grid;
+  grid-template-columns: minmax(96px, 38%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(4, 8, 30, 0.55);
+  box-shadow: inset 0 0 0 1.5px rgba(150, 196, 255, 0.22);
+}
+.nd-how__pic {
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #0d1440;
+}
+.nd-how__title {
+  margin: 0 0 3px;
+  font-size: 1.08em;
+  font-weight: 900;
+  color: var(--cyan);
+}
+.nd-how__text {
+  margin: 0;
+  font-size: 0.9em;
+  color: #d5deff;
+}
+.nd-how .nd-actions {
+  justify-content: center;
+}
+
+@media (max-height: 480px), (min-width: 900px) and (min-height: 600px) {
+  .nd-how__panel {
+    max-width: 900px;
+  }
+  .nd-how__cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .nd-how__card {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 8px;
+  }
+}
+@media (max-height: 480px) {
+  .nd-how__pic {
+    aspect-ratio: auto;
+    height: clamp(64px, 26vh, 110px);
+  }
+  .nd-how__text {
+    font-size: 0.84em;
+  }
+  .nd-how .nd-actions > .nd-btn {
+    min-height: 44px;
+  }
+}
