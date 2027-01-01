@@ -275,7 +275,7 @@ async function main() {
       });
       assert.match(await text(), /Tilt your phone like a steering wheel/);
       // A beginner can switch Steering help on right on the card, and the card follows the setting.
-      assert.match(await text(), /Steering help\s*Keeps you away from walls and edges/);
+      assert.match(await text(), /Steering help\s*New here\? This keeps you on the road/);
       const help = page.locator('.nd-how [role="switch"][aria-label="Steering help"]');
       assert.equal(await help.getAttribute('aria-checked'), 'false');
       await help.tap();
