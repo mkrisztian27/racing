@@ -480,7 +480,9 @@ class Track implements TrackRuntime {
     let tx = mix(T[i3]!, T[j3]!, f);
     let ty = mix(T[i3 + 1]!, T[j3 + 1]!, f);
     let tz = mix(T[i3 + 2]!, T[j3 + 2]!, f);
-    const tl = Math.hypot(tx, ty, tz) || 1;
+    // Not Math.hypot, here and below: on V8 it allocates on every call, and this is the hottest
+    // function of the tick.
+    const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
     tx /= tl;
     ty /= tl;
     tz /= tl;
@@ -491,7 +493,7 @@ class Track implements TrackRuntime {
     let rx = ty * uz - tz * uy;
     let ry = tz * ux - tx * uz;
     let rz = tx * uy - ty * ux;
-    const rl = Math.hypot(rx, ry, rz) || 1;
+    const rl = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1;
     rx /= rl;
     ry /= rl;
     rz /= rl;

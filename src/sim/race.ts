@@ -1,5 +1,5 @@
 /** Race bookkeeping: lap progress, laps, live ranking, finishing and results (design §6.4, §8.5). */
-import { wrapDelta } from '@/core/math';
+import { clamp, wrap, wrapDelta } from '@/core/math';
 import type { KartState, NetEvent, RaceResult } from '@/core/sim';
 import { EDGE_WALL, makeFrame, SURF_GAP, SURF_LAUNCH } from '@/core/track';
 import { DT, KART, RACE } from './tuning';
@@ -11,6 +11,10 @@ interface RaceScratch {
   wrongT?: number;
   /** Seconds until the next look for a safe place. */
   safeT?: number;
+  /** Race time at which a remote kart's snapshots first said it had finished. */
+  finishSeen?: number;
+  /** The kart was finished from its snapshots alone; its finish event may still correct the time. */
+  provisional?: boolean;
 }
 
 const frame = makeFrame();
@@ -30,8 +34,19 @@ function watchWrongWay(world: World, k: KartState, memo: RaceScratch, dt: number
 }
 
 /**
+ * True when the drone may set a kart down at this place: there is road, and no launch span or gap
+ * so close ahead that a kart starting from rest here would drop into it.
+ */
+function canSetDown(world: World, ribbon: number, s: number): boolean {
+  for (let ahead = 0; ahead <= RACE.safeRunUp; ahead += RACE.safeLookStep) {
+    if (world.track.frameAt(ribbon, s + ahead, frame).surface & (SURF_GAP | SURF_LAUNCH)) return false;
+  }
+  return true;
+}
+
+/**
  * Remembers where the rescue drone should put the kart back: a place it recently drove over, on
- * the road proper, with floor under it and well clear of any open edge.
+ * the road proper, with floor under it, well clear of any open edge and with a run-up to any jump.
  */
 function rememberSafePlace(world: World, k: KartState, memo: RaceScratch, dt: number): void {
   memo.safeT = (memo.safeT ?? 0) - dt;
@@ -40,16 +55,32 @@ function rememberSafePlace(world: World, k: KartState, memo: RaceScratch, dt: nu
   const at = k.at;
   if (!Number.isFinite(at.s + at.d)) return;
   const f = world.track.frameAt(at.ribbon, at.s, frame);
-  if (f.surface & (SURF_GAP | SURF_LAUNCH)) return;
   if (Math.abs(at.d) > f.halfWidth) return;
   // Next to an open edge the drone sets the kart down further in, so it is not dropped on the brink.
   const inset = f.edgeL === EDGE_WALL && f.edgeR === EDGE_WALL ? KART.radius : Math.min(f.halfWidth, RACE.safeInset);
   const limit = Math.max(0, f.halfWidth - inset);
+  if (!canSetDown(world, at.ribbon, at.s)) return;
   k.lastSafe.ribbon = at.ribbon;
   k.lastSafe.s = at.s;
   k.lastSafe.d = Math.max(-limit, Math.min(limit, at.d));
   k.lastSafe.h = 0;
   memo.safeT = RACE.safeInterval;
+}
+
+/**
+ * Moves a kart's last safe place `metres` back along its ribbon (further, if that lands on or just
+ * before a jump). For a kart that is stuck where it stands: its last safe place is that very spot.
+ */
+export function setBackSafePlace(world: World, k: KartState, metres: number): void {
+  const rb = world.track.ribbons[k.lastSafe.ribbon];
+  if (!rb || !Number.isFinite(k.lastSafe.s)) return;
+  for (let back = metres; back <= metres + 2 * RACE.safeRunUp; back += RACE.safeLookStep) {
+    const s = rb.closed ? wrap(k.lastSafe.s - back, rb.length) : clamp(k.lastSafe.s - back, 0, rb.length);
+    if (canSetDown(world, k.lastSafe.ribbon, s)) {
+      k.lastSafe.s = s;
+      return;
+    }
+  }
 }
 
 function finish(world: World, k: KartState, time: number): void {
@@ -98,6 +129,12 @@ export function stepRace(world: World, dt: number): void {
     rememberSafePlace(world, k, memo, dt);
 
     if (world.phase !== 'racing' || k.finished) continue;
+    if (k.lap > laps) {
+      // Taken over after its last lap was counted elsewhere, with the finish itself lost on the way.
+      finish(world, k, world.time);
+      world.emitNet({ e: 'finish', kart: k.id, time: world.time });
+      continue;
+    }
     while (!k.finished && k.progress >= k.lap * L) {
       const over = k.progress - k.lap * L;
       const now = world.time + DT - over / Math.max(1, Math.abs(k.speed));
@@ -127,14 +164,40 @@ export function stepRace(world: World, dt: number): void {
   }
 }
 
-/** Laps and finishes reported by the device that owns a remote kart. */
+/**
+ * A snapshot of a remote kart says it has finished. Normally its finish event has already said
+ * so; if that event was lost, the kart is finished here once the flag has been seen for a while.
+ */
+export function seeRemoteFinished(world: World, k: KartState): void {
+  if (k.finished || world.owns(k) || world.phase !== 'racing') return;
+  const memo = world.scratch[k.id] as RaceScratch;
+  if (memo.finishSeen === undefined) {
+    memo.finishSeen = world.time;
+  } else if (world.time - memo.finishSeen >= RACE.finishHeal) {
+    k.lap = world.setup.laps + 1;
+    finish(world, k, Math.max(0, memo.finishSeen));
+    memo.provisional = true;
+  }
+}
+
+function positive(x: unknown): x is number {
+  return typeof x === 'number' && Number.isFinite(x) && x > 0;
+}
+
+/**
+ * Laps and finishes reported by the device that owns a remote kart. Nothing from another device
+ * is trusted: an event without usable numbers is dropped (but still counts as handled).
+ */
 export function applyRaceEvent(world: World, ev: NetEvent): boolean {
   if (ev.e === 'lap') {
     const k = world.karts[ev.kart];
-    if (k && !world.owns(k)) {
+    const sane = Number.isInteger(ev.lap) && ev.lap >= 1 && ev.lap <= world.setup.laps && positive(ev.lapTime);
+    if (k && !world.owns(k) && sane) {
       const best = k.bestLapTime === 0 || ev.lapTime < k.bestLapTime;
       if (best) k.bestLapTime = ev.lapTime;
       k.lastLapTime = ev.lapTime;
+      // Should this device take the kart over, its next lap is timed from here.
+      k.lapStartTime = world.time;
       k.lap = Math.max(k.lap, ev.lap + 1);
       world.emit({ type: 'lap', kart: k.id, lap: ev.lap, lapTime: ev.lapTime, best });
       if (k.lap === world.setup.laps) world.emit({ type: 'finalLap', kart: k.id });
@@ -143,9 +206,16 @@ export function applyRaceEvent(world: World, ev: NetEvent): boolean {
   }
   if (ev.e === 'finish') {
     const k = world.karts[ev.kart];
-    if (k && !world.owns(k) && !k.finished) {
-      k.lap = world.setup.laps + 1;
-      finish(world, k, ev.time);
+    if (k && !world.owns(k) && positive(ev.time)) {
+      const memo = world.scratch[k.id] as RaceScratch;
+      if (!k.finished) {
+        k.lap = world.setup.laps + 1;
+        finish(world, k, ev.time);
+      } else if (memo.provisional) {
+        k.finishTime = ev.time;
+        if (k.setup.human && ev.time < world.firstHumanFinish) world.firstHumanFinish = ev.time;
+      }
+      memo.provisional = false;
     }
     return true;
   }

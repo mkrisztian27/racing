@@ -18,7 +18,7 @@ import {
   wrap,
 } from '@/core/math';
 import type { KartState } from '@/core/sim';
-import { makeFrame } from '@/core/track';
+import { makeFrame, makeTrackPos } from '@/core/track';
 import { applyBoost } from '../actions';
 import { BOOST, KART } from '../tuning';
 import type { World } from '../world';
@@ -28,6 +28,9 @@ import type { KartMemo } from './memo';
 const frame = makeFrame();
 const target = vec3();
 const diff = vec3();
+const joinAt = makeTrackPos();
+/** How far (metres, either way) from a branch's anchor its real meeting point is searched for. */
+const JOIN_SEARCH = 80;
 
 /** Sits still on the grid and watches the pedal for the start boost. */
 export function holdOnGrid(world: World, k: KartState, m: KartMemo): void {
@@ -169,8 +172,13 @@ export function stepWarp(world: World, k: KartState, m: KartMemo, dt: number): v
   if (rb.closed) {
     s = wrap(s, rb.length);
   } else if (s >= rb.length) {
-    // End of a shortcut: carry on along the main road where it rejoins.
-    s = wrap(rb.mainTo + (s - rb.length), track.length);
+    // End of a shortcut: carry on along the main road from where the branch really meets it.
+    // mainTo is only the author's anchor for lap progress and may lie many metres from that place.
+    const over = s - rb.length;
+    track.toWorld(ribbon, rb.length, k.at.d, 0, diff);
+    track.locate(0, rb.mainTo, diff, joinAt, Math.ceil(JOIN_SEARCH / track.main.step));
+    s = wrap(joinAt.s + over, track.length);
+    k.at.d = joinAt.d;
     ribbon = 0;
     rb = track.main;
   }

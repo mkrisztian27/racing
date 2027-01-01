@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { KartSetup, RaceSetup, SimEvent } from '@/core/sim';
+import { makeKartNetState, type KartSetup, type RaceSetup, type SimEvent } from '@/core/sim';
 import { PILOT_IDS } from '@/core/types';
 import { buildTrack } from '@/sim/track/build';
 import { COUNTDOWN, TICK_RATE } from '@/sim/tuning';
@@ -99,5 +99,42 @@ describe('World', () => {
     expect(b.karts[0]!.pos.x).toBeCloseTo(a.karts[0]!.pos.x, 4);
     expect(b.karts[0]!.at.s).toBeCloseTo(a.karts[0]!.at.s, 0);
     expect(b.karts[0]!.progress).toBeCloseTo(a.karts[0]!.progress, 4);
+  });
+
+  it('keeps the previous pose of a remote kart, so it is drawn between ticks like every other kart', () => {
+    const world = createWorld(makeSetup(2, 1), track);
+    world.setControl(1, 'remote');
+    const k = world.karts[1]!;
+    const state = world.getNetState(1, makeKartNetState());
+    for (let i = 0; i < 5; i++) {
+      state.pos.z -= 0.5;
+      world.applyRemoteKart(1, state);
+      world.step();
+      expect(k.prevPos.z - k.pos.z).toBeCloseTo(0.5, 5);
+    }
+    // no snapshot this tick: it stands still
+    world.step();
+    expect(k.prevPos).toEqual(k.pos);
+    // a teleport (a rescue, a correction) is not drawn as a streak across the track
+    state.pos.z -= 80;
+    world.applyRemoteKart(1, state);
+    world.step();
+    expect(k.prevPos).toEqual(k.pos);
+  });
+
+  it('gives every kart its own random stream, the same on every device', () => {
+    const a = createWorld(makeSetup(4, 1), track);
+    const b = createWorld(makeSetup(4, 1), track);
+    const draw = (w: typeof a, kart: number): number[] => Array.from({ length: 12 }, () => w.kartRng[kart]!.next());
+    const a0 = draw(a, 0);
+    const a1 = draw(a, 1);
+    expect(draw(b, 1)).toEqual(a1);
+    expect(draw(b, 0)).toEqual(a0);
+    expect(a1).not.toEqual(a0);
+    expect(a1.filter((x, i) => x === a0[i])).toHaveLength(0);
+    // and none of them is the device's own stream
+    const own = Array.from({ length: 12 }, () => createWorld(makeSetup(4, 1), track).rng.next());
+    expect(own[0]).not.toBe(a0[0]);
+    expect(own[0]).not.toBe(a1[0]);
   });
 });

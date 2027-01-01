@@ -136,16 +136,19 @@ describe('boosts', () => {
     expect(k.speed).toBeLessThan(top * 1.01);
   });
 
-  it('do not stack: the stronger multiplier wins and the longer time stays', () => {
+  it('do not stack: the stronger multiplier wins for its own time, then the longer, weaker one carries on', () => {
     const world = skipCountdown(makeWorld(plaza));
     const k = placeKart(world, 0, { s: 110, speed: top });
     applyBoost(world, k, 'slip', 1.15, 2);
     applyBoost(world, k, 'turbo', 1.3, 1);
     expect(k.boostMul).toBe(1.3);
-    expect(k.boostT).toBe(2);
+    expect(k.boostT).toBe(1);
     world.setInput(0, input({ throttle: 1 }));
     run(world, seconds(1));
     expect(k.speed).toBeLessThanOrEqual(top * 1.3 + 1e-6);
+    run(world, seconds(0.1));
+    expect(k.boostMul).toBe(1.15);
+    expect(k.boostT).toBeGreaterThan(0.8);
   });
 });
 

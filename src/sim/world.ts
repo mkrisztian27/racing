@@ -45,10 +45,13 @@ import { applyHazardEvent, stepHazards } from './hazards';
 import { applyItemEvent, stepItems } from './items';
 import { collideKarts, stepKart } from './kart';
 import { buildMods } from './mods';
-import { applyRaceEvent, computeResults, finishEveryone, stepRace } from './race';
+import { applyRaceEvent, computeResults, finishEveryone, seeRemoteFinished, stepRace } from './race';
 import { COUNTDOWN, DT, RACE, TICK_RATE } from './tuning';
 
 const scratchFrame = makeFrame();
+
+/** A remote kart that moved further than this in one snapshot (metres) jumped; less is driving. */
+const REMOTE_GLIDE = 12;
 
 function makeKart(setup: RaceSetup, index: number, track: TrackRuntime): KartState {
   const ks = setup.karts[index]!;
@@ -118,6 +121,12 @@ export class World implements IWorld {
   readonly boxTimers: Float32Array;
   /** Deterministic randomness for everything this device decides. */
   readonly rng: Rng;
+  /**
+   * One stream per kart (index = kart id), for what is decided per kart: item rolls, lucky
+   * upgrades. Every device has the same seed and decides only for its own karts, so with a single
+   * shared stream the n-th roll of every guest would use the same random number.
+   */
+  readonly kartRng: Rng[];
   time = -COUNTDOWN;
   tick = 0;
   phase: WorldPhase = 'countdown';
@@ -132,6 +141,8 @@ export class World implements IWorld {
   private netEvents: NetEvent[] = [];
   private readonly pending: InputState[];
   private overAnnounced = false;
+  /** Remote karts (by id) moved by a snapshot since the last step: their previous pose is set. */
+  private readonly remoteMoved: Uint8Array;
 
   constructor(setup: RaceSetup, track: TrackRuntime) {
     this.setup = setup;
@@ -147,6 +158,8 @@ export class World implements IWorld {
     this.boxTimers = new Float32Array(track.itemBoxes.length);
     this.entityCounters = this.karts.map(() => 0);
     this.scratch = this.karts.map(() => ({}));
+    this.kartRng = this.karts.map((k) => new Rng((setup.seed ^ Math.imul(k.id + 1, 0x9e3779b1)) >>> 0));
+    this.remoteMoved = new Uint8Array(this.karts.length);
   }
 
   // ---- for the sim modules -----------------------------------------------------------------------
@@ -185,9 +198,14 @@ export class World implements IWorld {
     if (this.tick === countdownTick && this.phase === 'countdown') this.phase = 'racing';
 
     for (const k of this.karts) {
-      copy(k.prevPos, k.pos);
-      copy(k.prevFwd, k.fwd);
-      copy(k.prevUp, k.up);
+      if (this.remoteMoved[k.id]) {
+        // applyRemoteKart has already moved this kart for the tick and kept where it came from.
+        this.remoteMoved[k.id] = 0;
+      } else {
+        copy(k.prevPos, k.pos);
+        copy(k.prevFwd, k.fwd);
+        copy(k.prevUp, k.up);
+      }
       if (k.control === 'local') copyInput(k.input, this.pending[k.id]!);
       else if (k.control === 'ai') aiInput(this, k, k.input);
     }
@@ -259,7 +277,19 @@ export class World implements IWorld {
   applyRemoteKart(kart: number, s: KartNetState): void {
     const k = this.karts[kart];
     if (!k || k.control !== 'remote') return;
-    const jump = Math.hypot(s.pos.x - k.pos.x, s.pos.y - k.pos.y, s.pos.z - k.pos.z);
+    const jx = s.pos.x - k.pos.x;
+    const jy = s.pos.y - k.pos.y;
+    const jz = s.pos.z - k.pos.z;
+    // (Not Math.hypot: on V8 it allocates on every call, and this runs per remote kart per tick.)
+    const jump = Math.sqrt(jx * jx + jy * jy + jz * jz);
+    // The renderer draws between the previous pose and this one, like for the karts stepped here.
+    // A long move is a teleport (rescue, first snapshot): nothing to draw in between.
+    if (jump < REMOTE_GLIDE && !this.remoteMoved[kart]) {
+      copy(k.prevPos, k.pos);
+      copy(k.prevFwd, k.fwd);
+      copy(k.prevUp, k.up);
+      this.remoteMoved[kart] = 1;
+    }
     copy(k.pos, s.pos);
     copy(k.vel, s.vel);
     copy(k.fwd, s.fwd);
@@ -286,10 +316,12 @@ export class World implements IWorld {
     k.item = s.item as ItemId;
     k.speed = k.vel.x * k.fwd.x + k.vel.y * k.fwd.y + k.vel.z * k.fwd.z;
     // Small moves on the same ribbon use the cheap local search; anything else searches everywhere.
-    if (s.ribbon === k.at.ribbon && jump < 12) this.track.locate(k.at.ribbon, k.at.s, k.pos, k.at, 12);
+    if (s.ribbon === k.at.ribbon && jump < REMOTE_GLIDE)
+      this.track.locate(k.at.ribbon, k.at.s, k.pos, k.at, 12);
     else this.track.locateGlobal(k.pos, k.at);
     const fr = this.track.frameAt(k.at.ribbon, k.at.s, scratchFrame);
     if (k.grounded) copy(k.up, fr.n);
+    if (f & KF_FINISHED) seeRemoteFinished(this, k);
   }
 
   applyRemoteEvent(ev: NetEvent): void {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cross, dot, length, sub, vec3 } from '@/core/math';
 import { makeFrame, makeTrackPos } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
@@ -118,6 +118,19 @@ describe('buildTrack', () => {
 
   it('maps lap progress for the main ribbon onto itself', () => {
     expect(oval.mainS(0, 42)).toBeCloseTo(42, 5);
+  });
+});
+
+describe('frameAt, the hottest call of the tick', () => {
+  it('does not go through Math.hypot, which allocates on every call on V8', () => {
+    const spy = vi.spyOn(Math, 'hypot');
+    try {
+      const f = makeFrame();
+      for (let s = 0; s < oval.length; s += 7.3) oval.frameAt(0, s, f);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

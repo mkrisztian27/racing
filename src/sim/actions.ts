@@ -7,6 +7,7 @@
  */
 import type { KartState, SimEvent } from '@/core/sim';
 import type { HitKind } from '@/core/types';
+import { kartMemo } from './kart/memo';
 import { HIT } from './tuning-items';
 import { KART } from './tuning';
 import type { World } from './world';
@@ -15,13 +16,39 @@ export type BoostKind = Extract<SimEvent, { type: 'boost' }>['kind'];
 
 /**
  * Gives a kart a boost: top speed × `mul` for `seconds` (scaled by the kart's boostDuration).
- * A stronger or longer boost replaces a weaker one; it never shortens what is already running.
+ * Boosts never multiply and never shorten each other: the strongest one runs (boostMul, boostT),
+ * and one weaker boost that outlasts it is remembered and takes over when the strong one ends.
  */
 export function applyBoost(world: World, k: KartState, kind: BoostKind, mul: number, seconds: number, tier = 0): void {
   const time = seconds * k.mods.boostDuration;
-  if (mul >= k.boostMul || k.boostT <= 0) k.boostMul = mul;
-  if (time > k.boostT) k.boostT = time;
+  const m = kartMemo(world, k);
+  if (k.boostT <= 0) {
+    k.boostMul = mul;
+    k.boostT = time;
+    m.boost2T = 0;
+  } else if (mul > k.boostMul) {
+    // The running boost steps down and carries on underneath if it lasts longer than the new one.
+    if (k.boostT > time && (m.boost2T <= time || k.boostMul >= m.boost2Mul)) {
+      m.boost2Mul = k.boostMul;
+      m.boost2T = k.boostT;
+    }
+    k.boostMul = mul;
+    k.boostT = time;
+  } else if (mul === k.boostMul) {
+    if (time > k.boostT) k.boostT = time;
+  } else if (time > k.boostT && (m.boost2T <= k.boostT || mul > m.boost2Mul || (mul === m.boost2Mul && time > m.boost2T))) {
+    m.boost2Mul = mul;
+    m.boost2T = time;
+  }
+  if (m.boost2T <= k.boostT) m.boost2T = 0;
   world.emit({ type: 'boost', kart: k.id, kind, tier });
+}
+
+/** Ends every boost of a kart at once, the one waiting underneath included. */
+export function clearBoosts(world: World, k: KartState): void {
+  k.boostT = 0;
+  k.boostMul = 1;
+  kartMemo(world, k).boost2T = 0;
 }
 
 /**
@@ -45,8 +72,7 @@ export function hitKart(world: World, k: KartState, by: HitKind, attacker: numbe
   k.driftDir = 0;
   k.driftCharge = 0;
   k.driftTier = 0;
-  k.boostT = 0;
-  k.boostMul = 1;
+  clearBoosts(world, k);
   world.emit({ type: 'hit', kart: k.id, by, attacker });
   world.emitNet({ e: 'hit', kart: k.id, by, attacker, entity });
   return true;
@@ -65,8 +91,7 @@ export function rescueKart(world: World, k: KartState): void {
   if (k.respawnT > 0) return;
   k.respawnT = KART.respawnTime;
   k.spinT = 0;
-  k.boostT = 0;
-  k.boostMul = 1;
+  clearBoosts(world, k);
   k.driftDir = 0;
   k.driftCharge = 0;
   k.driftTier = 0;
