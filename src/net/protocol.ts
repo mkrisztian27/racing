@@ -7,7 +7,7 @@
  */
 import { cleanName } from '@/core/catalog';
 import type { GuestMsg, HostMsg, LobbyState, RaceResume, RejectReason, RoomPhase } from '@/core/net';
-import { type NetEvent, type RaceResult, type RaceSetup } from '@/core/sim';
+import type { NetEvent, RaceResult, RaceSetup } from '@/core/sim';
 import { CPU_LEVELS, MAX_KARTS, PILOT_IDS, SPEED_CLASSES, TRACK_IDS, type PilotId } from '@/core/types';
 import { NET } from './tuning';
 
