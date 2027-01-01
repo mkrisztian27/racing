@@ -447,7 +447,10 @@ export function createGuest(
       status.hostSilent = silent;
       tellStatus();
     }
-    if (t - lastPing >= NET.heartbeatMs) ping();
+    // Housekeeping runs every quarter to half second: ask a little early rather than one round
+    // late, so that the host never hears less than once a second from a guest that is there
+    // (it takes a seat for abandoned after 1.5 s of quiet when its token turns up again).
+    if (t - lastPing >= NET.heartbeatMs - 300) ping();
   };
 
   const onPageHide = (): void => {

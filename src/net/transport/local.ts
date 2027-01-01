@@ -168,7 +168,11 @@ function linkChannelName(code: string, linkId: string): string {
   return `${CHANNEL_PREFIX}${code}-${linkId}`;
 }
 
-/** Asks on a room's channel whether a host is already there. */
+/**
+ * Asks on a room's channel whether a host is already there. Two tabs that ask at the same moment
+ * (both opening the room again after its host left) hear each other ask: the one with the lower
+ * number gets the room, the other is told it is taken.
+ */
 function roomIsTaken(room: BroadcastChannel): Promise<boolean> {
   return new Promise((resolve) => {
     const nonce = randomToken();
@@ -179,7 +183,16 @@ function roomIsTaken(room: BroadcastChannel): Promise<boolean> {
       resolve(taken);
     };
     room.onmessage = (event) => {
-      if (field(event.data, 't') === 'taken' && field(event.data, 'n') === nonce) finish(true);
+      const type = field(event.data, 't');
+      const n = field(event.data, 'n');
+      if (type === 'taken' && n === nonce) finish(true);
+      if (type !== 'probe' || typeof n !== 'string' || n === nonce) return;
+      if (n < nonce) {
+        finish(true);
+      } else {
+        const taken: RoomMessage = { t: 'taken', n };
+        room.postMessage(taken);
+      }
     };
     const probe: RoomMessage = { t: 'probe', n: nonce };
     room.postMessage(probe);

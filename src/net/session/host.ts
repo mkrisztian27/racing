@@ -256,7 +256,11 @@ export function createRoomSession(
         // A message that trips a bug must not take the room down.
       }
     };
-    link.onClose = () => {
+    link.onClose = (reason) => {
+      // This page is going away, and its connections with it, one by one: say goodbye to everyone
+      // first. Telling those still connected that the others have dropped would leave every guest
+      // with a different picture of who is next in line.
+      if (reason === 'pagehide') return shutDown();
       if (g.link === link) drop(g);
     };
   };

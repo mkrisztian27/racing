@@ -173,6 +173,35 @@ describe('local transport', () => {
     expect(first.guests).toEqual([]);
   });
 
+  it('gives a room to exactly one of several tabs that open it at the same moment', async () => {
+    for (let round = 0; round < 5; round++) {
+      const code = ['AAAA3', 'BBBB3', 'CCCC4', 'DDDD6', 'EEEE6'][round]!;
+      const tries = await Promise.allSettled([0, 1, 2].map(() => createLocalTransport().host(code, 1)));
+      const won = tries.filter((t) => t.status === 'fulfilled');
+      for (const t of won) ports.push((t as PromiseFulfilledResult<HostPort>).value);
+      expect(won.length).toBe(1);
+      for (const t of tries) {
+        if (t.status === 'rejected') expect((t.reason as TransportError).kind).toBe('closed');
+      }
+    }
+  });
+
+  it('keeps the generations of a room apart', async () => {
+    const first = await createLocalTransport().host('FFFF7');
+    const second = await createLocalTransport().host('FFFF7', 1);
+    ports.push(first, second);
+    expect(second.roomCode).toBe('FFFF7');
+    const seen: string[] = [];
+    first.onGuest = (link) => (links.push(link), seen.push('0'));
+    second.onGuest = (link) => (links.push(link), seen.push('1'));
+    links.push(await createLocalTransport().join('FFFF7', 1));
+    await until(() => seen.length === 1, 'the guest to arrive');
+    expect(seen).toEqual(['1']);
+    links.push(await createLocalTransport().join('FFFF7'));
+    await until(() => seen.length === 2, 'the second guest to arrive');
+    expect(seen).toEqual(['1', '0']);
+  });
+
   it('hands over guests that arrived before the host started listening', async () => {
     const port = await createLocalTransport().host();
     ports.push(port);
