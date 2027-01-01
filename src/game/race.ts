@@ -270,7 +270,8 @@ export class RaceRunner {
       deps.onLocalFinish?.();
     }
     const subject = mine ?? world.karts[world.ranking()[0] ?? 0];
-    const finalLap = !!subject && world.setup.laps > 1 && subject.lap === world.setup.laps && !subject.finished;
+    const finalLap =
+      !!subject && world.setup.laps > 1 && subject.lap === world.setup.laps && !subject.finished;
     if (finalLap !== this.finalLap) {
       this.finalLap = finalLap;
       deps.audio.setFinalLap(finalLap);
@@ -303,6 +304,11 @@ export class RaceRunner {
       endsIn: this.ended ? null : this.endClock.read(world),
     });
     deps.ui()?.updateHud(hud);
-    deps.input.setTouchHud({ item: hud.item, itemCount: hud.itemCount, rolling: hud.rolling, driftTier: hud.driftTier });
+    deps.input.setTouchHud({
+      item: hud.item,
+      itemCount: hud.itemCount,
+      rolling: hud.rolling,
+      driftTier: hud.driftTier,
+    });
   }
 }

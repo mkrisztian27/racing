@@ -42,6 +42,12 @@ function openStretch(id: TrackId): { from: number; to: number } {
   return { from, to };
 }
 
+/** Whether the main road lets a kart fall off on that side (-1 left, 1 right) anywhere. */
+function opensOn(id: TrackId, side: -1 | 1): boolean {
+  const rb = trackOf(id).main;
+  return (side < 0 ? rb.edgeL : rb.edgeR).some((edge) => edge === EDGE_OPEN);
+}
+
 describe('a beginner with Steering help', () => {
   const beginners: [string, () => Driver][] = [
     ['first-lap player', () => noviceDriver(1)],
@@ -71,6 +77,9 @@ describe('a beginner with Steering help', () => {
 });
 
 describe('open edges', () => {
+  it('every track has a side to fall off: the tests below bite somewhere on each', () => {
+    for (const id of TRACK_IDS) expect(opensOn(id, -1) || opensOn(id, 1), id).toBe(true);
+  });
   const hold =
     (side: -1 | 1): Driver =>
     (_w, _k, out) => {
@@ -99,7 +108,9 @@ describe('open edges', () => {
         );
         expect(room).toBeGreaterThan(0.6);
         // (On a bend toward that side a fast kart is past the open stretch before it reaches the rim.)
-        expect(bites, 'without help the same player falls: the test bites').toBeGreaterThanOrEqual(5);
+        if (opensOn(id, side))
+          expect(bites, 'without help the same player falls: the test bites').toBeGreaterThanOrEqual(5);
+        else expect(bites, 'a rail on that side: nobody falls').toBe(0);
       });
     }
     it(`${id}: a driver who steers at every open edge, lap after lap`, () => {
@@ -109,7 +120,7 @@ describe('open edges', () => {
         console.log(
           `[edge seeker] ${id} side ${side}: OFF falls ${off.falls} | ON falls ${on.falls} walls ${on.walls} laps ${on.laps.map(fmt).join(' ')}`,
         );
-        expect(off.falls).toBeGreaterThan(0);
+        if (opensOn(id, side)) expect(off.falls).toBeGreaterThan(0);
         expect(on.falls).toBe(0);
         expect(on.finished).toBe(true);
       }
@@ -126,17 +137,8 @@ describe('pedal only', () => {
         `[pedal only] ${id}: OFF finished ${off.finished} reached ${off.progress.toFixed(0)} m in 200 s, rescues ${off.falls}, walls ${off.walls}` +
           ` | ON finished ${on.finished} laps ${on.laps.map(fmt).join(' ')} reached ${on.progress.toFixed(0)} of ${(3 * on.world.track.length).toFixed(0)} m, rescues ${on.falls} at ${on.fallAt.join(',')}, walls ${on.walls} obstacles ${on.obstacles} spins ${on.hazards}`,
       );
-      if (id === 'orbital') {
-        // Halo Station is the one it does not finish. The help leaves the side where the shortcut
-        // joins to the player (it must not wall off the entrance), so a kart nobody steers can roll
-        // into the cargo tube, and the tube's two half-doors cannot be passed down the middle. That
-        // is the track asking for steering, not an edge or a wall: the help does not dodge doors.
-        expect(on.progress).toBeGreaterThan(on.world.track.length * 0.8);
-        expect(on.walls).toBeLessThan(off.walls * 0.4);
-      } else {
-        expect(on.finished).toBe(true);
-        expect(on.walls).toBeLessThan(off.walls * 0.5);
-      }
+      expect(on.finished).toBe(true);
+      expect(on.walls).toBeLessThan(off.walls * 0.5);
     });
   }
 });
