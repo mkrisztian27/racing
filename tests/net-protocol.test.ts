@@ -129,6 +129,15 @@ describe('reliable messages', () => {
       }),
     );
     expect(hello).toEqual({ t: 'hello', v: 1, name: 'bZed/b the Unr', pilot: 'nova', token });
+    // A reconnecting device names the seat it had; anything that is not a sane id is left out.
+    const again = { t: 'hello', v: 1, name: 'Zed', pilot: 'nova', token };
+    expect(parseGuestMsg(JSON.stringify({ ...again, seat: 'p1a2b3c4d-2' }))).toEqual({
+      ...again,
+      seat: 'p1a2b3c4d-2',
+    });
+    for (const seat of ['', 'x'.repeat(41), 7, null, { id: 'p1' }]) {
+      expect(parseGuestMsg(JSON.stringify({ ...again, seat }))).toEqual(again);
+    }
     expect(parseGuestMsg(JSON.stringify({ t: 'setMe', name: 'Al\u0000ice' }))).toEqual({
       t: 'setMe',
       name: 'Alice',

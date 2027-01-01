@@ -28,11 +28,15 @@ export const NET = {
   /** How long the one automatic reconnect attempt may take. */
   reconnectMs: 2500,
   /**
-   * A hello carrying the token of a seat that is still connected takes the seat over only if that
-   * seat has been quiet this long; otherwise it is another tab of the same browser and gets its
-   * own seat.
+   * A hello carrying the token of a seat that is still connected, but not naming the seat, takes
+   * it over only if that seat has been quiet this long; otherwise it is another tab of the same
+   * browser and gets its own seat.
    */
   takeoverQuietMs: 1500,
+  /** A join that finds no room (the host is not there yet, or not reachable) is tried again this often... */
+  joinRetryMs: 2000,
+  /** ...for this long, before it gives up. */
+  joinPatienceMs: 20000,
   /** Delay between "everyone loaded" and GO (covers flyover + countdown). */
   goDelayMs: 6500,
   loadTimeoutMs: 10000,

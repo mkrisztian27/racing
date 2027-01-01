@@ -208,9 +208,13 @@ export function parseGuestMsg(data: unknown): GuestMsg | null {
   const m = parseJson(data, NET.maxGuestMsgChars);
   if (!m) return null;
   switch (m.t) {
-    case 'hello':
+    case 'hello': {
       if (!isNum(m.v) || !isPilot(m.pilot) || !isToken(m.token) || typeof m.name !== 'string') return null;
-      return { t: 'hello', v: m.v, name: cleanName(m.name), pilot: m.pilot, token: m.token };
+      const hello: GuestMsg = { t: 'hello', v: m.v, name: cleanName(m.name), pilot: m.pilot, token: m.token };
+      if (typeof m.seat === 'string' && m.seat.length > 0 && m.seat.length <= MAX_ID_CHARS)
+        hello.seat = m.seat;
+      return hello;
+    }
     case 'setMe': {
       const out: GuestMsg = { t: 'setMe' };
       if (m.name !== undefined) {

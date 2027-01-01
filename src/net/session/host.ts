@@ -22,12 +22,12 @@ import type {
   SessionHandlers,
   WireData,
 } from '@/core/net';
-import { makeKartNetState, type IWorld, type NetEvent, type RaceSetup } from '@/core/sim';
+import { makeKartNetState, type IWorld, type NetEvent, type RaceResult, type RaceSetup } from '@/core/sim';
 import type { KartControl, PilotId } from '@/core/types';
 import { TICK_RATE } from '@/sim/tuning';
 import { decodeSnapshots, encodeSnapshots, eventOwner, parseGuestMsg, type KartSnapshot } from '../protocol';
 import { NET } from '../tuning';
-import { RemoteKarts } from './remote';
+import { RemoteKarts, type RemoteProbe } from './remote';
 import { playerIdFor } from './token';
 
 export interface RoomSessionOptions {
@@ -36,6 +36,7 @@ export interface RoomSessionOptions {
   autopilot?: boolean;
   /** The host clock, ms. Defaults to performance.now(). */
   now?: () => number;
+  probe?: RemoteProbe;
 }
 
 /** Someone who has said hello. Kept (without a link) while their seat waits for them to come back. */
@@ -88,8 +89,10 @@ export function createRoomSession(
   /** Links being closed once their last message has had time to leave. */
   const lingering: { link: Link; at: number }[] = [];
   const kicked = new Set<string>();
-  const remote = new RemoteKarts();
+  const remote = new RemoteKarts(options.probe ?? null);
   let race: Race | null = null;
+  /** How the last race ended, for anyone who arrives while the results are still up. */
+  let lastEnd: { raceId: number; results: RaceResult[] } | null = null;
   let world: IWorld | null = null;
   let incoming: NetEvent[] = [];
   let lastHousekeeping = -Infinity;
@@ -201,37 +204,47 @@ export function createRoomSession(
     };
   };
 
-  const onHello = (link: Link, name: string, pilot: PilotId, token: string, version: number): void => {
+  const onHello = (
+    link: Link,
+    name: string,
+    pilot: PilotId,
+    token: string,
+    version: number,
+    seat: string | undefined,
+  ): void => {
     if (version !== PROTOCOL_VERSION) return reject(link, 'version');
     if (kicked.has(token)) return reject(link, 'kicked');
     const t = now();
     const player = { name: name || DEFAULT_NAME, pilot, host: false };
 
-    // The token of a seat that is waiting gives that seat back. The token of a seat that still
-    // looks connected takes it over only if the seat has gone quiet or its link reports closed
-    // (the old connection died and we have not noticed yet); otherwise this is another tab of the
-    // same browser — tabs share storage, so they share a token — and it gets a seat of its own.
-    let g = guests.find((x) => x.token === token && !x.link);
-    if (g) {
+    // Whose seat is this? In order:
+    // - the seat the hello names: a device that lost us is reconnecting, and it gets its seat back
+    //   even if its old connection still looks alive from here (it can hear nothing on it);
+    // - a seat that is waiting for its player;
+    // - a seat that looks connected but has gone quiet or whose link reports closed (the old
+    //   connection died and we have not noticed yet).
+    // A token that matches none of these is another tab of the same browser — tabs share storage,
+    // so they share a token — and gets a seat of its own.
+    const seats = guests.filter((x) => x.token === token);
+    let g =
+      (seat !== undefined ? seats.find((x) => x.id === seat) : undefined) ??
+      seats.find((x) => !x.link) ??
+      seats.find((x) => x.link !== null && (!x.link.open || t - x.lastHeard > NET.takeoverQuietMs));
+    if (g?.link) {
+      const old = g.link;
+      g.link = null;
+      detach(old);
+      old.close();
+    } else if (g) {
       if (!authority.restorePlayer(g.id) && authority.addPlayer({ id: g.id, ...player }) === 'full') {
         forget(g);
         return reject(link, 'full');
       }
     } else {
-      g = guests.find(
-        (x) =>
-          x.token === token && x.link !== null && (!x.link.open || t - x.lastHeard > NET.takeoverQuietMs),
-      );
-      if (g) {
-        const old = g.link!;
-        detach(old);
-        old.close();
-      } else {
-        const id = freshId(token);
-        if (authority.addPlayer({ id, ...player }) === 'full') return reject(link, 'full');
-        g = { id, token, link: null, lastHeard: t, lastSent: t, kart: -1, loaded: false, resuming: false };
-        guests.push(g);
-      }
+      const id = freshId(token);
+      if (authority.addPlayer({ id, ...player }) === 'full') return reject(link, 'full');
+      g = { id, token, link: null, lastHeard: t, lastSent: t, kart: -1, loaded: false, resuming: false };
+      guests.push(g);
     }
     bind(g, link);
 
@@ -248,6 +261,10 @@ export function createRoomSession(
     }
     send(g, { t: 'welcome', you: g.id, room: roomView(), hostTime: now(), race: resume });
     if (race && resume) for (const ev of race.log) send(g, { t: 'ev', raceId: race.raceId, ev });
+    // Arrived (or came back) after the flag fell: the results everyone else is looking at.
+    if (lastEnd && authority.state.phase === 'results') {
+      send(g, { t: 'raceEnd', raceId: lastEnd.raceId, results: lastEnd.results, room: roomView() });
+    }
   };
 
   const onStranger = (link: Link): void => {
@@ -260,7 +277,7 @@ export function createRoomSession(
       const msg = parseGuestMsg(data);
       if (msg?.t !== 'hello') return;
       try {
-        onHello(link, msg.name, msg.pilot, msg.token, msg.v);
+        onHello(link, msg.name, msg.pilot, msg.token, msg.v, msg.seat);
       } catch {
         // Same as above: never let one connection break the room.
       }
@@ -347,6 +364,7 @@ export function createRoomSession(
     };
     world = null;
     incoming = [];
+    lastEnd = null;
     remote.reset();
     const controls: KartControl[] = [];
     let mine = -1;
@@ -396,6 +414,7 @@ export function createRoomSession(
   const endRace = (w: IWorld, r: Race): void => {
     const results = w.results();
     r.ended = true;
+    lastEnd = { raceId: r.raceId, results };
     authority.endRace(results);
     const room = roomView();
     broadcast({ t: 'raceEnd', raceId: r.raceId, results, room });
