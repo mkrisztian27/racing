@@ -133,7 +133,7 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - [x] Shader libraries: screen-effects chain, painted skies, road and wall surfaces.
 - [x] Shaders switched on in the game (screen effects, painted skies, quality tiers); scenery
       effects per world; a race loads in steps so the page never stands still.
-- [ ] Whole-picture art pass: the race picture, the home backdrop, the track surfaces.
+- [x] Whole-picture art pass: the race picture, the home backdrop, the track surfaces.
 - [x] Host handover; rejoin, late join, eight players; adversarial review of the network, game,
       menu and input code through five lenses, every finding checked.
 - [ ] The confirmed findings still open after that; steering help; an audit for real phones,
@@ -172,3 +172,8 @@ Each task ends with its own tests green and one commit on its worktree branch.
   two-player race by link passes on the live site again (06:59 UTC).
 - 07:05 UTC — Running: race picture, home backdrop, track surfaces, steering help, the remaining
   confirmed review findings, an audit for real phones, Safari and Firefox.
+- 07:13–10:47 UTC — Stood still: the working account had reached its usage limit. Nothing was lost.
+- 11:00 UTC — Merged: home backdrop, race picture, track surfaces, steering help, race rules
+  (latecomers in a cup, people on the front rows, the closing clock, solo always full), error
+  cards, the Back button, shaders safe for Apple's GPUs, a goodbye when a page closes. Running:
+  the last round for real phones and for joining, and an independent check of the fixes.

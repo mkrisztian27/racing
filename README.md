@@ -18,7 +18,7 @@ The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebu
 | Phone    | Slide your left thumb | Goes by itself; **Brake** button           | **Drift** button    | **Item** button    |           | **II** button |
 | Gamepad  | Left stick or D-pad   | `A` or right trigger / `B` or left trigger | `X` or right bumper | `Y` or left bumper |           | `Start`       |
 
-A phone works upright or sideways. Settings has three ways to steer by touch (slide pad, buttons or tilt), auto-accelerate, picture quality, music and effects volume, and reduced motion.
+A phone works upright or sideways. Settings has three ways to steer by touch (slide pad, buttons or tilt), auto-accelerate, **Steering help** (keeps a beginner off the walls and the open edges; every player chooses for themselves), picture quality, music and effects volume, and reduced motion.
 
 **What is in it**
 
@@ -65,6 +65,7 @@ npm run format     # format everything with Prettier
   | `node e2e/flow-robust.cjs`         | Saved settings and damaged saves, no storage, a hidden page, a failing frame, URL switches.   |
   | `node e2e/multiplayer.cjs local`   | Host and guest in one browser: lobby, share link, race, same results on both.                 |
   | `node e2e/multiplayer.cjs peer`    | The same through the public PeerJS service (add `--url=<site>` to test the live site).        |
+  | `node e2e/mp-back.cjs`             | A real Back press in the lobby, in a race, on the results, after a reload and after leaving.  |
   | `node e2e/mp-handover.cjs local`   | The host leaves in the lobby, mid-race and on the results: the room carries on (`peer` too).  |
   | `node e2e/mp-rejoin.cjs local`     | Reload mid-race and get the kart back, a late joiner, a frozen device, a removed player.      |
   | `node e2e/mp-eight.cjs local`      | Eight players in one room, a ninth is told it is full, everybody finishes.                    |
