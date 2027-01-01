@@ -139,7 +139,8 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - [x] The confirmed findings still open after that; steering help; an audit for real phones,
       Safari and Firefox (from the code and from Chromium: no real device was at hand).
 - [x] Driving hardening: soft-lock spots, fair computer drivers on every track, beginner play-test.
-- [ ] Final verification against spec §15 and a written status for Krisztian.
+- [x] Final verification against spec §15 and a written status for Krisztian. Still open from §15:
+      two real devices on two different networks have not raced each other yet.
 
 ## Status log
 
@@ -192,3 +193,7 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - 12:03 UTC — The final version passes all 1,500 unit tests and the browser checks of two to eight
   players, rejoining, the host leaving, Back, sharing, menus and error cards. All three tracks stay
   within their drawing limits at every quality level.
+- 12:11 UTC — The final version is live. On the live site two browsers join by link and finish a race
+  together. Never tried: a real phone, Safari, Firefox, and the sound by ear. There is no relay
+  server, so two players whose networks allow no direct connection cannot race together (see
+  `iceServers` in `src/config.ts`).
