@@ -8,8 +8,10 @@ import { wireFor } from './peer-wire';
 
 /** A guest whose connection has not opened by now is let go (also used by join()). */
 export const CONNECT_TIMEOUT_MS = 15_000;
-/** Waits before each try to get the broker back. When they are used up the room is reported as closed to new guests. */
-const BROKER_RETRY_DELAYS_MS = [250, 1000, 2000, 4000, 8000, 8000];
+/** Waits before each try to get the broker back; the last one repeats for as long as the room lives. */
+const BROKER_RETRY_DELAYS_MS = [250, 1000, 2000, 4000, 8000];
+/** After this many tries in a row the host is told that friends cannot join right now. */
+const BROKER_WARN_AFTER = 4;
 /** One try is abandoned after this long without an answer. */
 const BROKER_RETRY_TIMEOUT_MS = 8000;
 /** Links a room holds at once. More than the seats: a returning player's old link lingers for a few seconds. */
@@ -29,8 +31,14 @@ export class PeerHostPort implements HostPort {
   private closed = false;
   /** The room can no longer take guests; links that exist live on. */
   private failed = false;
+  onRestored: (() => void) | null = null;
   private retry = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The wait before the next try... */
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** ...and the limit on a try that is under way. Two timers: a try that fails by itself must start the next wait. */
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private warned = false;
+  private readonly onWake = (): void => this.wake();
 
   constructor(roomCode: string, peer: Peer, fastChannel: boolean, forget: (peer: Peer) => void) {
     this.roomCode = roomCode;
@@ -41,7 +49,16 @@ export class PeerHostPort implements HostPort {
     peer.on('open', () => {
       this.retry = 0;
       this.clearRetryTimer();
+      if (this.warned) {
+        this.warned = false;
+        this.onRestored?.();
+      }
     });
+    // A device that was offline or asleep tries again the moment it is back, not at the next slot.
+    const page = globalThis as { addEventListener?: (type: string, fn: () => void) => void };
+    page.addEventListener?.('online', this.onWake);
+    page.addEventListener?.('visibilitychange', this.onWake);
+    page.addEventListener?.('pageshow', this.onWake);
     // The broker socket dropped (or a retry failed). Guests that are already in do not need it.
     peer.on('disconnected', () => this.retryBroker());
     peer.on('error', (error) => {
@@ -64,9 +81,23 @@ export class PeerHostPort implements HostPort {
     for (const link of waiting) handler(link);
   }
 
+  /** The device may have its network back: try the broker now if the room is cut off from it. */
+  wake(): void {
+    if (this.closed || this.failed || this.peer.destroyed || !this.peer.disconnected) return;
+    this.retryBroker(true);
+  }
+
+  private unlisten(): void {
+    const page = globalThis as { removeEventListener?: (type: string, fn: () => void) => void };
+    page.removeEventListener?.('online', this.onWake);
+    page.removeEventListener?.('visibilitychange', this.onWake);
+    page.removeEventListener?.('pageshow', this.onWake);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.unlisten();
     this.clearRetryTimer();
     for (const link of [...this.links]) link.close();
     this.waitingGuests = [];
@@ -78,6 +109,7 @@ export class PeerHostPort implements HostPort {
   /** This page is going away: no time for goodbyes. */
   abort(): void {
     this.closed = true;
+    this.unlisten();
     this.clearRetryTimer();
     for (const link of [...this.links]) link.abort('pagehide');
   }
@@ -111,34 +143,51 @@ export class PeerHostPort implements HostPort {
     });
   }
 
-  private retryBroker(): void {
-    if (this.closed || this.failed || this.retryTimer !== null) return;
-    const delay = BROKER_RETRY_DELAYS_MS[this.retry];
-    if (delay === undefined) {
-      this.fail('signaling', 'The connection to the matchmaking service was lost.');
-      return;
+  /**
+   * The broker is gone: try to get it back, again and again, for as long as the room lives.
+   * Players who are in do not need it, but nobody can join or rejoin without it.
+   */
+  private retryBroker(now = false): void {
+    if (this.closed || this.failed) return;
+    // The try that was under way has ended by itself.
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
+    if (this.waitTimer !== null) {
+      if (!now) return;
+      clearTimeout(this.waitTimer);
     }
-    this.retry += 1;
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null;
-      if (this.closed || this.failed || this.peer.destroyed || !this.peer.disconnected) return;
+    const delay = now ? 0 : BROKER_RETRY_DELAYS_MS[Math.min(this.retry, BROKER_RETRY_DELAYS_MS.length - 1)]!;
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      if (this.closed || this.failed || !this.peer.disconnected) return;
+      if (this.peer.destroyed) return this.fail('closed', 'The room was shut down.');
+      this.retry += 1;
+      if (this.retry === BROKER_WARN_AFTER && !this.warned) {
+        this.warned = true;
+        this.onError?.(new TransportError('signaling', 'The connection to the matchmaking service was lost.'));
+      }
       try {
         this.peer.reconnect();
       } catch {
-        this.fail('signaling', 'The connection to the matchmaking service was lost.');
+        // Not in a state to try: wait and look again.
+        this.retryBroker();
         return;
       }
       // A try that gets no answer at all is cut short; that raises 'disconnected' and the next try.
-      this.retryTimer = setTimeout(() => {
-        this.retryTimer = null;
-        if (!this.peer.open && !this.peer.disconnected) this.peer.disconnect();
+      this.watchdog = setTimeout(() => {
+        this.watchdog = null;
+        if (this.closed || this.failed || this.peer.open) return;
+        if (this.peer.disconnected) this.retryBroker();
+        else this.peer.disconnect();
       }, BROKER_RETRY_TIMEOUT_MS);
     }, delay);
   }
 
   private clearRetryTimer(): void {
-    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    if (this.waitTimer !== null) clearTimeout(this.waitTimer);
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.waitTimer = null;
+    this.watchdog = null;
   }
 
   private fail(kind: TransportErrorKind, message: string): void {

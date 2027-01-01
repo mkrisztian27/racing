@@ -48,6 +48,11 @@ export interface AppDeps {
   setAddressRoom?: (roomCode: string | null) => void;
   /** Keep the screen awake (true) or let it sleep again (false). */
   wakeLock?: (on: boolean) => void;
+  /**
+   * While on, the browser's Back (button or edge swipe) must not leave the page: the player is in
+   * a room or a race. The page calls App.back() instead.
+   */
+  backGuard?: (on: boolean) => void;
   /** Browser and screen facts for the diagnostics block. */
   deviceInfo?: () => string[];
   net?: NetFactories;
@@ -158,6 +163,7 @@ export function createShell(deps: AppDeps): Shell {
   let controlsVisible = false;
   let pauseVisible = false;
   let wakeWanted = false;
+  let guarded = false;
 
   const shell: Shell = {
     deps,
@@ -277,6 +283,16 @@ export function createShell(deps: AppDeps): Shell {
       if (wake !== wakeWanted) {
         wakeWanted = wake;
         deps.wakeLock?.(wake);
+      }
+      // From the tap that joins or opens a room until the player is home again, Back stays here.
+      const guard = wake || shell.connecting;
+      if (guard !== guarded) {
+        guarded = guard;
+        try {
+          deps.backGuard?.(guard);
+        } catch (error) {
+          shell.reportProblem(`could not guard the back button: ${String(error)}`);
+        }
       }
       // 'loading' is either a race about to replace the scene or a room being opened: leave the backdrop be.
       if (!race && state.screen !== 'loading') {

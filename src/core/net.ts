@@ -36,6 +36,8 @@ export interface HostPort {
   onGuest: ((link: Link) => void) | null;
   /** The room can no longer accept new guests (existing links keep working). */
   onError: ((error: TransportError) => void) | null;
+  /** New guests can get in again after an error that was not the end of the room (optional). */
+  onRestored?: (() => void) | null;
   close(): void;
 }
 
@@ -250,6 +252,8 @@ export interface RaceResume {
   setup: RaceSetup;
   kart: number;
   goAt: number;
+  /** The host's computer driver has this player's kart at the moment (optional). */
+  driven?: boolean;
 }
 
 // =================================================================================================

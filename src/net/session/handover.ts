@@ -31,7 +31,7 @@ import type {
 import type { RaceResult } from '@/core/sim';
 import type { PilotId } from '@/core/types';
 import { NET } from '../tuning';
-import { createGuest, JoinRejected, type GuestSessionOptions } from './guest';
+import { createGuest, HOST_LOST_TEXT, JoinRejected, type GuestSessionOptions } from './guest';
 import { createRoomSession, type RoomSession, type RoomSessionOptions } from './host';
 import type { TokenStore } from './token';
 
@@ -138,7 +138,8 @@ export function withHandover(
       closed: (reason, message) => {
         if (inner !== s) return;
         if (reason === 'host-left' && s.role === 'guest' && !closed) {
-          reform();
+          // Without a goodbye the host may still be there, and only out of this device's reach.
+          reform(message === HOST_LOST_TEXT);
           return;
         }
         finish(reason, message);
@@ -205,7 +206,7 @@ export function withHandover(
 
   // ---- a guest whose host is gone ---------------------------------------------------------------
 
-  const reform = (): void => {
+  const reform = (silent = false): void => {
     const room = lastRoom;
     const myId = inner.myPlayerId;
     const g = Math.max(0, Math.floor(room.generation) || 0);
@@ -224,6 +225,15 @@ export function withHandover(
     outer.status?.(status);
 
     const deadline = localNow() + NET.handoverGiveUpMs;
+    const giveUp = (): void => {
+      if (job.dead || reforming !== job) return;
+      // A host that said goodbye is gone, and its room with it. One that only fell silent may be
+      // back later (or it is this device that has no network): the player can try the link again.
+      if (silent) finish('error', 'The connection to the race was lost.');
+      else finish('host-left', 'The host left and nobody could take over the room.');
+    };
+    // The loop below gives up by itself, unless the network leaves one of its steps hanging.
+    timer(giveUp, NET.handoverGiveUpMs + NET.handoverLookMs + 2000);
     // Later generations too (this device may have missed a handover), and the addresses of the
     // host it just lost: after a mere network blip on this side, that host is still there.
     const others = [...new Set([g + 2, g + 3, 0, g])].filter((n) => n !== g + 1);
@@ -257,7 +267,7 @@ export function withHandover(
         wait = 0;
         await sleep(round === 0 ? 50 : 1000);
       }
-      if (!job.dead) finish('host-left', 'The host left and nobody could take over the room.');
+      giveUp();
     })();
   };
 

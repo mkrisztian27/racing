@@ -7,8 +7,17 @@
  */
 import { cleanName } from '@/core/catalog';
 import type { GuestMsg, HostMsg, LobbyState, RaceResume, RejectReason, RoomPhase } from '@/core/net';
-import type { NetEvent, RaceResult, RaceSetup } from '@/core/sim';
-import { CPU_LEVELS, MAX_KARTS, PILOT_IDS, SPEED_CLASSES, TRACK_IDS, type PilotId } from '@/core/types';
+import type { EntityKind, NetEvent, RaceResult, RaceSetup } from '@/core/sim';
+import {
+  CPU_LEVELS,
+  Item,
+  MAX_KARTS,
+  PILOT_IDS,
+  SPEED_CLASSES,
+  TRACK_IDS,
+  type HitKind,
+  type PilotId,
+} from '@/core/types';
 import { NET } from './tuning';
 
 // =================================================================================================
@@ -49,49 +58,74 @@ function parseJson(data: unknown, maxChars: number): Json | null {
 // Gameplay events
 // =================================================================================================
 
-const KART_FIELDS = ['kart', 'owner'];
-const KART_OR_NONE_FIELDS = ['attacker', 'target'];
-const COUNT_FIELDS = ['id', 'entity', 'box', 'lap', 'item'];
+const ENTITY_KINDS: readonly EntityKind[] = ['bolt', 'seeker', 'mine', 'comet', 'pulse'];
+const HIT_KINDS: readonly HitKind[] = ['bolt', 'seeker', 'mine', 'pulse', 'comet', 'warp', 'hazard'];
+const GONE_WHYS: readonly string[] = ['hit', 'expired', 'blocked'];
+const ITEM_MAX = Math.max(...Object.values(Item));
+
+/** What a field of an event must be: a kart, a kart or -1, a count, a number, a track position, or one of a few words. */
+type Field = 'kart' | 'kartOrNone' | 'count' | 'item' | 'num' | 'pos' | readonly string[];
+
+/** Every event there is, with every field it has. Anything else is dropped. */
+const EVENT_FIELDS: Record<NetEvent['e'], Record<string, Field>> = {
+  spawn: {
+    id: 'count',
+    kind: ENTITY_KINDS,
+    owner: 'kart',
+    at: 'pos',
+    vs: 'num',
+    vd: 'num',
+    target: 'kartOrNone',
+    time: 'num',
+  },
+  gone: { id: 'count', why: GONE_WHYS },
+  hit: { kart: 'kart', by: HIT_KINDS, attacker: 'kartOrNone', entity: 'count' },
+  use: { kart: 'kart', item: 'item' },
+  box: { kart: 'kart', box: 'count' },
+  shieldPop: { kart: 'kart' },
+  lap: { kart: 'kart', lap: 'count', lapTime: 'num' },
+  finish: { kart: 'kart', time: 'num' },
+  pulse: { kart: 'kart', at: 'pos', time: 'num' },
+  comet: { id: 'count', owner: 'kart', target: 'kart', time: 'num' },
+};
+
+const isPlain = (v: unknown): v is number => isNum(v) && Math.abs(v) <= 1e7;
+
+function cleanField(kind: Field, v: unknown): unknown {
+  if (typeof kind !== 'string') return typeof v === 'string' && kind.includes(v) ? v : undefined;
+  switch (kind) {
+    case 'kart':
+      return isInt(v, 0, MAX_KARTS - 1) ? v : undefined;
+    case 'kartOrNone':
+      return isInt(v, -1, MAX_KARTS - 1) ? v : undefined;
+    case 'count':
+      return isInt(v, -1, 65535) ? v : undefined;
+    case 'item':
+      return isInt(v, 0, ITEM_MAX) ? v : undefined;
+    case 'num':
+      return isPlain(v) ? v : undefined;
+    case 'pos':
+      if (!isObject(v) || !isInt(v.ribbon, 0, 255) || !isPlain(v.s) || !isPlain(v.d) || !isPlain(v.h))
+        return undefined;
+      return { ribbon: v.ribbon, s: v.s, d: v.d, h: v.h };
+  }
+}
 
 /**
- * Copies an event keeping only plain values: finite numbers, booleans, short strings, and one
- * level of objects holding finite numbers (track positions). Fields that name karts or count
- * things must be whole numbers in range. The simulation does its own per-event checks; this makes
- * sure nothing non-finite, oversized or oddly shaped ever reaches it — while staying open to
- * event kinds added later.
+ * Copies an event, keeping exactly the fields that kind of event has and only when each is of the
+ * right type and in range: whole kart numbers, counts, finite numbers, a track position, one of
+ * the known words. An event of an unknown kind, or with a field missing or of the wrong type, is
+ * dropped whole — a text where a kart number belongs would otherwise be used to look things up.
  */
 export function cleanEvent(raw: unknown): NetEvent | null {
-  if (!isObject(raw) || !isStr(raw.e, 16) || raw.e.length === 0) return null;
-  const keys = Object.keys(raw);
-  if (keys.length > 16) return null;
-  const out: Json = {};
-  for (const key of keys) {
-    if (key === '__proto__' || key.length > 16) return null;
-    const v = raw[key];
-    if (typeof v === 'number') {
-      if (!Number.isFinite(v) || Math.abs(v) > 1e7) return null;
-      if (KART_FIELDS.includes(key) && !isInt(v, 0, MAX_KARTS - 1)) return null;
-      if (KART_OR_NONE_FIELDS.includes(key) && !isInt(v, -1, MAX_KARTS - 1)) return null;
-      if (COUNT_FIELDS.includes(key) && !isInt(v, -1, 65535)) return null;
-      out[key] = v;
-    } else if (typeof v === 'boolean') {
-      out[key] = v;
-    } else if (typeof v === 'string') {
-      if (v.length > 24) return null;
-      out[key] = v;
-    } else if (isObject(v)) {
-      const inner: Json = {};
-      const innerKeys = Object.keys(v);
-      if (innerKeys.length > 8) return null;
-      for (const k of innerKeys) {
-        const n = v[k];
-        if (k === '__proto__' || k.length > 16 || !isNum(n) || Math.abs(n) > 1e7) return null;
-        inner[k] = n;
-      }
-      out[key] = inner;
-    } else {
-      return null;
-    }
+  if (!isObject(raw) || typeof raw.e !== 'string' || !Object.prototype.hasOwnProperty.call(EVENT_FIELDS, raw.e))
+    return null;
+  const fields = EVENT_FIELDS[raw.e as NetEvent['e']];
+  const out: Json = { e: raw.e };
+  for (const key of Object.keys(fields)) {
+    const v = cleanField(fields[key]!, Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined);
+    if (v === undefined) return null;
+    out[key] = v;
   }
   return out as unknown as NetEvent;
 }
@@ -209,7 +243,9 @@ function checkResults(v: unknown): v is RaceResult[] {
 }
 
 function checkResume(v: unknown): v is RaceResume {
-  return isObject(v) && checkSetup(v.setup) && isInt(v.kart, -1, MAX_KARTS - 1) && isNum(v.goAt);
+  if (!isObject(v) || !checkSetup(v.setup) || !isInt(v.kart, -1, MAX_KARTS - 1) || !isNum(v.goAt)) return false;
+  if (v.driven !== undefined && typeof v.driven !== 'boolean') delete v.driven;
+  return true;
 }
 
 // =================================================================================================

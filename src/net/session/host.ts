@@ -299,6 +299,9 @@ export function createRoomSession(
       g.link = null;
       detach(old);
       old.close();
+      // Whatever became of the old connection, nobody has been driving through it: the computer
+      // driver takes the kart from where it is, until the returning device is in step again.
+      takeKart(g);
     } else if (g) {
       g.expectedUntil = 0;
       if (!authority.restorePlayer(g.id) && authority.addPlayer({ id: g.id, ...player }) === 'full') {
@@ -345,6 +348,7 @@ export function createRoomSession(
       }
       g.loaded = true;
       resume = { setup: race.setup, kart: g.kart, goAt: race.goAt };
+      if (g.resuming) resume.driven = true;
     }
     send(g, { t: 'welcome', you: g.id, room: roomView(), hostTime: now(), race: resume });
     if (race && resume) for (const ev of race.log) send(g, { t: 'ev', raceId: race.raceId, ev });
@@ -480,6 +484,13 @@ export function createRoomSession(
     if (!race || race.goAt !== 0 || race.ended || !race.hostLoaded) return;
     const waiting = guests.some((g) => g.link && g.kart >= 0 && !g.loaded);
     if (waiting && now() - race.startedAt < NET.loadTimeoutMs) return;
+    // Starting without someone who is still loading: a computer driver has their kart from the
+    // grid until their device is in step, instead of the kart standing on the line.
+    for (const g of guests) {
+      if (!g.link || g.kart < 0 || g.loaded) continue;
+      world?.setControl(g.kart, 'ai');
+      g.resuming = true;
+    }
     authority.raceStarted();
     race.goAt = now() + (options.goDelayMs ?? NET.goDelayMs);
     broadcast({ t: 'raceGo', raceId: race.raceId, goAt: race.goAt });
@@ -516,11 +527,20 @@ export function createRoomSession(
     // No housekeeping for this long means the page was frozen (a phone that locked its screen):
     // the guests may have given this host up and re-formed the room under another.
     if (port && t - lastHousekeeping > NET.hostGoneMs && lastHousekeeping !== -Infinity) doubt = true;
+    // It was this device that stood still (loading a track, a locked phone): the guests get a
+    // moment to be heard before their silence is held against them.
+    if (lastHousekeeping !== -Infinity && t - lastHousekeeping >= NET.frozenMs) {
+      const least = t - (NET.guestGoneMs - NET.frozenMs);
+      for (const g of guests) if (g.link && g.lastHeard < least) g.lastHeard = least;
+    }
     lastHousekeeping = t;
     authority.update(t);
     for (const g of guests.slice()) {
       if (!g.link) continue;
-      if (t - g.lastHeard > NET.guestGoneMs || !g.link.open) drop(g);
+      // A device that is loading the race can say nothing until that is done.
+      const loading = race !== null && !race.ended && g.kart >= 0 && !g.loaded;
+      const patience = loading ? NET.loadTimeoutMs + NET.loadGuestExtraMs : NET.guestGoneMs;
+      if (t - g.lastHeard > patience || !g.link.open) drop(g);
       // An unasked-for clock reading doubles as the host's heartbeat.
       else if (t - g.lastSent >= NET.heartbeatMs) send(g, { t: 'syncAck', c: -1, h: t });
     }
@@ -728,6 +748,10 @@ export function createRoomSession(
     port.onGuest = onStranger;
     port.onError = (error) => {
       status.error = `New players cannot join right now (${error.message}).`;
+      session.handlers.status?.(status);
+    };
+    port.onRestored = () => {
+      status.error = null;
       session.handlers.status?.(status);
     };
   }

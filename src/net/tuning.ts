@@ -21,12 +21,36 @@ export const NET = {
   syncSamples: 8,
   /** Guests: "Waiting for host…" after this much silence. */
   hostSilentMs: 2000,
-  /** Guests: the host counts as gone after this much silence; one reconnect attempt follows. */
+  /** Guests: the host counts as gone after this much silence; reconnecting follows. */
   hostGoneMs: 4000,
   /** Host: a guest counts as gone after this much silence. */
   guestGoneMs: 4000,
-  /** How long the one automatic reconnect attempt may take. */
-  reconnectMs: 2500,
+  /**
+   * How long a guest keeps trying to get back to the same host: long enough for a new
+   * registration with the broker and a new connection on a phone network, several times over.
+   */
+  reconnectMs: 6000,
+  /** While reconnecting: a knock that got no answer at all is followed by another after this long... */
+  reconnectKnockMs: 2500,
+  /** ...and one that was turned away ("no such room", no network) after this long. */
+  reconnectRetryMs: 500,
+  /** A reconnect that got through and waits for its welcome when the time runs out gets this much more. */
+  reconnectGraceMs: 3000,
+  /**
+   * No housekeeping on a device for this long means the device itself stood still (a locked
+   * phone, a page busy loading): silence measured across such a gap says nothing about the others.
+   */
+  frozenMs: 1500,
+  /** A freeze this recent is remembered when the host says its computer driver has our kart. */
+  frozeMemoryMs: 20000,
+  /** Between "load this race" and GO the host may stay silent for the loading time plus this. */
+  loadSilenceExtraMs: 5000,
+  /** A guest that has not finished loading is kept this long past the loading time before it is dropped. */
+  loadGuestExtraMs: 5000,
+  /** A guest whose load ends this long after GO takes its kart over from the host instead of the grid. */
+  lateStartMs: 500,
+  /** A guest waiting to take its kart over takes it anyway after this long without a sign of it. */
+  takeoverWaitMs: 2500,
   /**
    * A hello carrying the token of a seat that is still connected, but not naming the seat, takes
    * it over only if that seat has been quiet this long; otherwise it is another tab of the same

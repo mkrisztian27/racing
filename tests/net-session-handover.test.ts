@@ -153,11 +153,11 @@ describe('the host dies without a word', () => {
     rig.host.frozen = true;
     rig.host.transport.vanish();
     const t0 = rig.hub.now();
-    const done = await rig.runUntil(() => ann.session.role === 'host' && hostOf(bo.session.room) === 'Ann', 12000);
+    const done = await rig.runUntil(() => ann.session.role === 'host' && hostOf(bo.session.room) === 'Ann', 16000);
     expect(done).toBe(true);
-    // 4 s of silence, one reconnect attempt of 2.5 s, then the room re-forms.
-    expect(rig.hub.now() - t0).toBeGreaterThan(6000);
-    expect(rig.hub.now() - t0).toBeLessThan(10000);
+    // 4 s of silence, 6 s of trying to get back to the same host, then the room re-forms.
+    expect(rig.hub.now() - t0).toBeGreaterThan(9500);
+    expect(rig.hub.now() - t0).toBeLessThan(13000);
     await rig.run(500);
     together([ann, bo], ann);
 
@@ -374,7 +374,7 @@ describe('the host leaves during a cup', () => {
     await rig.runUntil(() => ann.setup?.raceId === 2 && bo.setup?.raceId === 2, 5000);
   }, 90000);
 
-  it('in the middle of race 2: everyone is back in the lobby within 10 s, and the cup keeps race 1', async () => {
+  it('in the middle of race 2: everyone is back in the lobby within 13 s, and the cup keeps race 1', async () => {
     const rig = await room({ cup: true });
     const ann = await join(rig, 'Ann');
     const bo = await join(rig, 'Bo');
@@ -397,7 +397,7 @@ describe('the host leaves during a cup', () => {
       15000,
     );
     expect(done).toBe(true);
-    expect(rig.hub.now() - t0).toBeLessThan(10000);
+    expect(rig.hub.now() - t0).toBeLessThan(13000);
     await rig.run(300);
     together([ann, bo], ann);
     for (const d of [ann, bo]) {

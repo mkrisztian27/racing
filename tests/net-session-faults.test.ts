@@ -76,6 +76,34 @@ describe('a guest who drops out of a race', () => {
     expect(rig.host.results!.find((r) => r.kart === kart)!.finished).toBe(true);
   }, 60000);
 
+  it('gets the kart back when the tab was killed and reopened before the host noticed', async () => {
+    const rig = await createRig({ cpuCount: 1, laps: 3, latencyMs: 30 });
+    const store = memoryStore();
+    const ann = await rig.addGuest('Ann', { store });
+    const bo = await rig.addGuest('Bo');
+    await racing(rig);
+    const kart = ann.myKart;
+    const annId = ann.session.myPlayerId;
+    // The tab dies without a goodbye; 2.5 s later the page is open again. The host has not
+    // dropped the seat yet (that takes 4 s of silence).
+    ann.frozen = true;
+    ann.transport.deafen();
+    await rig.run(2500);
+    expect(rig.host.world!.karts[kart]!.control).toBe('remote');
+    const back = await rig.addGuest('Ann', { store });
+    expect(back.session.myPlayerId).toBe(annId);
+    expect(back.myKart).toBe(kart);
+    const p0 = rig.host.world!.karts[kart]!.progress;
+    await rig.run(3000);
+    // Somebody drives the kart the whole time: first the host's computer driver, then Ann again.
+    expect(rig.host.world!.karts[kart]!.progress).toBeGreaterThan(p0 + 30);
+    expect(rig.host.world!.karts[kart]!.control).toBe('remote');
+    expect(back.world!.karts[kart]!.control).toBe('local');
+    expect(await rig.apart(bo, back, kart)).toBeLessThan(2);
+    expect(await rig.apart(rig.host, back, kart)).toBeLessThan(2);
+    expect(rig.host.session.room.players.filter((p) => p.id === annId).length).toBe(1);
+  });
+
   it('hands over a kart last seen swerving at the wall from where it is, not from the starting grid', async () => {
     const rig = await createRig({ cpuCount: 0, laps: 3, latencyMs: 30 });
     const ann = await rig.addGuest('Ann');
@@ -154,7 +182,7 @@ describe('a guest who drops out of a race', () => {
 });
 
 describe('losing the host', () => {
-  it('closes guests with "host-left" about 4 s after the host falls silent', async () => {
+  it('closes guests with "host-left" when the host has been silent for 4 s and unreachable for 6 s more', async () => {
     const rig = await createRig({ cpuCount: 1, latencyMs: 30 });
     const ann = await rig.addGuest('Ann');
     const bo = await rig.addGuest('Bo');
@@ -167,14 +195,14 @@ describe('losing the host', () => {
     await rig.run(700);
     expect(ann.session.status.hostSilent).toBe(true);
     expect(ann.closed).toBeNull();
-    await rig.runUntil(() => ann.closed !== null && bo.closed !== null, 10000);
+    await rig.runUntil(() => ann.closed !== null && bo.closed !== null, 14000);
     for (const d of [ann, bo]) {
       expect(d.closed?.reason).toBe('host-left');
       expect(d.closed?.message).toMatch(/host/i);
       expect(d.session.status.state).toBe('failed');
-      // 4 s of silence, then one reconnect attempt of at most 2.5 s.
-      expect(rig.hub.now() - t0).toBeGreaterThan(3900);
-      expect(rig.hub.now() - t0).toBeLessThan(7000);
+      // 4 s of silence, then 6 s of knocking on the host's door.
+      expect(rig.hub.now() - t0).toBeGreaterThan(9500);
+      expect(rig.hub.now() - t0).toBeLessThan(11000);
       expect(d.statuses.some((s) => s.state === 'reconnecting')).toBe(true);
     }
   });

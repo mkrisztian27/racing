@@ -51,11 +51,14 @@ const hostOf = (room: LobbyState | null): string | null => room?.players.find((p
 
 export const HOST_LEFT_FINDING = 'The host left. Finding a new host…';
 export const RACE_CALLED_OFF = 'The race was called off because the host left.';
+export const CANNOT_JOIN_NOW = 'Friends cannot join right now - reconnecting…';
 
 export function createSessions(shell: Shell): Sessions {
   const { deps, flags, store } = shell;
   /** A race was torn down because its host left: said once the room has its new host. */
   let calledOff = false;
+  /** True while a session that was just joined hands over what was going on when it got in. */
+  let adopting = false;
 
   /**
    * Host handover: the rules for a room this device takes over, from the room as it last saw it.
@@ -82,14 +85,8 @@ export function createSessions(shell: Shell): Sessions {
         if (shell.session === s) fn(s, ...args);
       };
     };
-    s.handlers = {
-      room: mine(onRoom),
-      raceInit: mine(onRaceInit),
-      raceGo: mine(onRaceGo),
-      raceEnd: mine(onRaceEnd),
-      status: mine(onStatus),
-      closed: mine(onClosed),
-    };
+    // The screen first, the handlers last: a guest's session hands over a race that is already
+    // running the moment it is listened to, and that race must have the last word on the screen.
     store.update({
       mode: s.role,
       room: s.room,
@@ -102,6 +99,20 @@ export function createSessions(shell: Shell): Sessions {
       loadingText: null,
       ...patch,
     });
+    if (shell.session !== s) return; // a listener left the room
+    adopting = true;
+    try {
+      s.handlers = {
+        room: mine(onRoom),
+        raceInit: mine(onRaceInit),
+        raceGo: mine(onRaceGo),
+        raceEnd: mine(onRaceEnd),
+        status: mine(onStatus),
+        closed: mine(onClosed),
+      };
+    } finally {
+      adopting = false;
+    }
   }
 
   function onRoom(s: NetSession, room: LobbyState): void {
@@ -125,6 +136,20 @@ export function createSessions(shell: Shell): Sessions {
         shell.race !== null,
       ),
     });
+    if (s.role === 'host') {
+      // With friends in the room, the host's own address names it too: a reload or a stray Back
+      // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
+      // A host alone has no room to come back to.
+      const company = room.players.some((p) => p.id !== s.myPlayerId && p.connected);
+      if (company !== (state.joinCode !== null)) {
+        store.update({ joinCode: company ? room.roomCode : null });
+        try {
+          deps.setAddressRoom?.(company ? room.roomCode : null);
+        } catch (error) {
+          shell.reportProblem(`could not set the address: ${String(error)}`);
+        }
+      }
+    }
     if (moved) {
       // One clear sentence for everyone: who runs the room now, and what became of the race.
       const who = host.id === s.myPlayerId ? 'You are hosting now.' : `${host.name} is hosting now.`;
@@ -142,6 +167,9 @@ export function createSessions(shell: Shell): Sessions {
   }
 
   function onRaceInit(s: NetSession, setup: RaceSetup, myKart: number, controls: KartControl[]): void {
+    // Someone new who arrives while a race is running has no kart in it: they wait in the lobby
+    // and are in the next race (design §9.5). A returning player's kart is handed back instead.
+    if (adopting && s.role === 'guest' && myKart < 0) return;
     shell.dropRace();
     let runner: RaceRunner;
     let track: TrackRuntime;
@@ -238,9 +266,15 @@ export function createSessions(shell: Shell): Sessions {
     if (bests !== state.bests) shell.persist();
   }
 
-  function onStatus(_s: NetSession, status: NetStatus): void {
+  function onStatus(s: NetSession, status: NetStatus): void {
     const state = store.get();
     if (sameStatus(status, state.net)) return;
+    // A host that has lost the matchmaking service plays on with whoever is in, but nobody can
+    // join or come back meanwhile: it is told so, and told when that is over.
+    if (s.role === 'host' && status.state === 'online' && !status.reforming) {
+      if (status.error && !state.net.error) shell.toast(CANNOT_JOIN_NOW);
+      else if (!status.error && state.net.error && state.net.state === 'online') shell.toast('Friends can join again.');
+    }
     const reforming = !!status.reforming && !state.net.reforming;
     if (!reforming) {
       store.update({ net: { ...status } });
