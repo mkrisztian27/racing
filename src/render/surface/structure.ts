@@ -88,7 +88,7 @@ void main() {
   float segU = vQuad.w + q.x * 0.25;
   float segE = (0.5 - abs(segU - 0.5)) * 8.0;
   float sw = qw.x * 2.0;
-  float gap = 1.0 - smoothstep(0.035, 0.035 + sw, segE);
+  float gap = 1.0 - smoothstep(0.045, 0.045 + sw, segE);
   float coupling = 1.0 - smoothstep(0.26, 0.26 + sw, segE);
   float footAt = max(1.0 - smoothstep(0.62, 0.62 + sw, segE), 1.0 - smoothstep(0.4, 0.4 + sw, abs(segU - 0.5) * 8.0));
   float foot = footAt * (1.0 - smoothstep(0.2, 0.2 + qw.y, vv));
@@ -96,7 +96,7 @@ void main() {
   float cap = smoothstep(0.84 - qw.y, 0.84, vv);
   float capShade = line(abs(vv - 0.8), 0.03, qw.y);
   float nearK = 1.0 - smoothstep(0.02, 0.2, sw);
-  vec3 barrier = base * (1.0 + 0.2 * coupling * nearK) * (1.0 - 0.8 * gap * nearK);
+  vec3 barrier = base * (1.0 + 0.4 * coupling * nearK) * (1.0 - 0.8 * gap * nearK);
   barrier = mix(barrier, base * 0.5, foot * nearK);
   barrier *= 1.0 + 0.5 * footTop * nearK + 0.32 * cap - 0.45 * capShade * (1.0 - cap);
   // (a skirt of shadow where the barrier meets the road)
@@ -225,6 +225,13 @@ void main() {
   // (never brighter than the colour the builder wrote: that one is held at the neon luma limit)
   c *= mix(1.0, min(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion)), hasQuad * (1.0 - isKerb));
 #endif
+  // The neon along a barrier is clamped by a dark coupling at every segment joint, so the barrier
+  // reads as lengths bolted together; far away the couplings melt into one unbroken ribbon.
+  float onBarrier = step(0.5, vQuad.z) * (1.0 - step(1.5, vQuad.z));
+  float sw = fwidth(q.x) * 2.0;
+  float segE = (0.5 - abs(vQuad.w + q.x * 0.25 - 0.5)) * 8.0;
+  float coupling = (1.0 - smoothstep(0.17, 0.17 + sw, segE)) * (1.0 - smoothstep(0.08, 0.3, sw));
+  c *= 1.0 - 0.9 * coupling * onBarrier;
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>

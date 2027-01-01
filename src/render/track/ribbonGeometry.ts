@@ -323,9 +323,11 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
         const lipOut = H - (low ? 0.22 : 0.32);
         const seg: [number, number] = [QUAD.barrier, (Math.floor(r.x(k)) % BARRIER_SEGMENT) / BARRIER_SEGMENT];
         facing(out.body, r.point(k, e0, 0), r.point(next, e1, 0), r.point(next, e1, lipIn), r.point(k, e0, lipIn), inward, wall, seg);
-        facing(out.neon, r.point(k, e0, lipIn), r.point(next, e1, lipIn), r.point(next, e1, H), r.point(k, e0, H), inward, glow);
-        facing(out.neon, r.point(k, e0, H), r.point(next, e1, H), r.point(next, o1, H), r.point(k, o0, H), up0, glow);
-        facing(out.neon, r.point(k, o0, lipOut), r.point(next, o1, lipOut), r.point(next, o1, H), r.point(k, o0, H), outward, glow);
+        // (the neon of a full barrier is tagged like its body: a dark coupling clamps it at every segment joint)
+        const cap = low ? undefined : seg;
+        facing(out.neon, r.point(k, e0, lipIn), r.point(next, e1, lipIn), r.point(next, e1, H), r.point(k, e0, H), inward, glow, cap);
+        facing(out.neon, r.point(k, e0, H), r.point(next, e1, H), r.point(next, o1, H), r.point(k, o0, H), up0, glow, cap);
+        facing(out.neon, r.point(k, o0, lipOut), r.point(next, o1, lipOut), r.point(next, o1, H), r.point(k, o0, H), outward, glow, cap);
         facing(out.body, r.point(k, o0, -SLAB), r.point(next, o1, -SLAB), r.point(next, o1, lipOut), r.point(k, o0, lipOut), outward, wall, seg);
         // close the wall where it starts, stops or steps down, so it never shows a hollow end
         if (r.wallHeight(k - 1, side) < H) facing(out.body, r.point(k, e0, 0), r.point(k, o0, 0), r.point(k, o0, H), r.point(k, e0, H), neg3(r.vec(rb.tan, k)), wall);
