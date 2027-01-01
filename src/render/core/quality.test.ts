@@ -220,6 +220,62 @@ describe('quality', () => {
     expect(g.quality).toBe('medium');
   });
 
+  it('a browser that holds the page at 30 frames a second costs neither the tier nor the resolution', () => {
+    for (const touch of [true, false]) {
+      const g = racing('auto', touch);
+      // the timer is not perfectly even, and something hitches now and then
+      const frame = (i: number) => (i % 97 === 50 ? 0.25 : i % 41 === 7 ? 1 / 15 : 1 / 30 + (i % 2 ? 0.001 : -0.001));
+      for (let i = 0; i < 30 * 8; i++) g.frame(frame(i));
+      expect(g.quality).toBe('medium');
+      expect(g.scale).toBe(1);
+      // and it stays there, in this race and the next
+      for (let i = 0; i < 30 * 60; i++) expect(g.frame(frame(i))).toBe(false);
+      g.setMeasuring(false);
+      g.setMeasuring(true);
+      expect(run(g, 60, 1 / 30)).toBe(0);
+      expect(g.quality).toBe('medium');
+      expect(g.scale).toBe(1);
+    }
+    const low = racing('low', true);
+    run(low, 30, 1 / 30);
+    expect(low.quality).toBe('low');
+    expect(low.scale).toBe(1);
+  });
+
+  it('a slow GPU under or near 30 frames a second still steps down', () => {
+    // frame time = a fixed part plus a part that goes with the pixels
+    const gpu = (fixed: number, pixels: number) => {
+      const g = racing('auto', true);
+      for (let t = 0; t < 12; ) {
+        const dt = (fixed + pixels * (g.quality === 'low' ? 0.5 : 1) * g.scale * g.scale) / 1000;
+        g.frame(dt);
+        t += dt;
+      }
+      return g;
+    };
+    expect(gpu(24, 30).quality).toBe('low'); // 54 ms at full size, 31.5 ms at half
+    expect(gpu(25, 8).quality).toBe('low'); // 33 ms at full size, 27 ms at half
+    expect(gpu(60, 60).quality).toBe('low');
+    const fits = gpu(5, 28); // 33 ms at full size, 12 ms at half: the resolution is enough
+    expect(fits.quality).toBe('medium');
+    expect(fits.scale).toBeLessThan(0.9);
+  });
+
+  it('a page held at 30 that then really becomes slow still gives way', () => {
+    const g = racing('auto', true);
+    run(g, 10, 1 / 30);
+    expect(g.scale).toBe(1);
+    run(g, 10, 1 / 15);
+    expect(g.quality).toBe('low');
+  });
+
+  it('a stall is a hitch even when the loop cuts it to a quarter of a second', () => {
+    const g = racing('auto', true);
+    for (let i = 0; i < 1200; i++) g.frame(i % 30 === 29 ? 0.25 : 1 / 60, 12);
+    expect(g.scale).toBe(1);
+    expect(g.quality).toBe('medium');
+  });
+
   it('reports a change exactly when the scale or the tier moved', () => {
     const g = racing('auto', true);
     let scale = g.scale;
