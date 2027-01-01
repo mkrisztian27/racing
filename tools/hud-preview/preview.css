@@ -1,0 +1,83 @@
+/* Dev harness only. */
+
+.pv-scene {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#141a4a 0%, #3a2a78 38%, #7a3f8f 44%, #1a2a1f 44.5%, #10201a 100%);
+  touch-action: none;
+}
+
+.pv-road {
+  position: absolute;
+  inset: 44% 0 0 0;
+  background: repeating-linear-gradient(#3b3f58 0 18px, #43486a 18px 36px);
+  clip-path: polygon(47% 0, 53% 0, 88% 100%, 12% 100%);
+}
+
+.pv-kart {
+  position: absolute;
+  left: 50%;
+  top: 70%;
+  width: 13vmin;
+  height: 8vmin;
+  border-radius: 40% 40% 24% 24%;
+  background: #ff8a3d;
+  border: 3px solid #0a0f2c;
+  transform: translate(-50%, -50%);
+}
+
+.pv-readout {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  transform: translate(-50%, -50%);
+  font:
+    12px/1.35 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  color: #d7ffe0;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  white-space: pre;
+}
+
+.pv-readout:empty {
+  display: none;
+}
+
+.pv-icons {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding: 18px;
+  background: linear-gradient(135deg, #10163c, #2a1c52);
+  font: 700 13px var(--font);
+  text-align: center;
+}
+
+.pv-icons figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pv-icons svg {
+  width: min(22vmin, 130px);
+  height: min(22vmin, 130px);
+}
+
+.pv-icons .pv-small svg {
+  width: 28px;
+  height: 28px;
+}

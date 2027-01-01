@@ -1,0 +1,431 @@
+/* Race HUD, continued: minimap, speed meter, alerts, countdown, finish and standings. */
+
+/* ---- minimap ---- */
+
+.nd-hud-map {
+  position: absolute;
+  right: var(--h-right);
+  top: var(--h-top);
+  width: var(--h-map);
+  height: var(--h-map);
+  border-radius: 16%;
+  background: rgba(7, 12, 36, 0.42);
+  border: 1.5px solid rgba(53, 230, 255, 0.35);
+}
+
+.nd-hud-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- speed meter ---- */
+
+.nd-hud-meter {
+  --tier-color: transparent;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--h-bottom) + 4px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 260px;
+}
+
+.nd-hud-meter[data-tier='1'] {
+  --tier-color: #35e6ff;
+}
+.nd-hud-meter[data-tier='2'] {
+  --tier-color: #ffe14d;
+}
+.nd-hud-meter[data-tier='3'] {
+  --tier-color: #ff4fd8;
+}
+
+.nd-hud-meter-speed {
+  min-width: 2.4em;
+  text-align: right;
+  font-size: 1.15em;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 1px 0 var(--ink),
+    0 0 6px var(--ink);
+}
+
+.nd-hud-meter-bar {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 7px;
+  background: var(--glass);
+  border: 2px solid rgba(200, 215, 255, 0.6);
+  overflow: hidden;
+  transform: skewX(-14deg);
+}
+
+.nd-hud-meter:not([data-tier='0']) .nd-hud-meter-bar {
+  border-color: var(--tier-color);
+  box-shadow: 0 0 12px var(--tier-color);
+}
+
+.nd-hud-meter-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #1fa2ff, var(--cyan) 75%, #d9fbff);
+}
+
+.nd-hud.is-boosting .nd-hud-meter-fill {
+  background: linear-gradient(90deg, #ff7a1a, #ffd23f 70%, #fff);
+}
+
+.nd-hud.is-boosting .nd-hud-meter-bar {
+  border-color: #ffd23f;
+  box-shadow: 0 0 14px #ff9a1a;
+}
+
+/* Top speed without a boost. */
+.nd-hud-meter-mark {
+  position: absolute;
+  left: 80%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.nd-hud-meter-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.nd-hud-pip {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(7, 12, 36, 0.6);
+  border: 2px solid rgba(200, 215, 255, 0.45);
+}
+
+.nd-hud-meter[data-tier='1'] .nd-hud-pip-1,
+.nd-hud-meter[data-tier='2'] .nd-hud-pip-1,
+.nd-hud-meter[data-tier='3'] .nd-hud-pip-1 {
+  background: #35e6ff;
+  border-color: #fff;
+  box-shadow: 0 0 8px #35e6ff;
+}
+.nd-hud-meter[data-tier='2'] .nd-hud-pip-2,
+.nd-hud-meter[data-tier='3'] .nd-hud-pip-2 {
+  background: #ffe14d;
+  border-color: #fff;
+  box-shadow: 0 0 8px #ffe14d;
+}
+.nd-hud-meter[data-tier='3'] .nd-hud-pip-3 {
+  background: #ff4fd8;
+  border-color: #fff;
+  box-shadow: 0 0 8px #ff4fd8;
+}
+
+/* ---- alerts: in the sky above the road ---- */
+
+/* They start under the clock and move down for whatever else is showing there. */
+.nd-hud.show-lapflash {
+  --alerts-lap: 28px;
+}
+
+.nd-hud.is-hostlost {
+  --alerts-host: 34px;
+}
+
+.nd-hud-alerts {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--h-top) + 46px + var(--alerts-lap, 0px) + var(--alerts-host, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.nd-hud-wrongway,
+.nd-hud-warning,
+.nd-hud-finallap {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.nd-hud-wrongway {
+  padding: 6px 14px 6px 10px;
+  border-radius: 10px;
+  font-size: 1.3em;
+  color: #fff;
+  background: #d81e46;
+  border: 2px solid #ffd2da;
+  box-shadow: 0 0 16px rgba(255, 60, 100, 0.8);
+  animation: nd-hud-blink 0.7s ease-in-out infinite;
+}
+
+.nd-hud-wrongway svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.nd-hud.is-wrongway .nd-hud-wrongway {
+  display: flex;
+}
+
+.nd-hud-warning {
+  padding: 4px 14px 4px 6px;
+  border-radius: 24px;
+  font-size: 1.2em;
+  background: rgba(40, 4, 16, 0.78);
+  border: 2px solid #ff4d6d;
+  box-shadow: 0 0 14px rgba(255, 77, 109, 0.8);
+  animation: nd-hud-throb 1s ease-in-out infinite;
+}
+
+.nd-hud-warning-icon {
+  width: 2em;
+  height: 2em;
+}
+
+.nd-hud-warning-icon[hidden] {
+  display: none;
+}
+
+.nd-hud-warning-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.nd-hud[data-warn='seeker'] .nd-hud-warning,
+.nd-hud[data-warn='comet'] .nd-hud-warning {
+  display: flex;
+}
+
+.nd-hud[data-warn='comet'] .nd-hud-warning {
+  border-color: #5a8dff;
+  background: rgba(6, 14, 48, 0.78);
+  box-shadow: 0 0 14px rgba(90, 141, 255, 0.9);
+}
+
+/* The closer the threat, the faster the pulse. */
+.nd-hud[data-level='1'] .nd-hud-warning {
+  animation-duration: 0.75s;
+}
+.nd-hud[data-level='2'] .nd-hud-warning {
+  animation-duration: 0.55s;
+}
+.nd-hud[data-level='3'] .nd-hud-warning {
+  animation-duration: 0.38s;
+}
+.nd-hud[data-level='4'] .nd-hud-warning {
+  animation-duration: 0.24s;
+}
+
+/* A glow round the edge of the screen that deepens as the threat closes in. */
+/* ::before, so that it is painted under the HUD's own elements and does not tint them. */
+.nd-hud::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  box-shadow: inset 0 0 60px 12px rgba(255, 50, 90, 0.9);
+  transition: opacity 0.2s;
+}
+
+.nd-hud[data-warn='comet']::before {
+  box-shadow: inset 0 0 60px 12px rgba(80, 130, 255, 0.95);
+}
+
+.nd-hud[data-warn='seeker']::before,
+.nd-hud[data-warn='comet']::before {
+  opacity: 0.25;
+}
+.nd-hud[data-warn][data-level='1']:not([data-warn='none'])::before {
+  opacity: 0.4;
+}
+.nd-hud[data-warn][data-level='2']:not([data-warn='none'])::before {
+  opacity: 0.55;
+}
+.nd-hud[data-warn][data-level='3']:not([data-warn='none'])::before {
+  opacity: 0.75;
+}
+.nd-hud[data-warn][data-level='4']:not([data-warn='none'])::before {
+  opacity: 1;
+}
+
+.nd-hud-finallap {
+  padding: 6px 18px;
+  font-size: 1.9em;
+  letter-spacing: 0.04em;
+  color: #fff;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 0 12px var(--magenta));
+}
+
+.nd-hud.show-finallap .nd-hud-finallap {
+  display: flex;
+  animation: nd-hud-banner 2.8s ease-out both;
+}
+
+/* ---- countdown ---- */
+
+.nd-hud-countdown {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  display: none;
+  font-size: min(30vh, 150px);
+  color: #fff;
+  -webkit-text-stroke: 10px var(--ink);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 0 22px var(--cyan));
+  transform: translate(-50%, -50%);
+}
+
+.nd-hud-countdown[data-step='go'] {
+  color: #7dff6b;
+  filter: drop-shadow(0 0 26px #7dff6b);
+}
+
+.nd-hud.show-countdown .nd-hud-countdown {
+  display: block;
+}
+
+.nd-hud-countdown[data-pop='a'] {
+  animation: nd-hud-count-a 0.9s ease-out both;
+}
+.nd-hud-countdown[data-pop='b'] {
+  animation: nd-hud-count-b 0.9s ease-out both;
+}
+
+/* ---- finish ---- */
+
+.nd-hud-finish {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  transform: translateX(-50%);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.nd-hud-finish-title {
+  font-size: min(13vh, 64px);
+  color: #ffd23f;
+  -webkit-text-stroke: 7px var(--ink);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 0 16px rgba(255, 210, 63, 0.8));
+}
+
+.nd-hud-finish-place {
+  font-size: min(8vh, 34px);
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+}
+
+.nd-hud.is-finished .nd-hud-finish {
+  display: flex;
+  animation: nd-hud-drop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.nd-hud-standings {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translateX(-50%);
+  display: none;
+  grid-template-columns: minmax(0, 260px);
+  gap: 3px 10px;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.92em;
+}
+
+.nd-hud.is-finished .nd-hud-standings,
+.nd-hud.is-spectating .nd-hud-standings {
+  display: grid;
+}
+
+/* Watching a race still being driven: the strip moves aside so the road stays clear. */
+.nd-hud.is-spectating:not(.is-finished) .nd-hud-standings {
+  left: var(--h-left);
+  top: calc(var(--h-top) + 8px);
+  transform: none;
+  grid-template-columns: minmax(0, 200px);
+}
+
+.nd-hud-standing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--glass);
+  border: 1.5px solid transparent;
+}
+
+.nd-hud-standing.is-me {
+  border-color: #ffd23f;
+  background: rgba(60, 44, 4, 0.72);
+}
+
+.nd-hud-standing.is-cpu .nd-hud-standing-name {
+  color: #b8c4e8;
+}
+
+.nd-hud-standing-rank {
+  width: 1.1em;
+  text-align: right;
+  font-style: italic;
+  font-weight: 800;
+}
+
+.nd-hud-standing-dot {
+  flex: none;
+  width: 0.72em;
+  height: 0.72em;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+}
+
+.nd-hud-standing-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nd-hud-standing-time {
+  font-variant-numeric: tabular-nums;
+  color: #c9d6ff;
+}
+
+.nd-hud-standing.is-done .nd-hud-standing-time {
+  color: #fff;
+}
+
+/* ---- what hides when ---- */
+
+.nd-hud.is-finished .nd-hud-itembox,
+.nd-hud.is-finished .nd-hud-meter,
+.nd-hud.is-finished .nd-hud-alerts,
+.nd-hud.is-spectating .nd-hud-row,
+.nd-hud.is-spectating .nd-hud-meter,
+.nd-hud.is-spectating .nd-hud-alerts,
+.nd-hud.is-spectating .nd-hud-feed {
+  display: none;
+}

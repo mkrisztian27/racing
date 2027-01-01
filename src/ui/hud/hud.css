@@ -1,0 +1,350 @@
+/*
+ * Race HUD: the frame, the top-left cluster and the clock. The rest is in hud-parts.css, the
+ * animations in hud-motion.css. These are the desktop rules; hud-layouts.css adapts them to phones
+ * on their side and upright. Everything keeps inside the safe areas and out of the middle of the
+ * screen, where the road is.
+ */
+
+.nd-hud {
+  --h-left: max(12px, var(--safe-left, 0px));
+  --h-right: max(12px, var(--safe-right, 0px));
+  --h-top: max(10px, var(--safe-top, 0px));
+  --h-bottom: max(10px, var(--safe-bottom, 0px));
+  --h-place: 76px;
+  --h-item: 72px;
+  --h-map: 136px;
+  --h-text: 15px;
+  --ink: #0a0f2c;
+  --glass: rgba(7, 12, 36, 0.55);
+  --cyan: #35e6ff;
+  --magenta: #ff4fd8;
+
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  color: #fff;
+  font-family: var(--font, system-ui, sans-serif);
+  font-weight: 800;
+  font-style: italic;
+  font-size: var(--h-text);
+  line-height: 1;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.nd-hud[hidden] {
+  display: none;
+}
+
+/* ---- top left: place, lap, item, messages ---- */
+
+.nd-hud-left {
+  position: absolute;
+  left: var(--h-left);
+  top: var(--h-top);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(46%, 430px);
+}
+
+.nd-hud-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.nd-hud-placebox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.nd-hud-place {
+  --place-color: #ffffff;
+  display: flex;
+  align-items: flex-start;
+  color: var(--place-color);
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--place-color) 55%, transparent));
+  transform-origin: 20% 60%;
+  /* Room for the outline, which is drawn outside the glyphs. */
+  padding: 4px 0 0 4px;
+}
+
+.nd-hud-place[data-rank='1'] {
+  --place-color: #ffd23f;
+}
+.nd-hud-place[data-rank='2'] {
+  --place-color: #cfe4ff;
+}
+.nd-hud-place[data-rank='3'] {
+  --place-color: #ff9f43;
+}
+
+.nd-hud-place-n {
+  font-size: var(--h-place);
+  line-height: 0.86;
+  letter-spacing: -0.03em;
+}
+
+.nd-hud-place-s {
+  margin-top: 0.1em;
+  margin-left: 2px;
+  font-size: calc(var(--h-place) * 0.36);
+}
+
+.nd-hud-place-t {
+  align-self: flex-end;
+  margin-left: -0.9em;
+  font-size: calc(var(--h-place) * 0.26);
+  color: #c9d6ff;
+  -webkit-text-stroke-width: 4px;
+}
+
+.nd-hud-lap {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px 5px 8px;
+  border-radius: 9px;
+  background: var(--glass);
+  border: 1.5px solid rgba(53, 230, 255, 0.5);
+}
+
+.nd-hud-lap-label {
+  font-size: 0.78em;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+}
+
+.nd-hud-lap-value {
+  font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+.nd-hud.is-finallap .nd-hud-lap {
+  border-color: var(--magenta);
+  box-shadow: 0 0 10px rgba(255, 79, 216, 0.6);
+}
+
+.nd-hud.is-finallap .nd-hud-lap-label {
+  color: var(--magenta);
+}
+
+.nd-hud-itembox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: var(--h-item);
+}
+
+.nd-hud-item {
+  --item-color: #ffffff;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--h-item);
+  height: var(--h-item);
+  border-radius: 24%;
+  background:
+    radial-gradient(
+      circle at 50% 35%,
+      color-mix(in srgb, var(--item-color) 28%, transparent),
+      transparent 70%
+    ),
+    var(--glass);
+  border: 3px solid var(--item-color);
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--item-color) 60%, transparent),
+    inset 0 0 12px rgba(0, 0, 0, 0.5);
+}
+
+.nd-hud-item.is-empty {
+  border-color: rgba(200, 215, 255, 0.35);
+  border-style: dashed;
+  background: rgba(7, 12, 36, 0.3);
+  box-shadow: none;
+}
+
+.nd-hud.is-rolling .nd-hud-item {
+  --item-color: #ffffff;
+  animation: nd-hud-shake 0.15s linear infinite;
+}
+
+.nd-hud-item-icon {
+  width: 78%;
+  height: 78%;
+}
+
+.nd-hud-item-icon[hidden] {
+  display: none;
+}
+
+.nd-hud-item-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.5));
+}
+
+.nd-hud.is-rolling .nd-hud-item-icon {
+  animation: nd-hud-roll 0.075s linear infinite;
+}
+
+.nd-hud-item-count {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-style: normal;
+  font-size: 0.95em;
+  background: var(--ink);
+  border: 2px solid var(--item-color);
+}
+
+.nd-hud-item-count:empty {
+  display: none;
+}
+
+.nd-hud-item-name {
+  font-size: 0.74em;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 0 var(--ink),
+    0 0 6px var(--ink);
+  opacity: 0;
+}
+
+.nd-hud-item-name[data-pop='a'] {
+  animation: nd-hud-name-a 2.2s ease-out both;
+}
+.nd-hud-item-name[data-pop='b'] {
+  animation: nd-hud-name-b 2.2s ease-out both;
+}
+
+.nd-hud-feed {
+  /* Never wider than the column, however long a line is: lines cut off with an ellipsis. */
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.86em;
+}
+
+.nd-hud-feed-line {
+  max-width: 100%;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--glass);
+  border-left: 3px solid var(--cyan);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* In, hold, and fade out just before the line is removed after 5 s. */
+  animation: nd-hud-feed 5s ease-out both;
+}
+
+/* ---- top centre: clock and its companions ---- */
+
+.nd-hud-centre {
+  position: absolute;
+  left: 50%;
+  top: var(--h-top);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.nd-hud-time {
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: var(--glass);
+  font-size: 1.35em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.nd-hud-lapflash {
+  display: none;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--glass);
+  border: 1.5px solid var(--cyan);
+  white-space: nowrap;
+}
+
+.nd-hud.show-lapflash .nd-hud-lapflash {
+  display: flex;
+}
+
+.nd-hud-lapflash[data-pop='a'] {
+  animation: nd-hud-pop-a 0.35s ease-out;
+}
+.nd-hud-lapflash[data-pop='b'] {
+  animation: nd-hud-pop-b 0.35s ease-out;
+}
+
+.nd-hud-lapflash-label {
+  font-size: 0.72em;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+}
+
+.nd-hud-lapflash-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.nd-hud-lapflash.is-best {
+  border-color: #ffd23f;
+  box-shadow: 0 0 12px rgba(255, 210, 63, 0.7);
+}
+
+.nd-hud-lapflash.is-best .nd-hud-lapflash-label {
+  color: #ffd23f;
+}
+
+.nd-hud-spectating,
+.nd-hud-host {
+  display: none;
+  padding: 5px 12px;
+  border-radius: 8px;
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+}
+
+.nd-hud-spectating {
+  font-size: 0.82em;
+  color: var(--ink);
+  background: var(--cyan);
+}
+
+.nd-hud-host {
+  font-style: normal;
+  letter-spacing: 0;
+  background: #c2183c;
+  border: 1.5px solid #ff8fa3;
+  animation: nd-hud-blink 1.2s ease-in-out infinite;
+}
+
+.nd-hud.is-spectating .nd-hud-spectating,
+.nd-hud.is-hostlost .nd-hud-host {
+  display: block;
+}

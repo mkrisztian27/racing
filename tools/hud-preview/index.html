@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <title>HUD and input preview</title>
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="./preview.css" />
+  </head>
+  <body>
+    <!-- A stand-in for the game view: sky, a road running to the horizon and a kart, so that anything
+         the HUD puts over the road or the kart shows up at a glance. -->
+    <div id="game" class="pv-scene">
+      <div class="pv-road"></div>
+      <div class="pv-kart"></div>
+    </div>
+    <div id="ui"></div>
+    <pre id="pv-readout" class="pv-readout"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
