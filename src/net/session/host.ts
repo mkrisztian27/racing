@@ -105,7 +105,8 @@ const DEFAULT_NAME = 'Racer';
 const SNAPSHOT_EVERY = Math.max(1, Math.round(TICK_RATE / NET.snapshotHz));
 
 /** Said on a host's page that was left and is shown again. */
-export const PAGE_LEFT_TEXT = 'Your room closed when you left the page. Tap "Race with friends" to open a new one.';
+export const PAGE_LEFT_TEXT =
+  'Your room closed when you left the page. Tap "Race with friends" to open a new one.';
 
 export function createRoomSession(
   role: 'solo' | 'host',
@@ -218,7 +219,8 @@ export function createRoomSession(
   const freshId = (token: string): string => {
     const base = playerIdFor(token);
     let id = base;
-    for (let n = 2; id === HOST || proofs.has(id) || guests.some((g) => g.id === id); n++) id = `${base}-${n}`;
+    for (let n = 2; id === HOST || proofs.has(id) || guests.some((g) => g.id === id); n++)
+      id = `${base}-${n}`;
     return id;
   };
 
@@ -346,6 +348,8 @@ export function createRoomSession(
       };
       guests.push(g);
     }
+    // Someone who comes back may have changed their name or pilot while nobody was there to be told.
+    authority.setProfile(g.id, { name, pilot });
     bind(g, link);
 
     let resume: RaceResume | null = null;
@@ -760,6 +764,8 @@ export function createRoomSession(
         expectedUntil: p.connected ? until : 0,
       });
     }
+    // Changed while there was no host to be told.
+    authority.setProfile(HOST, { name: cleanName(profile.name), pilot: profile.pilot });
   } else {
     if (port) {
       // The host's own seat has a token too: should the room move on without this device (its

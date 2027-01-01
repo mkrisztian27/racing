@@ -199,11 +199,12 @@ export function createGuest(
   /** When this device last noticed that it had been frozen for a while (its own clock). */
   let frozeAt = -Infinity;
   let closed = false;
-  /** Set while the join is under way: how to finish it, and how to call off its timer. */
+  /** Set while the join is under way: how to finish it, to call off its timer, and to try once more. */
   let settle: {
     resolve: (s: NetSession) => void;
     reject: (e: Error) => void;
     cancel: () => void;
+    missed: (error: Error) => void;
   } | null = null;
 
   // ---- plumbing ---------------------------------------------------------------------------------
@@ -298,7 +299,8 @@ export function createGuest(
    */
   const lost = (): void => {
     if (closed) return;
-    if (settle) return close('host-left', HOST_LEFT_TEXT);
+    // Before the welcome: the host went at this very moment. The next knock finds who has the room now.
+    if (settle) return settle.missed(new TransportError('timeout', 'The host left.'));
     unbind();
     // Already reconnecting (the connection just made broke again): the next knock is due soon.
     if (reconnectUntil !== 0) {
@@ -785,7 +787,7 @@ export function createGuest(
         options.onStatus?.(status);
       }
       // The last knock falls on the deadline itself.
-      settle = { resolve, reject, cancel: plan(attempt, Math.min(retryMs, left)) };
+      settle = { resolve, reject, cancel: plan(attempt, Math.min(retryMs, left)), missed };
     };
 
     function attempt(): void {
@@ -806,7 +808,7 @@ export function createGuest(
           missed(new TransportError('timeout', 'The host did not answer.'), patience < NET.welcomeTimeoutMs),
         patience,
       );
-      settle = { resolve, reject, cancel };
+      settle = { resolve, reject, cancel, missed };
       const mine = (): boolean => settle?.cancel === cancel;
       let done = false;
       /** When the other generations were knocked on (-1: not yet); `probeFailed`: none of them is there. */
@@ -843,8 +845,7 @@ export function createGuest(
           lose();
         });
       };
-      let cancelProbe =
-        probing && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
+      let cancelProbe = probing && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
       knock(primary).then(win, (raw: unknown) => {
         if (!mine()) return;
         firstAnswer = raw instanceof Error ? raw : new TransportError('unreachable', String(raw));

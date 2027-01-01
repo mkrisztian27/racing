@@ -187,8 +187,9 @@ export function withHandover(
     seat: string,
     patienceMs: number,
     probeDelayMs?: number,
-  ): Promise<NetSession | 'kicked' | null> =>
-    createGuest(transport, roomCode, me, {
+  ): Promise<NetSession | 'kicked' | null> => {
+    const sent = { ...me };
+    return createGuest(transport, roomCode, sent, {
       ...innerOptions(),
       generations,
       alsoTry,
@@ -198,9 +199,14 @@ export function withHandover(
       joinRetryMs: NET.handoverRetryMs,
       probeDelayMs: probeDelayMs ?? NET.handoverRetryMs,
     }).then(
-      (s) => s,
+      (s) => {
+        // A name or pilot changed while it was knocking: the room was told the old one.
+        if (me.name !== sent.name || me.pilot !== sent.pilot) s.setProfile({ ...me });
+        return s;
+      },
       (error: unknown) => (error instanceof JoinRejected && error.reason === 'kicked' ? 'kicked' : null),
     );
+  };
 
   /** One short look for the host this device lost, at the room's own address and the share link's. */
   const checkOldHost = (g: number, seat: string): Promise<NetSession | 'kicked' | null> =>

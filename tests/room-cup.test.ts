@@ -272,7 +272,13 @@ describe('room: people joining and leaving mid-cup', () => {
     expect(new Set(entrants.map((e) => e.id)).size).toBe(8);
     expect(new Set(entrants.map((e) => e.seat)).size).toBe(8);
     const late = entrants.find((e) => e.id === 'late')!;
-    expect(late).toMatchObject({ name: 'Late', pilot: 'rook', human: true, points: last.points, bestRank: 8 });
+    expect(late).toMatchObject({
+      name: 'Late',
+      pilot: 'rook',
+      human: true,
+      points: last.points,
+      bestRank: 8,
+    });
     expect(late.seat).toBe(room.state.players.find((p) => p.id === 'late')!.seat);
     // Standings stay sorted, and the draft is theirs to pick in: last place picks first.
     expect(entrants.map((e) => e.points)).toEqual([...entrants.map((e) => e.points)].sort((x, y) => y - x));
@@ -285,7 +291,12 @@ describe('room: people joining and leaving mid-cup', () => {
 
     const second = room.beginRace(2);
     expect(second.karts).toHaveLength(8);
-    expect(second.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['a', 'b', 'late']);
+    expect(
+      second.karts
+        .filter((k) => k.human)
+        .map((k) => k.entrant)
+        .sort(),
+    ).toEqual(['a', 'b', 'late']);
     expect(second.karts.map((k) => k.entrant)).not.toContain('cpu:5');
     expect(second.karts.find((k) => k.entrant === 'late')!.upgrades).toHaveLength(1);
     room.raceStarted();
@@ -329,7 +340,14 @@ describe('room: people joining and leaving mid-cup', () => {
     room.advance(0);
     const entrants = room.state.cup!.entrants;
     expect(entrants.map((e) => e.id)).toEqual(['a', 'b', 'late']);
-    expect(entrants[2]).toMatchObject({ seat: 2, name: 'Late', pilot: 'rook', human: true, points: 0, bestRank: 0 });
+    expect(entrants[2]).toMatchObject({
+      seat: 2,
+      name: 'Late',
+      pilot: 'rook',
+      human: true,
+      points: 0,
+      bestRank: 0,
+    });
     // Last in the standings, so the first to pick an upgrade.
     expect(draftOf(room).order).toEqual(['late', 'b', 'a']);
     everyonePicks(room);
@@ -384,7 +402,12 @@ describe('room: people joining and leaving mid-cup', () => {
     const next = createRoomAuthority('ABCDE', held.settings, { seed: 3, resume: held, raceId: 2 });
     const again = next.beginRace(5);
     expect(again.karts).toHaveLength(8);
-    expect(again.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['b', 'late']);
+    expect(
+      again.karts
+        .filter((k) => k.human)
+        .map((k) => k.entrant)
+        .sort(),
+    ).toEqual(['b', 'late']);
     expect(again.karts.map((k) => k.entrant)).toContain('a');
     expect(again.karts.map((k) => k.entrant)).not.toContain('cpu:5');
     expect(new Set(next.state.cup!.entrants.map((e) => e.id)).size).toBe(8);
@@ -466,5 +489,23 @@ describe('room: people joining and leaving mid-cup', () => {
       pilot: 'boulder',
       human: true,
     });
+  });
+
+  it('gives nobody the name of someone who has left but is still in the standings', () => {
+    const room = cupRoom(['a', 'b', 'c']);
+    room.setProfile('b', { name: 'Kris' });
+    room.setProfile('c', { name: 'Kris' });
+    race(room, 1, ['a', 'b', 'c']);
+    room.removePlayer('b');
+    const nameOf = (id: string) => room.state.cup!.entrants.find((e) => e.id === id)?.name;
+    expect([nameOf('b'), nameOf('c')]).toEqual(['Kris', 'Kris 2']);
+    // The one who stayed says their name again (a reconnect does), and a newcomer has it too.
+    room.setProfile('c', { name: 'Kris' });
+    expect(nameOf('c')).toBe('Kris 2');
+    room.addPlayer({ id: 'd', name: 'kris', pilot: 'nova', host: false });
+    expect(room.state.players.find((p) => p.id === 'd')?.name).toBe('kris 3');
+    // The one who left is somebody else's namesake, never their own.
+    room.addPlayer({ id: 'b', name: 'Kris', pilot: 'nova', host: false });
+    expect(room.state.players.find((p) => p.id === 'b')?.name).toBe('Kris');
   });
 });

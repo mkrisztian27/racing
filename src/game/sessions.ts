@@ -156,11 +156,12 @@ export function createSessions(shell: Shell): Sessions {
       ),
     });
     if (shell.race && !shell.race.ended) countReturnedPlayers(shell.race.world, room);
-    if (s.role === 'host') {
+    if (s.role !== 'solo') {
       // With friends in the room, the host's own address names it too: a reload or a stray Back
       // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
-      // A host alone has no room to come back to.
-      const company = room.players.some((p) => p.id !== s.myPlayerId && p.connected);
+      // A host alone has no room to come back to. A guest always has one, also a former host
+      // whose room went on without it.
+      const company = s.role === 'guest' || room.players.some((p) => p.id !== s.myPlayerId && p.connected);
       // From now on the room can live on without this device: it must not open it a second time.
       if (company) forgetOwnRoom(deps.storage);
       if (company !== (state.joinCode !== null)) {
@@ -309,7 +310,8 @@ export function createSessions(shell: Shell): Sessions {
     // join or come back meanwhile: it is told so, and told when that is over.
     if (s.role === 'host' && status.state === 'online' && !status.reforming) {
       if (status.error && !state.net.error) shell.toast(CANNOT_JOIN_NOW);
-      else if (!status.error && state.net.error && state.net.state === 'online') shell.toast('Friends can join again.');
+      else if (!status.error && state.net.error && state.net.state === 'online')
+        shell.toast('Friends can join again.');
     }
     const reforming = !!status.reforming && !state.net.reforming;
     if (!reforming) {
@@ -359,11 +361,15 @@ export function createSessions(shell: Shell): Sessions {
     resume?: LobbyState,
   ): NetSession {
     // Solo always fills the grid: "CPUs: None" chosen in a lobby is a choice about that room.
-    const authority = createRoomAuthority('SOLO', { ...settings, fillCpu: true }, {
-      ...shell.roomOptions(),
-      solo: true,
-      ...(resume ? { resume } : {}),
-    });
+    const authority = createRoomAuthority(
+      'SOLO',
+      { ...settings, fillCpu: true },
+      {
+        ...shell.roomOptions(),
+        solo: true,
+        ...(resume ? { resume } : {}),
+      },
+    );
     const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());
     adopt(s, { screen, overlay: 'none' });
     return s;
@@ -393,12 +399,10 @@ export function createSessions(shell: Shell): Sessions {
           shell.roomOptions(),
         );
         const transport = shell.net.createTransport(flags.transport);
-        const s = await shell.net.createHostSession(
-          transport,
-          authority,
-          shell.profile(),
-          { ...roomSessionOptions(), ...(again !== null && tries === 0 ? { roomCode: again } : {}) },
-        );
+        const s = await shell.net.createHostSession(transport, authority, shell.profile(), {
+          ...roomSessionOptions(),
+          ...(again !== null && tries === 0 ? { roomCode: again } : {}),
+        });
         if (my !== shell.attempt) {
           s.leave();
           return;

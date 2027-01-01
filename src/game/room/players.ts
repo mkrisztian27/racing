@@ -35,20 +35,41 @@ export function freeSeat(players: readonly LobbyPlayer[], cup: CupState | null, 
   return clear ?? notAPerson ?? open[0] ?? -1;
 }
 
+interface Named {
+  name: string;
+}
+
+/**
+ * Everyone whose name is taken for the player `playerId`: the others in the room, and whoever has
+ * left it but still stands in the cup's standings.
+ */
+export function namesakes(
+  players: readonly LobbyPlayer[],
+  cup: CupState | null,
+  playerId: string,
+): readonly Named[] {
+  const gone = (cup?.entrants ?? []).filter((e) => e.human && !players.some((p) => p.id === e.id));
+  return [...players, ...gone].filter((p) => p.id !== playerId);
+}
+
 /** A name for someone who gave none: one nobody in the room is using, if there is one left. */
-export function fallbackName(players: readonly LobbyPlayer[], seed: number): string {
+export function fallbackName(players: readonly Named[], seed: number): string {
   const unused = RANDOM_NAMES.filter((name) => !players.some((p) => p.name === name));
   return new Rng(seed).pick(unused.length > 0 ? unused : RANDOM_NAMES);
 }
 
 /** `name`, or "name 2", "name 3"... when somebody else in the room is called that already. */
-export function ownName(name: string, others: readonly LobbyPlayer[]): string {
+export function ownName(name: string, others: readonly Named[]): string {
   const taken = new Set(others.map((p) => p.name.toLowerCase()));
   let own = name;
   // One number more than there are others is always enough.
   for (let n = 2; taken.has(own.toLowerCase()) && n <= others.length + 2; n++) {
     const suffix = ` ${n}`;
-    own = Array.from(name).slice(0, MAX_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix;
+    own =
+      Array.from(name)
+        .slice(0, MAX_NAME_LENGTH - suffix.length)
+        .join('')
+        .trimEnd() + suffix;
   }
   return own;
 }
@@ -56,15 +77,15 @@ export function ownName(name: string, others: readonly LobbyPlayer[]): string {
 export function makePlayer(
   request: { id: string; name: unknown; pilot: unknown; host: unknown },
   seat: number,
-  players: readonly LobbyPlayer[],
+  others: readonly Named[],
   roomSeed: number,
 ): LobbyPlayer {
   return {
     id: request.id,
     seat,
     name: ownName(
-      cleanName(request.name) || fallbackName(players, mixSeed(roomSeed, seat, players.length)),
-      players,
+      cleanName(request.name) || fallbackName(others, mixSeed(roomSeed, seat, others.length)),
+      others,
     ),
     pilot: isPilot(request.pilot) ? request.pilot : PILOT_IDS[seat % PILOT_IDS.length]!,
     host: request.host === true,

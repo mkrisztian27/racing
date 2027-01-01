@@ -34,7 +34,9 @@ describe('Back while playing', () => {
   it('keeps a host and a guest in their room, from the first tap on', async () => {
     const net = netRig();
     const hostGuard: boolean[] = [];
-    const host = net.device('?skipintro=1&laps=1&cpu=0', undefined, { backGuard: (on) => void hostGuard.push(on) });
+    const host = net.device('?skipintro=1&laps=1&cpu=0', undefined, {
+      backGuard: (on) => void hostGuard.push(on),
+    });
     host.app.actions.createRoom();
     // Inside the tap itself: browsers ignore a history entry that no tap stands behind.
     expect(hostGuard).toEqual([true]);
@@ -73,5 +75,33 @@ describe('Back while playing', () => {
     guest.app.actions.leaveRoom();
     expect(guestGuard).toEqual([true, false]);
     expect(hostGuard).toEqual([true]);
+  });
+});
+
+describe('the address of a page in a room', () => {
+  it('names the room again when a host who was away comes back as a guest', async () => {
+    const net = netRig();
+    const address: (string | null)[] = [];
+    const host = net.device('?skipintro=1&laps=1&cpu=0', undefined, {
+      setAddressRoom: (code) => void address.push(code),
+    });
+    host.app.actions.createRoom();
+    await net.runUntil(() => screen(host.app) === 'lobby', 3000);
+    const code = host.app.store.get().room!.roomCode;
+    const ann = await net.join(code);
+    const bo = await net.join(code);
+    expect(host.app.store.get()).toMatchObject({ mode: 'host', joinCode: code });
+
+    // The host's device drops off the network; the others carry the room on under Ann.
+    host.transport.vanish();
+    await net.runUntil(() => ann.app.store.get().mode === 'host', 30_000);
+    await net.run(5000);
+    host.transport.wake();
+    await net.runUntil(() => host.app.store.get().mode === 'guest', 60_000);
+    await net.run(1000);
+    expect(host.app.store.get()).toMatchObject({ screen: 'lobby', mode: 'guest', joinCode: code });
+    // Everyone had gone, as far as it could see: the address was clean for a while.
+    expect(address).toEqual([code, null, code]);
+    expect(bo.app.store.get().room!.players.length).toBe(3);
   });
 });

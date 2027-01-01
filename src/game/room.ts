@@ -23,7 +23,17 @@ import { isLastRace, newCup, scoreRace, seatNewcomers } from './room/cup';
 import { DRAFT } from './tuning';
 import { isDraftDone, openDraft, settleDraft, takeCard, type DraftClock } from './room/draft';
 import { catchUpGrid, cpuCountFor, kartsFor, lineUp, openingGrid } from './room/grid';
-import { bySeat, freeSeat, isConnected, isPilot, isPlayerId, makePlayer, ownName, successionOf } from './room/players';
+import {
+  bySeat,
+  freeSeat,
+  isConnected,
+  isPilot,
+  isPlayerId,
+  makePlayer,
+  namesakes,
+  ownName,
+  successionOf,
+} from './room/players';
 import { cleanSeed, hashText, mixSeed } from './room/seed';
 
 /** Test and debug overrides (URL flags, design §7.4) and the room's links to the outside. */
@@ -157,9 +167,18 @@ export function createRoomAuthority(
         races: raceId,
       };
   // A draft taken over from another host: whoever is picking gets a full clock on this one.
-  if (options.resume && options.now && state.phase === 'draft' && state.cup?.draft && !isDraftDone(state.cup)) {
+  if (
+    options.resume &&
+    options.now &&
+    state.phase === 'draft' &&
+    state.cup?.draft &&
+    !isDraftDone(state.cup)
+  ) {
     const draft = state.cup.draft;
-    state = { ...state, cup: { ...state.cup, draft: { ...draft, deadline: options.now() + DRAFT.pickSeconds * 1000 } } };
+    state = {
+      ...state,
+      cup: { ...state.cup, draft: { ...draft, deadline: options.now() + DRAFT.pickSeconds * 1000 } },
+    };
   }
 
   /** The one place the state changes: a fresh object, announced once. */
@@ -236,7 +255,8 @@ export function createRoomAuthority(
       }
       const seat = freeSeat(state.players, state.cup, player.id);
       if (seat < 0) return 'full';
-      commit({ players: bySeat([...state.players, makePlayer(player, seat, state.players, roomSeed)]) });
+      const others = namesakes(state.players, state.cup, player.id);
+      commit({ players: bySeat([...state.players, makePlayer(player, seat, others, roomSeed)]) });
       return 'ok';
     },
 
@@ -267,7 +287,7 @@ export function createRoomAuthority(
       const player = state.players.find((p) => p.id === playerId);
       if (!player || !patch || typeof patch !== 'object') return;
       const wanted = cleanName(patch.name);
-      const name = wanted ? ownName(wanted, state.players.filter((p) => p !== player)) : player.name;
+      const name = wanted ? ownName(wanted, namesakes(state.players, state.cup, playerId)) : player.name;
       const pilot = isPilot(patch.pilot) ? patch.pilot : player.pilot;
       if (name === player.name && pilot === player.pilot) return;
       const cup = state.cup;
@@ -315,7 +335,11 @@ export function createRoomAuthority(
       if (stage.phase === 'lobby') {
         // A cup waiting in the lobby (its race was interrupted by a host handover) carries on.
         const onHold = stage.cup && !stage.cup.finished && settings.mode === 'cup' ? stage.cup : null;
-        cup = onHold ? seatNewcomers(onHold, stage.players) : settings.mode === 'cup' ? newCup(fresh()) : null;
+        cup = onHold
+          ? seatNewcomers(onHold, stage.players)
+          : settings.mode === 'cup'
+            ? newCup(fresh())
+            : null;
       }
       // Someone who arrived during the draft, or while the cup was on hold, races from here.
       else if (cup) cup = seatNewcomers(cup, stage.players);
