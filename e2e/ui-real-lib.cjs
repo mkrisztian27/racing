@@ -136,8 +136,9 @@ function findLayoutFaults(options) {
       faults.push(`${label(node)} text is ${parseFloat(style.fontSize).toFixed(1)} px`);
     }
   }
+  // What lies under an open card (removing a player, the QR code) takes no presses, and need not.
   const controls = [...top.querySelectorAll('button, input, select, a[href]')].filter(
-    (c) => visible(c) && !c.disabled,
+    (c) => visible(c) && !c.disabled && !c.closest('[inert]'),
   );
   if (touch) {
     for (const control of controls) {
@@ -173,6 +174,8 @@ function findLayoutFaults(options) {
 /** Layout faults of the screen on show, each prefixed with where it was seen. */
 async function layoutFaults(page, where, options = {}) {
   await settle(page);
+  // For a moment after a race the results take no press (a thumb still on Drift must not skip them).
+  await page.waitForFunction(() => !document.querySelector('.nd-ui--hold'), null, { timeout: 10_000 });
   const faults = await page.evaluate(findLayoutFaults, {
     minText: 12,
     minTarget: 44,
