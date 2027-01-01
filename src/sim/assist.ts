@@ -21,7 +21,7 @@
  *    on the road the pedal is eased and the brake comes on — except on the run-up to a jump, which
  *    must be taken at speed.
  *  - During a drift only open edges count, and only the second (last-moment) ceiling; a drift that
- *    is carrying the kart over an edge is let go.
+ *    is carrying the kart over an edge is let go, and no new one starts until the edge is clear.
  *  - A side where another road joins (a shortcut entrance or exit) is left alone: the player picks.
  *  - A wall correction that would push the kart into a pillar, a sweeper or an erupting vent just
  *    ahead is dropped (gates need no care: the help never steers a kart across the middle).
@@ -324,7 +324,9 @@ export function helpSteer(world: IWorld, kartId: number, input: InputState, out:
   }
   if (use !== asked) out.steer = use;
 
-  if (dropDrift) out.drift = false;
+  // With the button still held the sim would take the next tick for a new press: no new drift while an
+  // open edge is being kept clear of, nor toward the other side than the player steers.
+  if (dropDrift || (!drifting && (ceilOpenSide !== 0 || use * asked < 0))) out.drift = false;
   if (slow > 0 && !jumpAhead(rb, k.at.s, Math.max(v * ASSIST.jumpLook, ASSIST.jumpRoom))) {
     const x = Math.min(1, slow);
     out.throttle = Math.min(out.throttle, 1 - x);
