@@ -136,3 +136,22 @@ function channel(c: number): number {
 export function linear(hex: number, gain = 1): [number, number, number] {
   return [channel((hex >> 16) & 255) * gain, channel((hex >> 8) & 255) * gain, channel(hex & 255) * gain];
 }
+
+/** Luma at which a neon colour is held: a hair over the bloom threshold of the High tier (1.0). */
+export const NEON_LUMA = 1.05;
+
+/**
+ * A neon colour for unlit, glowing geometry: brightened by `gain`, but no further than a luma
+ * just over the bloom threshold. Without the limit a bright green glows a third harder than a
+ * cyan of the same gain and smears a whole wall across the picture.
+ */
+export function neon(hex: number, gain = 1.7): [number, number, number] {
+  const c = linear(hex);
+  const g = Math.min(gain, NEON_LUMA / Math.max(luma(c), 1e-3));
+  return [c[0] * g, c[1] * g, c[2] * g];
+}
+
+/** Relative luminance of a linear colour, with the weights the bloom's bright-pass uses. */
+export function luma(c: readonly [number, number, number]): number {
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}

@@ -295,7 +295,10 @@ window.__rp = {
     if (!view) return null;
     const k = world.karts[localKart]!;
     const c = view.camera.position;
-    const at = track.locate(k.at.ribbon, k.at.s, { x: c.x, y: c.y, z: c.z }, { ribbon: 0, s: 0, d: 0, h: 0 }, 12);
+    // the flyover is half a lap from the kart: search the whole track unless the camera is chasing
+    const chasing = view.rig?.mode === 'chase' || view.rig?.mode === 'lookBack';
+    const blank = { ribbon: 0, s: 0, d: 0, h: 0 };
+    const at = chasing ? track.locate(k.at.ribbon, k.at.s, { x: c.x, y: c.y, z: c.z }, blank, 12) : track.locateGlobal({ x: c.x, y: c.y, z: c.z }, blank);
     const f = track.frameAt(at.ribbon, at.s, makeFrame());
     const up = new Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion);
     return { ribbon: at.ribbon, s: at.s, d: at.d, h: at.h, halfWidth: f.halfWidth, upDot: up.x * f.n.x + up.y * f.n.y + up.z * f.n.z };

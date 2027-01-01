@@ -6,7 +6,7 @@
  * Everything is instanced: one draw call per sweeper shape, one for all warning lamps, one for
  * all gate doors, two for all geysers, however many of each a track has.
  */
-import { AdditiveBlending, BoxGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, NearestFilter, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
+import { AdditiveBlending, BoxGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
 import { GEYSER_ERUPT_TIME, gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { damp } from '@/core/math';
 import { makeFrame, type GateRuntime, type GeyserRuntime, type SweeperRuntime, type TrackRuntime } from '@/core/track';
@@ -125,11 +125,14 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
 
   // ---- gates: a striped door per half that drops shut and lifts clear ---------------------------
   if (gates.length > 0) {
-    const tile = new DataTexture(stripeTile(32, [1, 0.78, 0.1], [0.07, 0.07, 0.1]), 32, 32);
+    const tile = new DataTexture(stripeTile(64, [1, 0.78, 0.1], [0.07, 0.07, 0.1]), 64, 64);
     tile.colorSpace = SRGBColorSpace;
     tile.wrapS = tile.wrapT = RepeatWrapping;
-    tile.magFilter = NearestFilter;
-    tile.repeat.set(3, 1);
+    // smooth close up (a door fills the screen when you reach it) and calm far away
+    tile.magFilter = LinearFilter;
+    tile.minFilter = LinearMipmapLinearFilter;
+    tile.generateMipmaps = true;
+    tile.repeat.set(6, 2);
     tile.needsUpdate = true;
     textures.push(tile);
     const doors = instanced(geo(new BoxGeometry(1, 1, 1)), mat(new MeshBasicMaterial({ map: tile, toneMapped: false })), gates.length * 2);

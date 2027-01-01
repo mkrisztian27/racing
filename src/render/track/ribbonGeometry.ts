@@ -11,7 +11,7 @@
  * halfway between them, and every span takes its codes from the sample it is nearest to.
  */
 import { EDGE_JUNCTION, EDGE_OPEN, EDGE_WALL, SURF_GAP, SURF_GLASS, SURF_LAUNCH, SURF_LOWGRAV, SURF_ROUGH, SURF_TUNNEL, type RibbonRuntime } from '@/core/track';
-import { linear, type ThemePalette } from '../core/palette';
+import { linear, neon, type ThemePalette } from '../core/palette';
 import { MeshBuilder, type V3 } from './meshBuilder';
 
 export const WALL_HEIGHT = 1.1;
@@ -229,7 +229,8 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
   const wall = linear(pal.wall);
   const body = linear(pal.body);
   const kerbA = linear(pal.kerb, NEON_GAIN);
-  const kerbB = linear(pal.line, 1.1);
+  // just under the bloom threshold: the coloured stripes glow, the white ones only mark
+  const kerbB = linear(pal.line, 0.95);
   for (let k = 0; k < r.spans; k++) {
     if (r.isGap(k)) continue;
     const next = k + 1;
@@ -251,7 +252,7 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
         const H = r.wallHeight(k, side);
         const low = H < WALL_HEIGHT;
         // a lowered wall wears the warning stripes of a kerb: something crosses here
-        const glow = low ? (stripe ? kerbA : kerbB) : linear(side < 0 ? pal.glowL : pal.glowR, NEON_GAIN);
+        const glow = low ? (stripe ? kerbA : kerbB) : neon(side < 0 ? pal.glowL : pal.glowR);
         // The neon cap wraps a little way down both faces, so the glow shows from the low chase
         // camera and turns far-away stretches of track into bright ribbons.
         const lipIn = H - 0.22;
@@ -330,8 +331,8 @@ function addPortal(r: RibbonReader, k: number, into: 1 | -1, pal: ThemePalette, 
   const n = r.vec(r.rb.tan, k);
   const normal = into > 0 ? neg3(n) : n;
   const strip = (d0: number, d1: number, h0: number, h1: number, color: V3): void => facing(out.neon, r.point(k, d0, h0, face), r.point(k, d1, h0, face), r.point(k, d1, h1, face), r.point(k, d0, h1, face), normal, color);
-  const glowL = linear(pal.glowL, NEON_GAIN);
-  const glowR = linear(pal.glowR, NEON_GAIN);
+  const glowL = neon(pal.glowL);
+  const glowR = neon(pal.glowR);
   strip(-eL - 0.45, -eL, 0, H + 0.45, glowL);
   strip(eR, eR + 0.45, 0, H + 0.45, glowR);
   strip(-eL, 0, H, H + 0.45, glowL);
@@ -362,7 +363,7 @@ function addTunnel(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): voi
     const hw0 = r.halfWidth(k) * 0.5;
     const hw1 = r.halfWidth(next) * 0.5;
     for (const side of [-1, 1] as const) {
-      const c = linear(side < 0 ? pal.glowL : pal.glowR, NEON_GAIN);
+      const c = neon(side < 0 ? pal.glowL : pal.glowR);
       facing(out.neon, r.point(k, side * hw0 - 0.3, H - 0.06), r.point(next, side * hw1 - 0.3, H - 0.06), r.point(next, side * hw1 + 0.3, H - 0.06), r.point(k, side * hw0 + 0.3, H - 0.06), down, c);
     }
     // a glowing rib every 8 m

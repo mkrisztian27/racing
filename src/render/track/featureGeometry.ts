@@ -3,7 +3,7 @@
  * frames of gates, geyser vents and boost pads. Pure data, placed with track.frameAt().
  */
 import { EDGE_JUNCTION, makeFrame, type Frame, type RibbonLink, type TrackRuntime } from '@/core/track';
-import { linear, type ThemePalette } from '../core/palette';
+import { linear, neon, type ThemePalette } from '../core/palette';
 import { MeshBuilder, type V3 } from './meshBuilder';
 import { pillarLook } from './looks';
 import { NEON_GAIN, WALL_HEIGHT, facing, neg3 } from './ribbonGeometry';
@@ -74,8 +74,8 @@ function addStart(track: TrackRuntime, pal: ThemePalette, out: FeatureBuilders):
   addBox(out.body, f, -eL - 0.7, -eL, -0.5, 8.4, -0.35, 0.35, body);
   addBox(out.body, f, eR, eR + 0.7, -0.5, 8.4, -0.35, 0.35, body);
   addBox(out.body, f, -eL - 0.7, eR + 0.7, 7.2, 8.4, -0.5, 0.5, body);
-  const glowL = linear(pal.glowL, NEON_GAIN);
-  const glowR = linear(pal.glowR, NEON_GAIN);
+  const glowL = neon(pal.glowL);
+  const glowR = neon(pal.glowR);
   addBox(out.neon, f, -eL, 0, 7.0, 7.2, -0.6, 0.6, glowL);
   addBox(out.neon, f, 0, eR, 7.0, 7.2, -0.6, 0.6, glowR);
   addBox(out.neon, f, -eL - 0.85, -eL - 0.7, 0, 7.2, -0.12, 0.12, glowL);
@@ -139,7 +139,7 @@ function addStem(out: FeatureBuilders, f: Frame, d: number, radius: number, pal:
   const flesh = linear(pal.line, 0.55);
   const cap = linear(pal.wall, 1.2);
   const band = linear(pal.hazard, NEON_GAIN);
-  const gills = linear(pal.glowL, NEON_GAIN);
+  const gills = neon(pal.glowL);
   const r = radius;
   addLathe(out.body, f, d, [[r * 1.02, -0.2], [r, 0.5], [r * 0.82, 1.5], [r * 0.74, 4.2], [r * 0.86, 5.6]], flesh);
   // the ring at bumper height is the warning; the gills light the stem from above
