@@ -11,7 +11,7 @@ const AUDIBLE = 0.03;
 /** From this loudness on a sound is the local kart's own (others never exceed OTHER_GAIN). */
 const LOCAL_GAIN = 0.9;
 /** So many effects may always sound before one of the player's own is dropped, whatever the budget says. */
-const OWN_EFFECTS = 6;
+const OWN_EFFECTS = 4;
 /** Time constant of the music coming back after an effect. */
 const DUCK_RECOVER = 0.12;
 /** How many plays the test log remembers. */

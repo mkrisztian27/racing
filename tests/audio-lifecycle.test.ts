@@ -270,7 +270,7 @@ describe('effects in the mix', () => {
     sfx.play('boost', 1);
     expect(sfx.history().filter(([name]) => name === 'boost')).toHaveLength(1);
     for (let i = 0; i < 9; i++) sfx.play('boost', 1);
-    expect(sfx.kit.active()).toBe(6);
+    expect(sfx.kit.active()).toBe(4);
   });
 
   it('gives every recipe sane mixing data', () => {
