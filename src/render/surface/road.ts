@@ -1,0 +1,338 @@
+/**
+ * The road shader: a drop-in replacement for the road material of track/materials.ts. Same
+ * attributes (aRoad, aSurf), same uniform names, plus two optional attributes from roadContext.ts
+ * (aCtx, aCtx2) that tell it where the walls, the open edges, the corners and the roofs are.
+ *
+ * Everything is placed in road coordinates (d across, s along) or shaded in view space, so the
+ * inside of the ring looks exactly like a flat street.
+ */
+import { ShaderMaterial, UniformsLib, UniformsUtils, type IUniform } from 'three';
+import { GLOW_GAIN, type SurfaceContext } from './context';
+import { GLSL_COMMON } from './glsl';
+
+export const ROAD_VERTEX = /* glsl */ `
+attribute vec4 aRoad;
+attribute vec4 aSurf;
+attribute vec4 aCtx;
+attribute vec4 aCtx2;
+varying vec4 vRoad;
+varying vec4 vSurf;
+varying vec4 vCtx;
+varying vec4 vCtx2;
+varying vec3 vViewPos;
+varying vec3 vNormalV;
+#include <common>
+#include <fog_pars_vertex>
+void main() {
+  vRoad = aRoad;
+  vSurf = aSurf;
+  vCtx = aCtx;
+  vCtx2 = aCtx2;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vViewPos = mvPosition.xyz;
+  // zero when the mesh carries no normals: the fragment shader then derives one
+  vNormalV = normalMatrix * normal;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+
+// aRoad = (d: metres right of the centre line, s: metres along, half-width, unused)
+// aSurf = (rough, low gravity, launch, unused), each 0 or 1
+// aCtx  = (left shoulder width, right shoulder width, wall on the left 0/1, wall on the right 0/1)
+// aCtx2 = (corner ahead -1..1, positive = right; roof 0/0.5/1; open edge left 0/1; open edge right 0/1)
+export const ROAD_FRAGMENT = /* glsl */ `
+uniform vec3 uRoad;
+uniform vec3 uRoadAlt;
+uniform vec3 uShoulder;
+uniform vec3 uRough;
+uniform vec3 uLine;
+uniform vec3 uGlowL;
+uniform vec3 uGlowR;
+uniform vec3 uBoost;
+uniform vec3 uKerb;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSun;
+uniform vec3 uRoadSun;
+uniform highp float uTime;
+uniform float uMotion;
+uniform float uGlowGain;
+uniform sampler2D uNoise;
+varying vec4 vRoad;
+varying vec4 vSurf;
+varying vec4 vCtx;
+varying vec4 vCtx2;
+varying vec3 vViewPos;
+varying vec3 vNormalV;
+#include <common>
+#include <fog_pars_fragment>
+${GLSL_COMMON}
+
+void main() {
+  float d = vRoad.x;
+  float s = vRoad.y;
+  float hw = vRoad.z;
+  float ad = abs(d);
+  float wd = fwidth(d) + 0.0005;
+  float ws = fwidth(s) + 0.0005;
+  // small marks dissolve into the base colour far away instead of shimmering
+  float detail = 1.0 - smoothstep(0.35, 1.4, ws);
+  float mid = 1.0 - smoothstep(0.7, 2.6, ws);
+  float side = step(0.0, d);
+  vec3 glowSide = mix(uGlowL, uGlowR, side);
+  float wallHere = mix(vCtx.z, vCtx.w, side);
+  float openHere = mix(vCtx2.z, vCtx2.w, side);
+  float toEdge = hw + mix(vCtx.x, vCtx.y, side) - ad;
+  float onShoulder = smoothstep(hw - wd, hw + wd, ad);
+  float onRoad = 1.0 - onShoulder;
+  float rough = vSurf.x;
+  float lowg = vSurf.y;
+  float launch = vSurf.z;
+  float roof = vCtx2.y;
+  float open = 1.0 - smoothstep(0.0, 0.5, roof);
+  vec2 uv = vec2(d, s);
+
+  // the two-tone bands that sell speed
+  float stripe = smoothstep(-ws * 0.4, ws * 0.4, sin(s * 0.3927));
+  vec3 col = mix(uRoad, uRoadAlt, stripe);
+  vec3 emit = vec3(0.0);
+  float edgeMask = 1.0;
+
+#if SURF_TIER >= 1
+  vec3 V = normalize(-vViewPos);
+  vec3 N = dot(vNormalV, vNormalV) > 0.25 ? normalize(vNormalV) : normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = 1.0 - ndv;
+  fres *= fres;
+  fres *= fres;
+  float fine = 1.0 - smoothstep(0.08, 0.5, ws);
+#endif
+
+#if SURF_THEME == 0
+  // ---- megacity: rain-slick asphalt ----------------------------------------------------------
+  // lane lines either side of the centre
+  float lane = line(abs(ad - hw * 0.5), 0.07, wd) * band(0.0, 2.4, mod(s + 4.0, 8.0), ws) * detail * onRoad;
+  #if SURF_TIER >= 1
+    vec4 big = texture(uNoise, uv * vec2(0.043, 0.017));
+    float puddle = smoothstep(0.40, 0.58, big.r) * (1.0 - rough);
+    float grain = texture(uNoise, uv * 0.41).b;
+    col *= (0.62 + 0.24 * grain * fine) * mix(1.0, 0.6, puddle);
+    float wet = 0.32 + 0.68 * puddle;
+    // the sky mirrored at grazing angles: the horizon far away, the dark zenith close by
+    vec3 sky = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.45, ndv));
+    col = mix(col, sky, fres * wet * open * 0.62);
+    // the two neon strips smeared down the wet road
+    float smear = texture(uNoise, vec2(d * 0.55, s * 0.013)).r;
+    float reach = 0.52 - 0.30 * fres;
+    vec3 neonL = uGlowL * exp(-(d + hw + vCtx.x) * reach) * vCtx.z;
+    vec3 neonR = uGlowR * exp(-(hw + vCtx.y - d) * reach) * vCtx.w;
+    emit += (neonL + neonR) * wet * (0.35 + 1.3 * smear) * (0.10 + 0.55 * fres);
+    // under a roof the ceiling strips are mirrored instead
+    float strip = ad - hw * 0.5;
+    emit += glowSide * (1.0 - open) * wet * exp(-strip * strip * 1.6) * (0.3 + smear) * 0.45;
+    #if SURF_TIER >= 2
+      // raindrop rings
+      vec2 rp = uv * 1.9;
+      vec2 rc = floor(rp);
+      vec4 rh = textureLod(uNoise, (rc + 0.5) / float(NOISE_SIZE), 0.0);
+      float rt = fract(rh.b + uTime * 0.8);
+      float rr = length(fract(rp) - 0.5 - (vec2(rh.a, rh.g) - 0.5) * 0.35);
+      float ring = (1.0 - smoothstep(0.0, 0.07, abs(rr - rt * 0.38))) * (1.0 - rt) * step(0.56, rh.r);
+      emit += mix(uSkyHorizon, uLine, 0.5) * ring * fine * open * wet * 0.13;
+    #endif
+  #else
+    col *= 0.8;
+  #endif
+  col = mix(col, uLine * 0.85, lane * 0.55);
+
+#elif SURF_THEME == 1
+  // ---- orbital: brushed deck plates ----------------------------------------------------------
+  float pw = max(hw * 0.5, 1.0);
+  vec2 pc = vec2(d / pw, s * 0.25);
+  vec2 pm = (0.5 - abs(fract(pc) - 0.5)) * vec2(pw, 4.0);
+  float seam = max(line(pm.x, 0.04, wd), line(pm.y, 0.04, ws));
+  #if SURF_TIER >= 1
+    vec4 plate = textureLod(uNoise, (floor(pc) + 0.5) / float(NOISE_SIZE), 0.0);
+    float brush = texture(uNoise, vec2(d * 1.3, s * 0.035)).r;
+    col *= 0.84 + 0.22 * (plate.b - 0.5) * detail + 0.34 * (brush - 0.5);
+    float bevel = max(line(abs(pm.x - 0.1), 0.03, wd), line(abs(pm.y - 0.1), 0.03, ws));
+    col += uLine * 0.07 * bevel * detail;
+    #if SURF_TIER >= 2
+      float rivet = 1.0 - smoothstep(0.05 - wd, 0.05 + wd, length(pm - 0.24));
+      col = mix(col, uLine * 0.42, rivet * fine * 0.8);
+    #endif
+    // a cool streak of sunlight down the brushed metal
+    vec3 dl = reflect(-V, N) - uRoadSun;
+    float spec = exp(-(dl.x * dl.x * 75.0 + dl.y * dl.y * 2.6));
+    emit += uSun * spec * (0.2 + 0.7 * brush) * open * (1.0 - rough) * 0.3;
+    col = mix(col, mix(uSkyHorizon, uSkyTop, 0.3) * 1.4, fres * open * 0.35);
+  #endif
+  col *= 1.0 - 0.55 * seam * detail;
+  // hazard striping towards the edges
+  float hz = band(hw - 1.75, hw - 0.95, ad, wd) * onRoad;
+  float hq = fract((s + ad) * 0.55);
+  float diag = smoothstep(0.5 - ws * 0.55, 0.5 + ws * 0.55, hq) * (1.0 - smoothstep(1.0 - ws * 0.55, 1.0, hq));
+  col = mix(col, mix(uRoad * 0.35, vec3(1.0, 0.62, 0.08), diag), hz * 0.6 * detail);
+  // the edge line becomes a row of running lights
+  edgeMask = mix(1.0, band(0.25, 1.45, mod(s, 2.0), ws), detail);
+
+#else
+  // ---- alien: living ground ------------------------------------------------------------------
+  vec4 org = texture(uNoise, uv * 0.047);
+  float vein = 1.0 - smoothstep(0.015, 0.075, org.g);
+  float halo = 1.0 - smoothstep(0.0, 0.45, org.g);
+  float beat = 0.5 + 0.5 * sin(TAU * (s * 0.018 + org.r * 1.5 - uTime * 0.18));
+  vec3 veinCol = mix(uGlowL, uGlowR, smoothstep(0.42, 0.58, org.r));
+  col *= 0.62 + 0.45 * org.a;
+  #if SURF_TIER >= 1
+    vec4 ms = texture(uNoise, uv * 0.31);
+    float moss = smoothstep(0.52, 0.72, ms.r);
+    col = mix(col, uShoulder * (0.7 + 0.9 * ms.b), moss * 0.6 * detail);
+    // soft patches of light drifting like caustics
+    float c1 = texture(uNoise, uv * 0.026 + vec2(uTime * 0.013, uTime * 0.007)).r;
+    float c2 = texture(uNoise, uv * 0.031 + vec2(0.37 - uTime * 0.011, 0.61 + uTime * 0.009)).r;
+    float caustic = 1.0 - smoothstep(0.0, 0.075, abs(c1 - c2));
+    emit += mix(uGlowL, uSkyHorizon, 0.6) * caustic * 0.16 * onRoad;
+    col = mix(col, uSkyHorizon * 0.6, fres * 0.45 * open);
+    #if SURF_TIER >= 2
+      // spores glinting
+      vec2 sp = uv * 1.1;
+      vec4 sh = textureLod(uNoise, (floor(sp) + 0.5) / float(NOISE_SIZE), 0.0);
+      float glint = 1.0 - smoothstep(0.02, 0.09, length(fract(sp) - 0.5 - (vec2(sh.a, sh.g) - 0.5) * 0.6));
+      emit += uLine * glint * tail(0.5 + 0.5 * sin(TAU * (sh.b + uTime * 0.31))) * step(0.5, sh.r) * fine * 0.9;
+    #endif
+  #endif
+  emit += veinCol * (vein * (0.20 + 0.60 * beat) + halo * 0.07 * beat) * onRoad * mid;
+#endif
+
+  // ---- rough ground: cracked and dim ---------------------------------------------------------
+#if SURF_THEME == 2
+  vec4 rk = org;
+#else
+  vec4 rk = texture(uNoise, uv * 0.085);
+#endif
+  float crack = 1.0 - smoothstep(0.015, 0.085, rk.g);
+  vec3 roughCol = uRough * (0.5 + 0.45 * rk.b * detail + 0.35 * rk.a) * (1.0 - 0.85 * crack * (0.35 + 0.65 * detail));
+  col = mix(col, roughCol, rough);
+  emit *= 1.0 - 0.9 * rough;
+
+  // ---- shoulder ------------------------------------------------------------------------------
+  float hatch = smoothstep(-0.3, 0.3, sin((s + ad) * 2.1));
+  col = mix(col, uShoulder * mix(1.0, 0.8 + 0.45 * hatch, detail), onShoulder);
+  emit *= 1.0 - 0.6 * onShoulder;
+
+  // ---- light from the walls, danger from the open edges --------------------------------------
+  float spill = max(0.0, 1.0 - toEdge / 3.4);
+  emit += glowSide * wallHere * spill * spill * 0.34 * (1.0 - 0.5 * rough);
+  float danger = max(0.0, 1.0 - toEdge / 2.8);
+  float throb = 0.5 + 0.5 * sin(TAU * uTime * 1.2);
+  float slash = smoothstep(0.35, 0.5, abs(fract((s - ad) * 0.45) - 0.5));
+  emit += uKerb * openHere * danger * danger * (0.35 + 0.5 * slash * detail) * mix(0.7, 0.3 + 0.9 * throb * throb, uMotion);
+
+  // ---- edge lines in the colour of that side's neon, flowing forward in pulses ---------------
+  float edge = band(hw - 0.6, hw - 0.22, ad, wd) * edgeMask;
+  float flow = tail(fract(s / 24.0 - uTime * 0.75));
+  col *= 1.0 - 0.95 * edge;
+  emit += glowSide * edge * uGlowGain * (0.55 + 0.75 * flow);
+
+  // ---- centre dashes -------------------------------------------------------------------------
+  float dash = line(ad, 0.13, wd) * band(0.0, 3.2, mod(s, 8.0), ws) * detail;
+  col = mix(col, uLine, dash * 0.85);
+  emit += uLine * dash * 0.06;
+
+  // ---- chevrons: quiet on the straights, bright and in sequence before a corner --------------
+  float turn = vCtx2.x;
+  float corner = smoothstep(0.12, 0.45, abs(turn));
+  float ch = mod(s, 32.0) + ad * 0.8;
+  float chevA = (band(4.0, 4.55, ch, ws) + band(5.4, 5.95, ch, ws)) * (1.0 - smoothstep(1.7 - wd, 1.7 + wd, ad));
+  float cd = abs(d - sign(turn) * hw * 0.25);
+  float cch = mod(s, 8.0) + cd * 0.9;
+  float chevB = (band(2.4, 3.3, cch, ws) + band(4.1, 5.0, cch, ws)) * (1.0 - smoothstep(hw * 0.45 - wd, hw * 0.45 + wd, cd));
+  float seq = tail(fract(s / 24.0 - uTime * 1.25));
+  col = mix(col, uLine, chevA * detail * (1.0 - rough) * (1.0 - corner) * 0.42);
+  emit += uKerb * chevB * corner * mid * (1.0 - 0.7 * rough) * mix(0.7, 0.45 + 0.75 * seq, uMotion);
+
+  // ---- low gravity: light rising, motes adrift -----------------------------------------------
+  vec3 lgCol = mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(s * 0.21));
+  float wave = 0.5 + 0.5 * sin(s * 0.8 - TAU * uTime * 0.55);
+  float lg = 0.05 + 0.2 * wave * wave;
+#if SURF_TIER >= 1
+  float shimmer = texture(uNoise, vec2(d * 0.21, s * 0.045 - uTime * 0.23)).r;
+  lg += 0.45 * smoothstep(0.5, 0.78, shimmer);
+  #if SURF_TIER >= 2
+    vec2 mp = uv * 0.55 + vec2(uTime * 0.05, uTime * 0.14);
+    vec4 mh = textureLod(uNoise, (floor(mp) + 0.5) / float(NOISE_SIZE), 0.0);
+    float mote = 1.0 - smoothstep(0.03, 0.16, length(fract(mp) - 0.5 - (vec2(mh.a, mh.g) - 0.5) * 0.5));
+    emit += uLine * mote * mote * lowg * onRoad * fine * (0.4 + 0.6 * mh.b);
+  #endif
+#endif
+  emit += lgCol * lg * lowg * onRoad;
+
+  // ---- launch ramp: racing arrows sweeping forward -------------------------------------------
+  float la = fract((s + ad * 0.5) / 3.0 - uTime * 1.6);
+  float aw = ws / 3.0;
+  float arrow = smoothstep(0.5 - aw, 0.5 + aw, la) * (1.0 - smoothstep(1.0 - aw - 0.04, 1.0, la));
+  arrow = mix(arrow, 0.5, smoothstep(0.12, 0.35, aw));
+  float lead = smoothstep(0.78, 0.96, la) * (1.0 - smoothstep(0.12, 0.35, aw));
+  col *= 1.0 - 0.45 * launch * onRoad;
+  emit += uBoost * launch * onRoad * (0.08 + arrow * (0.42 + 0.6 * lead));
+
+  gl_FragColor = vec4(col + emit, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
+export interface RoadMaterials {
+  road: ShaderMaterial;
+  /** The same shader pushed back in depth, for shortcuts that overlap the main road. */
+  roadBranch: ShaderMaterial;
+}
+
+export function roadUniforms(ctx: SurfaceContext): Record<string, IUniform> {
+  const pal = ctx.palette;
+  // The sun streak needs the light ahead of the camera and low: the palette's sun, mirrored to the front.
+  const sun = ctx.sunView.value;
+  const roadSun = sun.clone().set(sun.x * 0.6, 0.22, -1).normalize();
+  return {
+    ...UniformsUtils.clone(UniformsLib.fog),
+    uRoad: ctx.color(pal.road),
+    uRoadAlt: ctx.color(pal.roadAlt),
+    uShoulder: ctx.color(pal.shoulder),
+    uRough: ctx.color(pal.rough),
+    uLine: ctx.color(pal.line),
+    uGlowL: ctx.color(pal.glowL),
+    uGlowR: ctx.color(pal.glowR),
+    uBoost: ctx.color(pal.boost),
+    uKerb: ctx.color(pal.kerb),
+    uSun: ctx.color(pal.sun),
+    uSkyTop: ctx.skyTop,
+    uSkyHorizon: ctx.skyHorizon,
+    uRoadSun: { value: roadSun },
+    uTime: ctx.time,
+    uMotion: ctx.motion,
+    uGlowGain: { value: GLOW_GAIN },
+    uNoise: ctx.noise,
+  };
+}
+
+export function createRoadMaterials(ctx: SurfaceContext): RoadMaterials {
+  const uniforms = roadUniforms(ctx);
+  const make = (branch: boolean): ShaderMaterial => {
+    const m = new ShaderMaterial({
+      name: branch ? 'surface-road-branch' : 'surface-road',
+      uniforms,
+      defines: { ...ctx.defines },
+      vertexShader: ROAD_VERTEX,
+      fragmentShader: ROAD_FRAGMENT,
+      fog: true,
+      polygonOffset: branch,
+      polygonOffsetFactor: branch ? 1 : 0,
+      polygonOffsetUnits: branch ? 2 : 0,
+    });
+    // Without the context attributes: no shoulders known, walls on both sides, no corners, no roof.
+    Object.assign(m.defaultAttributeValues as Record<string, number[]>, { aCtx: [0, 0, 1, 1], aCtx2: [0, 0, 0, 0] });
+    return m;
+  };
+  return { road: make(false), roadBranch: make(true) };
+}
