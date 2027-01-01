@@ -497,15 +497,11 @@ function addGlass(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
       facing(out.glass, arch(k, f, 1), arch(next, f, 1), arch(next, f + 1, 1), arch(k, f + 1, 1), n, tint);
     }
     if (r.onBeat(k, 5)) {
-      // A rib: a slim T-section of metal (a flange on the glass, a web standing in from it),
-      // clamped at the crown and the shoulders and standing on a foot on each wall.
+      // A rib: a slim flange of metal on the glass, clamped at the crown and the shoulders and
+      // standing on a foot on each wall.
       band(out.body, k, 0.992, RIB_WIDTH, ribMetal);
       const up = r.vec(rb.up, k);
       const right = r.vec(rb.right, k);
-      const tan = r.vec(rb.tan, k);
-      for (let f = 0; f < GLASS_FACETS; f++) {
-        facing(out.body, arch(k, f, 0.992, RIB_WIDTH / 2), arch(k, f + 1, 0.992, RIB_WIDTH / 2), arch(k, f + 1, 0.955, RIB_WIDTH / 2), arch(k, f, 0.955, RIB_WIDTH / 2), neg3(tan), ribMetal);
-      }
       for (const f of [2, 4, 6]) {
         const phi = (f / GLASS_FACETS) * Math.PI;
         const c = -Math.cos(phi);

@@ -42,9 +42,10 @@ const FIELD_DEPTH = 0.72;
  */
 export function createLampGeometry(): BufferGeometry {
   const parts: [BufferGeometry, boolean][] = [
-    [new SphereGeometry(0.3, 10, 8), false],
-    [new CylinderGeometry(0.33, 0.4, 0.26, 10, 1).translate(0, -0.34, 0), true],
-    [new CylinderGeometry(0.16, 0.24, 0.08, 10, 1).translate(0, 0.31, 0), true],
+    // (96 triangles in all, fewer than the bare ball it replaces: the ends nobody sees stay open)
+    [new SphereGeometry(0.3, 8, 5), false],
+    [new CylinderGeometry(0.28, 0.4, 0.3, 8, 1, true).translate(0, -0.27, 0), true],
+    [new CylinderGeometry(0.03, 0.24, 0.1, 8, 1, true).translate(0, 0.32, 0), true],
   ];
   const position: number[] = [];
   const normal: number[] = [];
