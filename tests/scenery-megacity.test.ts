@@ -1,4 +1,16 @@
-import { InstancedMesh, LineSegments, Mesh, PerspectiveCamera, Points, Vector3, type Object3D } from 'three';
+import {
+  AdditiveBlending,
+  InstancedMesh,
+  LineSegments,
+  Mesh,
+  PerspectiveCamera,
+  Points,
+  ShaderMaterial,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import type { TrackRuntime } from '@/core/track';
 import type { Quality } from '@/core/types';
@@ -96,6 +108,15 @@ function firstInstances(root: Object3D): number[] {
   return out;
 }
 
+function shaderMaterials(root: Object3D): ShaderMaterial[] {
+  const out = new Set<ShaderMaterial>();
+  root.traverse((o) => {
+    const material = (o as Partial<Mesh>).material;
+    if (material instanceof ShaderMaterial) out.add(material);
+  });
+  return [...out];
+}
+
 function count(root: Object3D): number {
   let n = 0;
   root.traverse(() => n++);
@@ -117,8 +138,6 @@ describe('megacity scenery', () => {
     });
   }
 
-  // TODO(scenery): after the rooftop jump moved, a tower wall crosses the corridor at the underpass
-  // entrance (near 213, 2, 50). Un-skip once tower placement re-checks itself against the road.
   it('has no wall, deck or beam passing through the driving corridor', () => {
     const scenery = buildMegacityScenery({ track, quality: 'high' });
     expect(surfaceIntrusions(track, scenery.group)).toEqual([]);
@@ -156,6 +175,134 @@ describe('megacity scenery', () => {
     expect(planet.position.distanceTo(camera.position)).toBeGreaterThan(500);
     expect(findRoadIntrusions(track, scenery.group)).toEqual([]);
     expect(() => scenery.dispose()).not.toThrow();
+    expect(scenery.group.children.length).toBe(0);
+  });
+
+  it('shares one wrapped clock between all its shaders and advances it in update()', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'high' });
+    const shaders = shaderMaterials(scenery.group);
+    expect(shaders.length).toBeGreaterThanOrEqual(5);
+    const clock = shaders[0]!.uniforms.uTime!;
+    for (const m of shaders) expect(m.uniforms.uTime).toBe(clock);
+    const camera = new PerspectiveCamera();
+    scenery.update(12.5, 1 / 60, camera);
+    expect(clock.value).toBeCloseTo(12.5, 5);
+    // after an hour the clock the shaders see is still small: precision holds
+    scenery.update(3600.25, 1 / 60, camera);
+    expect(clock.value).toBeGreaterThanOrEqual(0);
+    expect(clock.value).toBeLessThan(1000);
+    expect(clock.value).toBeCloseTo(600.25, 3);
+    // before the start the race clock is negative; the shaders never see that
+    scenery.update(-3, 1 / 60, camera);
+    expect(clock.value).toBeGreaterThanOrEqual(0);
+    scenery.dispose();
+  });
+
+  it('gives every shader a cheaper path on Low and extras on High', () => {
+    for (const quality of QUALITIES) {
+      const scenery = buildMegacityScenery({ track, quality });
+      for (const m of shaderMaterials(scenery.group)) {
+        expect(m.defines.LOW === 1).toBe(quality === 'low');
+        expect(m.defines.HIGH === 1).toBe(quality === 'high');
+        expect(m.fragmentShader).toMatch(/#ifn?def LOW/);
+        expect(m.toneMapped).toBe(false);
+      }
+      scenery.dispose();
+    }
+  });
+
+  it('never lets a see-through surface write depth, and keeps them few on Low', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'low' });
+    let layers = 0;
+    scenery.group.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      const material = o.material as Material;
+      if (!material.transparent) return;
+      layers++;
+      expect(material.depthWrite).toBe(false);
+      expect(material.blending).toBe(AdditiveBlending);
+      expect(o.userData.ignoreRoadCheck === true || o.parent?.userData.ignoreRoadCheck === true).toBe(true);
+    });
+    // signs, soft light, the glow round the horizon, light trails, searchlights, the airship's
+    // ticker, the koi and the rain: only the glow and the rain can cover much of the screen
+    expect(layers).toBeLessThanOrEqual(8);
+    scenery.dispose();
+  });
+
+  it('has its cast: landmarks ahead, things that move, and the pieces that move them', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'medium' });
+    for (const name of [
+      'megacity-traffic',
+      'megacity-traffic-trails',
+      'megacity-searchlights',
+      'megacity-beacons',
+      'megacity-airship',
+      'megacity-airship-sign',
+      'megacity-koi',
+      'megacity-glow-dome',
+      'megacity-rain',
+      'megacity-planet',
+      'megacity-movers-0',
+      'megacity-signs-0',
+      'megacity-fx-0',
+    ])
+      expect(scenery.group.getObjectByName(name), name).toBeDefined();
+    // every kind of shader-driven motion is present in the built geometry
+    const modes = { body: new Set<number>(), sign: new Set<number>(), fx: new Set<number>() };
+    scenery.group.traverse((o) => {
+      if (!(o instanceof Mesh) || !(o.material instanceof ShaderMaterial)) return;
+      const aux = o.geometry.getAttribute('aux');
+      if (!aux) return;
+      const key = o.material.name.replace('megacity-', '') as keyof typeof modes;
+      if (!(key in modes)) return;
+      for (let i = 0; i < aux.count; i += 4) modes[key].add(aux.getY(i));
+    });
+    // neon that blinks in sequence, buzzes and pulses; lifts, the train, swaying lanterns, drones
+    for (const mode of [1, 2, 3, 10, 11, 12, 13]) expect(modes.body.has(mode), `body mode ${mode}`).toBe(true);
+    // tickers, hologram lettering, the eye, the drink, the arrows, the backdrop
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8]) expect(modes.sign.has(mode), `sign mode ${mode}`).toBe(true);
+    // beams, steam, light pools, the horizon glow, ribbons of light
+    for (const mode of [1, 2, 3, 4, 5]) expect(modes.fx.has(mode), `fx mode ${mode}`).toBe(true);
+    // the airship and the koi travel
+    const camera = new PerspectiveCamera();
+    const ship = scenery.group.getObjectByName('megacity-airship-group')!;
+    const koi = scenery.group.getObjectByName('megacity-koi')!;
+    scenery.update(0, 1 / 60, camera);
+    const before = [ship.position.clone(), koi.position.clone()];
+    scenery.update(8, 1 / 60, camera);
+    expect(ship.position.distanceTo(before[0]!)).toBeGreaterThan(20);
+    expect(koi.position.distanceTo(before[1]!)).toBeGreaterThan(5);
+    scenery.dispose();
+  });
+
+  it('frees every geometry, material and texture on dispose()', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'high' });
+    const geometries = new Set<BufferGeometry>();
+    const materials = new Set<Material>();
+    scenery.group.traverse((o) => {
+      const mesh = o as Partial<Mesh>;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      if (mesh.material && !Array.isArray(mesh.material)) materials.add(mesh.material);
+    });
+    let freedGeometries = 0;
+    let freedMaterials = 0;
+    let freedTextures = 0;
+    for (const g of geometries) g.addEventListener('dispose', () => freedGeometries++);
+    const textures = new Set<{ addEventListener(type: 'dispose', f: () => void): void }>();
+    for (const m of materials) {
+      m.addEventListener('dispose', () => freedMaterials++);
+      const map = (m as { map?: unknown }).map;
+      if (map) textures.add(map as never);
+      if (m instanceof ShaderMaterial)
+        for (const u of Object.values(m.uniforms))
+          if (u.value && (u.value as { isTexture?: boolean }).isTexture) textures.add(u.value as never);
+    }
+    for (const t of textures) t.addEventListener('dispose', () => freedTextures++);
+    expect(textures.size).toBeGreaterThanOrEqual(2);
+    scenery.dispose();
+    expect(freedGeometries).toBe(geometries.size);
+    expect(freedMaterials).toBeGreaterThanOrEqual(materials.size);
+    expect(freedTextures).toBe(textures.size);
     expect(scenery.group.children.length).toBe(0);
   });
 

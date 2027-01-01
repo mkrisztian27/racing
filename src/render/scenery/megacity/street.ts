@@ -229,14 +229,31 @@ export function signalGantry(city: City, p: Place, sweepers: readonly SweeperRun
   const { flat } = city;
   const dl = -(p.left + 1.9);
   const dr = p.right + 1.9;
-  for (const d of [dl, dr])
-    flat.box(b, d - 0.55, d + 0.55, -4, 10, -0.55, 0.55, BODY.steel, { skipBottom: true });
-  flat.box(b, dl - 0.55, dr + 0.55, 8.9, 10, -0.6, 0.6, BODY.dark);
+  for (const d of [dl, dr]) {
+    flat.extrude(moved(b, d, -4, 0), roundRect(0.6, 0.6, 0.25, 1), 0, 14, BODY.steel, { grade: [0.5, 1.05] });
+    flat.extrude(moved(b, d, -0.2, 0), roundRect(0.95, 0.95, 0.35, 1), 0, 0.9, BODY.light, { taper: 0.75 });
+  }
+  flat.extrude(
+    { o: at(b, dl - 0.55, 9.45, 0), r: b.f, u: b.r, f: b.u },
+    roundRect(0.6, 0.55, 0.22, 1),
+    0,
+    dr - dl + 1.1,
+    BODY.dark,
+    { capBottom: true, grade: [1, 1] },
+  );
   flat.box(b, dl, dr, 8.75, 8.9, -0.3, 0.3, NEON.amber, { neon: true });
   const lamps = Math.max(3, sweepers.length);
   for (let k = 0; k < lamps; k++) {
     const d = (k - (lamps - 1) / 2) * 5;
-    flat.box(b, d - 0.9, d + 0.9, 7.25, 8.9, -0.7, 0.5, BODY.panel);
+    flat.extrude(
+      { o: at(b, d, 8.05, 0.5), r: b.r, u: scaled(b.f, -1), f: b.u },
+      roundRect(0.95, 0.85, 0.35, 2),
+      0,
+      1.2,
+      BODY.panel,
+      { grade: [1, 1] },
+    );
+    if (wantsHalo(city)) halo(city, at(b, d, 8.05, -1), 3.2, NEON.red, 0.3);
     const sw = sweepers[k];
     const period = sw ? sw.period : 2;
     const lead = 1.2 / period;

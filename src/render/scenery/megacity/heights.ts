@@ -295,8 +295,10 @@ export function jumpArch(city: City, p: Place): void {
     [dl, NEON.magenta],
     [dr, NEON.cyan],
   ] as const) {
-    flat.box(b, d - 0.8, d + 0.8, -8, 13.5, -0.8, 0.8, BODY.steel, { skipBottom: true });
-    flat.box(b, d - 0.3, d + 0.3, -1, 13.2, -0.95, 0.95, color, { neon: true });
+    flat.extrude(moved(b, d, -8, 0), roundRect(0.85, 0.85, 0.32, 2), 0, 21.5, BODY.steel, { grade: [0.45, 1.05] });
+    flat.extrude(moved(b, d, -0.4, 0), roundRect(1.3, 1.3, 0.45, 2), 0, 1.1, BODY.light, { taper: 0.75 });
+    flat.withAux([0.1, 3, 0], () => flat.box(b, d - 0.3, d + 0.3, 0.8, 13.2, -0.98, 0.98, color, { neon: true }));
+    if (wantsHalo(city)) halo(city, at(b, d, 7, -1.2), 8, color, 0.25);
     for (let k = 0; k < 3; k++)
       icon(city, turned(moved(b, d, 3 + k * 3.2, -1.1), Math.PI), 2.6, ICON_CHEVRON_UP, NEON.amber, k);
   }

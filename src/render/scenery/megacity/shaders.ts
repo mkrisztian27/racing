@@ -179,7 +179,6 @@ void main() {
     vec3 sheen = mix(vec3(0.95, 0.12, 0.75), vec3(0.08, 0.7, 0.95), smoothstep(0.35, 0.65, n));
     float puddle = smoothstep(0.45, 0.8, vnoise(vWorld.xz * 0.37 + 7.0));
     c += top * sheen * (0.035 + 0.11 * puddle) * (0.4 + fres * 3.0);
-    #ifdef HIGH
     float nearby = 1.0 - smoothstep(20.0, 55.0, dist);
     if (nearby > 0.0) {
       vec2 cell = floor(vWorld.xz * 0.9);
@@ -189,7 +188,6 @@ void main() {
       float ring = 1.0 - smoothstep(0.0, 0.05, abs(length(f) - age * 0.42));
       c += top * nearby * ring * (1.0 - age) * vec3(0.3, 0.45, 0.7) * 0.32 * (1.0 - uCalm * 0.6);
     }
-    #endif
   }
   // tubes have a hot core where they face the eye and their own colour at the edge
   c = mix(c, c * 0.8 + vec3(dot(c, vec3(0.3))) * 0.5, glow * facing * facing * 0.6);
