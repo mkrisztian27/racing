@@ -120,7 +120,7 @@ async function main({ browser, url }) {
     assert.equal(states[0].mode, 'host');
     assert.equal(states[2].myPlayerId, boId, 'Bo kept his seat');
     const [boOnHost, boOnBo] = await Promise.all([host, bo].map((p) => kartOf(p, boId)));
-    assert.ok(boOnHost.progress > before, 'Bo\'s kart went on');
+    assert.ok(boOnHost.progress > before, `Bo's kart went on (${before.toFixed(0)} m before the pause, ${boOnHost.progress.toFixed(0)} m on the host and ${boOnBo.progress.toFixed(0)} m on Bo's own screen after it)`);
     assert.ok(Math.abs(boOnHost.progress - boOnBo.progress) < 15, `the host shows Bo where he is (${boOnHost.progress.toFixed(0)} vs ${boOnBo.progress.toFixed(0)} m)`);
     console.log(`[${MODE}] Bo's device stood still for 5 s: same seat, same host, kart back at ${boOnBo.progress.toFixed(0)} m`);
 

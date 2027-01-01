@@ -28,7 +28,7 @@ A phone works upright or sideways. Settings has three ways to steer by touch (sl
 - **Nebula Cup:** all three tracks for points, with an **upgrade draft** between races. The last-placed racer picks first from a row of upgrades that stay on their kart for the rest of the cup.
 - **A generated cinematic score** that lifts on the final lap. Every model, texture and sound is made by code: the project has no asset files.
 
-**Playing together.** The game is a static page. Players' browsers connect directly to each other (WebRTC), found through the free public PeerJS service; there is no game server and no account. On some networks (strict company or school Wi-Fi, some mobile carriers) a direct connection is not possible, and the join card says so. If your page reloads or your phone sleeps, open the same link again to get your kart back (a computer driver keeps it moving meanwhile).
+**Playing together.** The game is a static page. Players' browsers connect directly to each other (WebRTC), found through the free public PeerJS service; there is no game server and no account. On some networks (strict company or school Wi-Fi, some mobile carriers) a direct connection is not possible, and the join card says so. If your page reloads or your phone sleeps, open the same link again: you get your seat back and, in a running race, your kart (a computer driver keeps it moving meanwhile). If the host leaves, the room carries on under the next player at the same link; a race that was running is called off and starts again from the lobby, and a cup keeps its standings.
 
 ## Run it on your own machine
 
@@ -65,6 +65,10 @@ npm run format     # format everything with Prettier
   | `node e2e/flow-robust.cjs`         | Saved settings and damaged saves, no storage, a hidden page, a failing frame, URL switches.   |
   | `node e2e/multiplayer.cjs local`   | Host and guest in one browser: lobby, share link, race, same results on both.                 |
   | `node e2e/multiplayer.cjs peer`    | The same through the public PeerJS service (add `--url=<site>` to test the live site).        |
+  | `node e2e/mp-handover.cjs local`   | The host leaves in the lobby, mid-race and on the results: the room carries on (`peer` too).  |
+  | `node e2e/mp-rejoin.cjs local`     | Reload mid-race and get the kart back, a late joiner, a frozen device, a removed player.      |
+  | `node e2e/mp-eight.cjs local`      | Eight players in one room, a ninth is told it is full, everybody finishes.                    |
+  | `node e2e/mp-cup.cjs local`        | Two players through a whole Nebula Cup with the upgrade draft, to the podium.                 |
   | `node e2e/tour.cjs laptop alien`   | Plays a race by real clicks and saves pictures (`phone`, `portrait`, `quality=high`, `race`). |
 
   The two `flow-` races run in real time with the computer driving: about five minutes each.
