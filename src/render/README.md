@@ -104,8 +104,11 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
   over the camera, geysers a stone vent with a wisp of steam that swells into the column.
   Models are built for a collision radius of 1 and scaled by the feature's radius.
 - **Cross-traffic** (`sweeper` with `motion: 'cross'` reaching past the road edge): the wall
-  drops to a striped 0.4 m kerb along the crossing (`wallMarks` in `geometry.ts`); the
-  simulation's wall is unchanged.
+  wears the stripes of a kerb along the crossing (`wallMarks` in `geometry.ts`) at very nearly its
+  full height, because the simulation's wall is as solid there as anywhere; the buses hop over it
+  (`busHop` in `hazards.ts`).
+- **Gates**: each leaf ends a metre short of the centre line, where a kart in the middle gets past.
+  Two gates on one spot are drawn as one door (`gateDoors`) whose leaves do meet.
 - **Name tags** keep between 3.4 % and 5.5 % of the screen height (`tagScale`), sit on a dark
   pill, and fade out where they would cover the HUD (`tagOpacityAt`).
 
