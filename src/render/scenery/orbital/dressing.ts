@@ -1,11 +1,13 @@
 /** The general dressing: roadside fittings on the decks, the station core in the middle of the lap, and the big outlying structures. */
+import { Rng } from '@/core/rng';
 import { makeFrame } from '@/core/track';
 import { scatterAlongRoad } from '../common/placement';
 import { add, at, cross, dot, mad, moved, mul, norm, shade, sub, vec, type Basis, type V } from './geo';
-import { C, N, clearance, deckBasis, deckHeight, halo, isReserved, onDeck, placeAt, ribbonPoint, standAt, tagS, windows, withFx, DECK_DROP, type Kit } from './kit';
+import { C, N, clearance, deckBasis, deckHeight, glyphs, halo, isReserved, onDeck, placeAt, ribbonPoint, standAt, tagS, windows, withFx, DECK_DROP, type Kit } from './kit';
 import { antennaFarm, beacon, fuelSphere, greenhouse, handrail, hatch, pipeRun, radar, robot, robotArm, tank, thrusterQuad, valveWheel } from './parts';
 import { containerStack, stackFits } from './cargo';
 import type { Deck } from './deck';
+import { shuttle } from './hangar';
 import { radiatorBank, solarPanel } from './hull';
 
 /** How far each roadside fitting reaches from the spot it stands on, metres. */
@@ -256,19 +258,66 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
     }
   }
 
-  // a dish tower beyond the outside of turn 1, in front of the planet
+  // The relay tower beyond the outside of turn 1, in front of the planet: the thing a driver
+  // steers at all the way along the bridge. A banded tank with a ring of gauge windows, a collar
+  // that turns, a hatch and a hose, braced on three struts, and on top a dish that faces the road.
   const t1 = frameAt('turn1', 18);
   if (t1) {
     const foot = at(t1, -46, -22, 26);
     if (clear(at(t1, -46, 6, 26), 24)) {
-      const head = mad(foot, t1.y, 40);
-      lit.truss(foot, head, 3.2, 10, C.steel, t1.x, quality === 'low' ? 2 : 4);
-      const aim = norm(add(mul(t1.x, -0.5), add(mul(t1.y, 0.75), mul(t1.z, 0.3))));
-      const bowlX = norm(cross(aim, t1.z));
-      lit.lathe({ o: head, x: bowlX, y: aim, z: norm(cross(bowlX, aim)) }, [[1.2, 0], [5, 0.8], [9, 2.4], [12, 4.6], [13, 5.6], [12.6, 5.7], [8.8, 3], [4.8, 1.5], [0.02, 1.2]], quality === 'low' ? 12 : 20, C.white, { foot: 0.8 });
-      lit.beam(mad(head, aim, 1), mad(head, aim, 9), 0.4, C.mid);
-      neon.box({ o: mad(head, aim, 9), x: t1.x, y: t1.y, z: t1.z }, -0.6, 0.6, -0.6, 0.6, -0.6, 0.6, N.orange);
-      lit.truss(mad(foot, t1.y, 14), at(t1, -12, -6, 2), 2, 8, C.steel, t1.y, 2);
+      const low = quality === 'low';
+      const sides = low ? 10 : quality === 'medium' ? 14 : 22;
+      const body: Basis = { o: mad(foot, t1.y, 24), x: t1.x, y: t1.y, z: t1.z };
+      lit.truss(foot, body.o, 3.2, 6, C.steel, t1.x, low ? 2 : 4);
+      lit.lathe({ o: foot, x: t1.x, y: t1.y, z: t1.z }, [[3.4, 0], [3.6, 0.8], [2.4, 1.8]], low ? 6 : 8, C.dark, { foot: 0.8 });
+      if (!low) lit.torus(standAt(body, 0, -11, 0), 2.5, 0.5, 10, 4, C.orange);
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2 + 0.5;
+        lit.cyl(at(body, Math.cos(a) * 2.2, -11, Math.sin(a) * 2.2), at(body, Math.cos(a) * 3.7, 1.6, Math.sin(a) * 3.7), 0.75, 0.5, low ? 5 : 7, C.white, false);
+      }
+      lit.lathe(body, [[0.02, 0], [2.6, 0.3], [4.4, 1.6], [4.6, 3], [4.6, 7.4], [4.2, 9], [2.4, 10.2], [1.3, 10.6]], sides, C.white, { foot: 0.62, tones: [C.mid, C.mid, C.steel, C.white, C.white, C.orange, C.steel, C.steel] });
+      if (!low) lit.torus(standAt(body, 0, 3, 0), 4.68, 0.3, sides, 4, C.orange);
+      for (let k = 0; k < sides; k++) {
+        const a0 = (k / sides) * Math.PI * 2;
+        const a1 = ((k + 1) / sides) * Math.PI * 2;
+        const q = (a: number, y: number): V => at(body, Math.cos(a) * 4.68, y, Math.sin(a) * 4.68);
+        windows(kit, q(a1, 4.3), q(a0, 4.3), q(a0, 5.9), q(a1, 5.9), shade(N.cyan, 0.72), 1.1, 1.6, 0.31 + k * 0.01);
+      }
+      // the collar turns slowly: lugs on a ring
+      const { mov } = kit;
+      mov.motion = { kind: 1, pivot: at(body, 0, 7.8, 0), axis: t1.y, rate: 0.04, phase: 0, amp: 0 };
+      mov.torus(standAt(body, 0, 7.8, 0), 4.72, 0.34, sides, 4, C.dark);
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        mov.rbox(standAt(body, Math.cos(a) * 5.0, 7.3, Math.sin(a) * 5.0), -0.55, 0.55, 0, 1, -0.55, 0.55, 0.18, k % 2 === 0 ? C.orange : C.white);
+      }
+      mov.motion = null;
+      // towards the road: a hatch, and a hose that runs down to the tie strut
+      const out = norm(add(mul(t1.x, 0.5), mul(t1.z, -0.86)));
+      if (!low) hatch(kit, { o: mad(at(body, 0, 2.1, 0), out, 4.45), x: norm(cross(t1.y, out)), y: out, z: t1.y }, 0.9);
+      const tie0 = mad(foot, t1.y, 14);
+      const tie1 = at(t1, -12, -6, 2);
+      lit.truss(tie0, tie1, 2, 8, C.steel, t1.y, 2);
+      const grip = mad(tie0, sub(tie1, tie0), 0.34);
+      lit.tube([at(body, 3.9, 1.2, -2.3), at(body, 7.2, 1.8, -5), at(body, 10.6, -3, -7.4), grip], 0.36, low ? 4 : 6, C.orange);
+      lit.ball({ o: grip, x: t1.x, y: t1.y, z: t1.z }, 0.8, low ? 5 : 8, C.dark, 0.8, 1);
+      // the dish
+      const head = at(body, 0, 13.2, 0);
+      lit.cyl(at(body, 0, 10.4, 0), head, 0.9, 0.7, low ? 5 : 8, C.steel, false);
+      const aim = norm(add(mul(t1.x, 0.42), add(mul(t1.y, 0.5), mul(t1.z, -0.76))));
+      const bowlX = norm(cross(aim, t1.y));
+      const bowl: Basis = { o: head, x: bowlX, y: aim, z: norm(cross(bowlX, aim)) };
+      lit.lathe(bowl, [[1, 0], [3.8, 0.6], [6.8, 1.8], [9, 3.5], [9.8, 4.3], [9.5, 4.4], [6.6, 2.3], [3.6, 1.2], [0.02, 0.9]], sides, C.white, { foot: 0.8, tones: [C.mid, C.steel, C.white, C.orange, C.white, C.white, C.deckC, C.deckB, C.deckA] });
+      withFx(neon, [6, 6, 0.3, 0.45], () => {
+        neon.torus(standAt(bowl, 0, 2.5, 0), 6.5, 0.1, sides, 3, shade(N.cyan, 0.75));
+        if (!low) neon.torus(standAt(bowl, 0, 1.45, 0), 3.8, 0.08, sides, 3, shade(N.cyan, 0.75));
+      });
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        lit.beam(at(bowl, Math.cos(a) * 6.6, 2.4, Math.sin(a) * 6.6), at(bowl, 0, 8.4, 0), 0.22, C.mid);
+      }
+      withFx(neon, [2, 0.5, 0.2, 0.55], () => neon.ball(standAt(bowl, 0, 8.6, 0), 0.62, low ? 5 : 8, N.orange));
+      halo(kit, at(bowl, 0, 8.6, 0), 5, N.orange, { rate: 0.5, phase: 0.2 });
     }
   }
 
@@ -312,6 +361,69 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
 }
 
 /**
+ * The bridge between the airlock and the glass tube: signal gantries over the road, each on two
+ * posts braced to the lattice under the road, and a shuttle parked on an arm beside it. Nothing
+ * reaches into the road's width below the crossbars, which sit well above a kart's highest hop.
+ */
+export function bridgeFittings(kit: Kit, s0: number, s1: number): void {
+  const { lit, neon, chase, track, quality } = kit;
+  const f = makeFrame();
+  const rng = new Rng(track.def.scenery.seed + 9091);
+  const low = quality === 'low';
+  const count = s1 - s0 > 70 && !low ? 2 : 1;
+  for (let i = 0; i < count; i++) {
+    const s = s0 + ((i + 0.55) / (count + 0.35)) * (s1 - s0);
+    track.frameAt(0, s, f);
+    const b: Basis = { o: vec(f.p), x: vec(f.r), y: vec(f.n), z: vec(f.t) };
+    const xl = -(f.halfWidth + f.shoulderL + 1.7);
+    const xr = f.halfWidth + f.shoulderR + 1.7;
+    if (clearance(kit, at(b, xl, 3, 0), 12, 6) < 1 || clearance(kit, at(b, xr, 3, 0), 12, 6) < 1) continue;
+    const TOP = 9.1;
+    for (const x of [xl, xr]) {
+      const side = Math.sign(x);
+      if (quality === 'low') lit.box(b, x - 0.45, x + 0.45, -1.2, TOP, -0.45, 0.45, C.white);
+      else lit.rbox(b, x - 0.5, x + 0.5, -1.2, TOP, -0.5, 0.5, 0.2, C.white, C.steel);
+      if (low) lit.box(b, x - 0.8, x + 0.8, -1.5, 0.9, -0.8, 0.8, C.orange, C.dark);
+      else lit.rbox(b, x - 0.8, x + 0.8, -1.5, 0.9, -0.8, 0.8, 0.3, C.orange, C.dark);
+      // braced down to the spine under the road
+      lit.beam(at(b, x, -1.2, 0), at(b, side * 1.3, -3.6, 0), 0.5, C.mid, b.z);
+      lit.beam(at(b, x - side * 0.5, TOP - 2.6, 0), at(b, x - side * 2.6, TOP - 0.5, 0), 0.32, C.steel, b.z);
+      neon.quad(at(b, x - side * 0.52, 1.4, -0.16), at(b, x - side * 0.52, 1.4, 0.16), at(b, x - side * 0.52, 6.2, 0.16), at(b, x - side * 0.52, 6.2, -0.16), side < 0 ? N.cyan : N.orange);
+      withFx(neon, [2, 0.5, i * 0.25 + (side < 0 ? 0 : 0.5), 0.5], () => neon.ball(standAt(b, x, TOP + 0.5, 0), 0.34, 5, N.red));
+      halo(kit, at(b, x, TOP + 0.5, 0), 2.6, N.red, { rate: 0.5, phase: i * 0.25 + (side < 0 ? 0 : 0.5) });
+    }
+    if (low) lit.box(b, xl - 0.5, xr + 0.5, TOP - 0.9, TOP, -0.6, 0.6, C.steel, C.white);
+    else lit.rbox(b, xl - 0.5, xr + 0.5, TOP - 0.9, TOP, -0.6, 0.6, 0.25, C.steel, C.white);
+    // lamps under the bar that run across the road the way the next bend goes
+    const lamps = quality === 'low' ? 5 : 9;
+    for (let k = 0; k < lamps; k++) {
+      const x = xl + 1.6 + ((xr - xl - 3.2) * k) / (lamps - 1);
+      const u = -k / lamps;
+      if (quality === 'high') lit.rbox(b, x - 0.34, x + 0.34, TOP - 1.42, TOP - 0.9, -0.34, 0.34, 0.1, C.dark);
+      chase.quad(at(b, x - 0.26, TOP - 1.36, -0.36), at(b, x + 0.26, TOP - 1.36, -0.36), at(b, x + 0.26, TOP - 0.96, -0.36), at(b, x - 0.26, TOP - 0.96, -0.36), i % 2 === 0 ? N.green : N.warm, [u, 0, u, 1]);
+    }
+    // a board in the made-up alphabet on a dark plate, facing the drivers
+    if (low) lit.box(b, -4.6, 4.6, TOP + 0.1, TOP + 2.2, -0.3, 0.3, C.shadow, C.dark);
+    else lit.rbox(b, -4.6, 4.6, TOP + 0.1, TOP + 2.2, -0.3, 0.3, 0.2, C.shadow, C.dark);
+    for (const x of [-3.4, 3.4]) lit.beam(at(b, x, TOP - 0.1, 0), at(b, x, TOP + 0.3, 0), 0.4, C.mid, b.z);
+    glyphs(neon, { o: at(b, 0, TOP + 1.15, -0.34), x: b.x, y: b.y, z: b.z }, 5, 1.4, i % 2 === 0 ? N.cyan : N.orange, rng);
+  }
+  // a shuttle parked on an arm off the right-hand side, its pad level with the road
+  if (quality === 'high') {
+    const s = s0 + 0.5 * (s1 - s0);
+    track.frameAt(0, s, f);
+    const b: Basis = { o: vec(f.p), x: vec(f.r), y: vec(f.n), z: vec(f.t) };
+    const x = f.halfWidth + f.shoulderR + 10;
+    if (clearance(kit, at(b, x, 2, 0), 14, 8) > 7.5) {
+      lit.truss(at(b, 1.3, -3.6, 0), at(b, x, -2.2, 0), 1.8, 5, C.steel, b.y, 2);
+      lit.lathe(standAt(b, x, -2.6, 0), [[1.2, 0], [5.6, 0.5], [6, 1.1], [5.6, 1.5], [0.02, 1.5]], 14, C.deckC, { foot: 0.7, tones: [C.dark, C.mid, C.orange, C.deckC, C.deckB] });
+      neon.torus(standAt(b, x, -1.06, 0), 4.6, 0.07, 14, 3, N.green);
+      shuttle(kit, { o: at(b, x, -1.1, 0), x: mul(b.x, -1), y: b.y, z: mul(b.z, -1) }, C.teal);
+    }
+  }
+}
+
+/**
  * Something to look at from the glass tube: arms reaching out under the road. On the outside of
  * each bend they carry radiator fins; on the inside only a light below road level.
  */
@@ -329,7 +441,7 @@ export function tubeExterior(kit: Kit, s0: number, s1: number): void {
     return ribbonPoint(rb, row, -Math.cos(t * Math.PI) * hw, Math.sin(t * Math.PI) * (6.2 + grow) + 0.45);
   };
   if (kit.quality !== 'low') {
-    withFx(field, [6, 0, 0, 0], () => {
+    withFx(field, [6, 1, 0, 0], () => {
       for (let row = k0; row < k1; row += 2) {
         for (let facet = 1; facet < 7; facet++) {
           field.quad(arch(row, facet / 8, 0.12), arch(row + 2, facet / 8, 0.12), arch(row + 2, (facet + 1) / 8, 0.12), arch(row, (facet + 1) / 8, 0.12), [0.1, 0.24, 0.36], [(row * rb.step) / 30, facet / 8, ((row + 2) * rb.step) / 30, (facet + 1) / 8]);

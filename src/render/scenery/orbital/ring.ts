@@ -4,10 +4,10 @@
  * derived from the road frames at the ring's entry: "up" there points at the axis.
  */
 import { makeFrame, type TrackRuntime } from '@/core/track';
-import type { Rng } from '@/core/rng';
+import { Rng } from '@/core/rng';
 import { add, at, cross, dot, mad, mul, norm, shade, sub, vec, type Basis, type RGB, type V } from './geo';
 import { C, N, basisOf, clearance, glyphs, halo, placeAt, standAt, windows, withFx, DECK_DROP, type Kit } from './kit';
-import { greenhouse, habitatDrum, hatch, robot, tank } from './parts';
+import { beacon, greenhouse, habitatDrum, hatch, robot, tank } from './parts';
 
 export interface RingShape {
   centre: V;
@@ -208,6 +208,72 @@ export function habitatRing(kit: Kit, ring: RingShape): void {
       neon.quad(at(b, -side * 2.44, -16, -0.3), at(b, -side * 2.44, -16, 0.3), at(b, -side * 2.44, -1, 0.3), at(b, -side * 2.44, -1, -0.3), glowAt(side));
     }
   }
+
+  // ---- the underside near the deck: what a driver sees coming up to the ring and leaving it ----
+  // Stepped plates, light slots, portholes, the ring's number and a run of lamps that leads up
+  // into each notch. Built in the skin's own frame at each segment: x along the axis, y outward.
+  const signRng = new Rng(kit.track.def.scenery.seed + 7717);
+  const skinAt = (seg: number, x: number, lift = 0): Basis => {
+    const a = ((seg + 0.5) / SEG) * Math.PI * 2;
+    const out: V = add(mul(down, Math.cos(a)), mul(fwd, Math.sin(a)));
+    return { o: P(seg + 0.5, x, SKIN + lift), x: axis, y: out, z: add(mul(down, -Math.sin(a)), mul(fwd, Math.cos(a))) };
+  };
+  const REACH = 19;
+  for (let n = -REACH; n < REACH; n++) {
+    const seg = ((n % SEG) + SEG) % SEG;
+    for (let k = 1; k < bounds.length - 2; k++) {
+      const x0 = bounds[k]!;
+      const x1 = bounds[k + 1]!;
+      const xc = (x0 + x1) / 2;
+      if (x1 - x0 < 5 || cut(seg, xc, 2)) continue;
+      const b = skinAt(seg, xc);
+      const half = (x1 - x0) / 2;
+      const m = ((n % 3) + 3) % 3;
+      if (m === 0) {
+        // a slot of light let into the plating
+        withFx(neon, [6, 9, 0.25, 0.45], () => neon.quad(at(b, -half + 1.2, 0.05, -0.28), at(b, half - 1.2, 0.05, -0.28), at(b, half - 1.2, 0.05, 0.28), at(b, -half + 1.2, 0.05, 0.28), shade(glowAt(xc), 0.62), [0, 0, x1 - x0, 1]));
+        if (quality === 'high') lit.rbox(b, -half + 0.7, half - 0.7, 0, 0.32, -0.75, 0.75, 0.16, C.dark);
+      } else if (m === 1 && quality === 'high') {
+        // a raised plate with bevelled edges, one step proud of the skin
+        lit.rbox(b, -half + 0.6, half - 0.6, 0, 0.55, -ARC * 0.42, ARC * 0.42, 0.3, (n + k) % 2 === 0 ? C.steel : C.white, C.mid);
+        lit.rbox(b, -half * 0.45, half * 0.45, 0.55, 0.95, -ARC * 0.24, ARC * 0.24, 0.2, C.orange, C.dark);
+      } else if (m === 2 && quality === 'high') {
+        // portholes: a dark collar round a warm pane
+        const count = Math.max(1, Math.floor((x1 - x0) / 4.5));
+        for (let i = 0; i < count; i++) {
+          const px = -half + ((i + 0.5) / count) * (x1 - x0);
+          lit.torus(standAt(b, px, 0.05, 0), 0.82, 0.2, 10, 4, C.dark);
+          neon.disc(at(b, px, 0.09, 0), b.y, 0.7, 10, shade(N.warm, i % 3 === 1 ? 0.3 : 0.72));
+        }
+      }
+    }
+  }
+  // lamps beside each notch, running up into the ring (in) and down out of it (out)
+  for (const [lane, from, dir] of [[ring.xIn, -REACH, 1], [ring.xOut, 0, 1]] as const) {
+    for (let n = from; n < from + REACH; n += quality === 'low' ? 2 : 1) {
+      const seg = ((n % SEG) + SEG) % SEG;
+      for (const side of [-1, 1]) {
+        const x = lane + side * (notchHalf + 1.3);
+        if (Math.abs(x) > W - 2.2 || cut(seg, x, 2)) continue;
+        const b = skinAt(seg, x, 0.07);
+        const u = (-dir * n) / 6;
+        chase.quad(at(b, -0.55, 0, -0.9), at(b, 0.55, 0, -0.9), at(b, 0.55, 0, 0.9), at(b, -0.55, 0, 0.9), glowAt(x), [u, 0, u, 1]);
+      }
+    }
+  }
+  // the ring's number, painted large where the approach and the way out look up at the skin
+  for (const [lane, n] of [[ring.xIn, -11], [ring.xOut, 10]] as const) {
+    for (const side of [-1, 1]) {
+      const edge = lane + side * (notchHalf + 2.6);
+      const room = side < 0 ? edge + W - 1.6 : W - 1.6 - edge;
+      if (room < 9) continue;
+      const size = Math.min(6.5, room * 0.42);
+      const seg = ((n % SEG) + SEG) % SEG;
+      const b = skinAt(seg, edge + side * room * 0.5, 0.09);
+      glyphs(lit, { o: b.o, x: mul(b.x, n < 0 ? 1 : -1), y: mul(b.z, n < 0 ? 1 : -1), z: b.y }, 3, size, C.orange, signRng);
+      withFx(neon, [6, 6, 0.2, 0.5], () => neon.quad(at(b, -size * 1.5, 0, -size * 0.74), at(b, size * 1.5, 0, -size * 0.74), at(b, size * 1.5, 0, -size * 0.66), at(b, -size * 1.5, 0, -size * 0.66), shade(N.white, 0.6), [0, 0, size * 3, 1]));
+    }
+  }
 }
 
 /**
@@ -332,9 +398,19 @@ export function ringPortal(kit: Kit, ribbon: number, s: number, toward: 1 | -1, 
   const b = basisOf(placeAt(track, ribbon, s + toward * mouth));
   const x = ring.halfWidth + 2.6;
   const top = lift + 0.2;
+  const fine = kit.quality === 'high';
   for (const side of [-1, 1]) {
-    lit.box(b, side * x - 1.1, side * x + 1.1, -DECK_DROP, top + 2.2, -1.2, 1.2, C.white);
-    lit.box(b, side * x - 1.5, side * x + 1.5, -DECK_DROP, 1.2, -1.6, 1.6, C.orange);
+    // a bevelled pylon on a collared base, with a band halfway up and a beacon on its shoulder
+    if (fine) {
+      lit.rbox(b, side * x - 1.1, side * x + 1.1, -DECK_DROP, top + 2.2, -1.2, 1.2, 0.4, C.white, C.steel);
+      lit.rbox(b, side * x - 1.6, side * x + 1.6, -DECK_DROP, 1.2, -1.7, 1.7, 0.45, C.orange, C.dark);
+      lit.rbox(b, side * x - 1.3, side * x + 1.3, top * 0.55, top * 0.55 + 0.6, -1.4, 1.4, 0.2, C.dark);
+      lit.rbox(b, side * (x + 1.1) - 0.5, side * (x + 1.1) + 0.5, top + 0.6, top + 1.1, -0.9, 0.9, 0.2, C.mid);
+      beacon(kit, standAt(b, side * (x + 1.25), top + 1.1, 0), toward < 0 ? N.cyan : N.orange, side * 0.25, 4);
+    } else {
+      lit.box(b, side * x - 1.1, side * x + 1.1, -DECK_DROP, top + 2.2, -1.2, 1.2, C.white);
+      lit.box(b, side * x - 1.5, side * x + 1.5, -DECK_DROP, 1.2, -1.6, 1.6, C.orange);
+    }
     const xi = side * (x - 1.14);
     neon.quad(at(b, xi, 0.2, -0.3), at(b, xi, 0.2, 0.3), at(b, xi, top, 0.3), at(b, xi, top, -0.3), side < 0 ? N.cyan : N.orange);
     for (let k = 0; k < 6; k++) {

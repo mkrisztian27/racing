@@ -14,7 +14,7 @@ import type { Scenery, SceneryContext } from '../types';
 import { buildBackdrop, type Docked } from './backdrop';
 import { cargoCrane, cargoFloor, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
 import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
-import { holoSigns, outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
+import { bridgeFittings, holoSigns, outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
 import { at, moved, vec } from './geo';
 import { airlockFrame, hangarBay, startGantry } from './hangar';
 import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
@@ -162,6 +162,8 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   deck.build();
   buildPlinth(kit, deck);
   if (bridge) buildBridge(kit, bridge[0] + 2, bridge[1]);
+  // (the deck-less stretch runs on through the glass tube; the gantries belong to the open part)
+  if (bridge) bridgeFittings(kit, bridge[0] + 2, sGlassIn !== null && sGlassIn > bridge[0] + 30 ? Math.min(bridge[1], sGlassIn - 4) : bridge[1]);
   if (sGlassIn !== null && sGlassOut !== null) tubeExterior(kit, sGlassIn, sGlassOut);
   if (hullRun) buildOuterHull(kit, hullRun[0], hullRun[1]);
   stationCore(kit);

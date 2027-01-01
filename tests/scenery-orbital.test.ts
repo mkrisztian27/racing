@@ -4,7 +4,7 @@ import type { Quality } from '@/core/types';
 import { roadClearance } from '@/render/scenery/common/placement';
 import { findRoadIntrusions } from '@/render/scenery/common/roadcheck';
 import { buildOrbitalScenery } from '@/render/scenery/orbital';
-import { SURF_GAP } from '@/core/track';
+import { makeFrame, SURF_GAP } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
 import { orbital } from '@/tracks/orbital';
 import { makeOvalDef } from '@/tracks/placeholder';
@@ -320,5 +320,57 @@ describe('Halo Station scenery', () => {
     const high = fieldsOf('high');
     expect(high.shields).toBeGreaterThanOrEqual(2);
     expect(low.glass).toBeLessThan(high.glass * 0.6);
+  });
+  it('spans the open bridge with signal gantries on every tier, all of them above the 7 m of headroom', () => {
+    const sAirlock = track.tags.get('airlock')!.s;
+    const sGlassIn = track.tags.get('glassIn')!.s;
+    const frame = makeFrame();
+    const p = new Vector3();
+    for (const quality of ['low', 'medium', 'high'] as const) {
+      const scenery = buildOrbitalScenery({ track, quality });
+      const station = scenery.group.getObjectByName('station') as Mesh;
+      const position = station.geometry.getAttribute('position');
+      // how much of the station stands over the road (within its width) along the open bridge
+      const over = new Set<number>();
+      for (let s = sAirlock + 20; s < sGlassIn - 4; s += 1) {
+        track.frameAt(0, s, frame);
+        for (let i = 0; i < position.count; i++) {
+          p.fromBufferAttribute(position, i);
+          const dx = p.x - frame.p.x;
+          const dy = p.y - frame.p.y;
+          const dz = p.z - frame.p.z;
+          if (Math.abs(dx * frame.t.x + dy * frame.t.y + dz * frame.t.z) > 0.8) continue;
+          const d = dx * frame.r.x + dy * frame.r.y + dz * frame.r.z;
+          const h = dx * frame.n.x + dy * frame.n.y + dz * frame.n.z;
+          if (Math.abs(d) < frame.halfWidth - 0.5 && h > 0.4 && h < 14) {
+            expect(h).toBeGreaterThan(7);
+            over.add(Math.round(s / 10));
+          }
+        }
+      }
+      expect(over.size).toBeGreaterThanOrEqual(1);
+      scenery.dispose();
+    }
+  });
+
+  it('never lets a warning strobe drop to black, and keeps the glass tube skin clear when looked through', () => {
+    const scenery = buildOrbitalScenery({ track, quality: 'high' });
+    const glow = (scenery.group.getObjectByName('station-glow') as Mesh).material as ShaderMaterial;
+    const fields = (scenery.group.getObjectByName('station-fields') as Mesh).material as ShaderMaterial;
+    // the strobe rests at a dark-glass glow and swells smoothly
+    expect(glow.fragmentShader).toMatch(/k = 0\.3 \+ 1\.3 \* beat/);
+    expect(glow.fragmentShader).not.toMatch(/0\.12 \+ 1\.25/);
+    // the shell mode of the glass has no constant term: face-on it adds nothing but the streak
+    expect(fields.fragmentShader).toMatch(/vFx\.y > 0\.5 \? edge \* edge \* 0\.32 \+ streak/);
+    const aux = (scenery.group.getObjectByName('station-fields') as Mesh).geometry.getAttribute('aux');
+    let shell = 0;
+    for (let i = 0; i < aux.count; i++) if (Math.round(aux.getX(i)) === 6 && aux.getY(i) > 0.5) shell++;
+    expect(shell).toBeGreaterThan(100);
+    scenery.dispose();
+    // and Low still goes without the skin altogether
+    const low = buildOrbitalScenery({ track, quality: 'low' });
+    const lowAux = (low.group.getObjectByName('station-fields') as Mesh).geometry.getAttribute('aux');
+    for (let i = 0; i < lowAux.count; i++) expect(Math.round(lowAux.getX(i)) === 6 && lowAux.getY(i) > 0.5).toBe(false);
+    low.dispose();
   });
 });

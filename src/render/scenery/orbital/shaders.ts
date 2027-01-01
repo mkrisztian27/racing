@@ -176,8 +176,10 @@ void main() {
     #ifdef CALM
       k = 0.55;
     #else
+      // two quick swells, then a rest at a dark-glass glow: the lamp never drops to black
       float ph = fract(uTime * vFx.y + vFx.z);
-      k = 0.12 + 1.25 * (step(ph, 0.07) + step(0.16, ph) * step(ph, 0.23));
+      float beat = smoothstep(0.0, 0.03, ph) * smoothstep(0.12, 0.05, ph) + smoothstep(0.15, 0.18, ph) * smoothstep(0.3, 0.2, ph);
+      k = 0.3 + 1.3 * beat;
     #endif
   } else if (kind < 4.5) {
     vec2 g = vUv / vFx.yz;
@@ -236,7 +238,7 @@ void main() {
  * holograms, glass, beacon cones, plumes, steam, sparks, halo cards. Effects (aux.x):
  *   0 soft round card (y = blink rate, z = phase, w = flicker)     1 force field (uv in metres; y = cell size, z = flash rate, w = phase)
  *   2 hologram (y: 0 plain, 1 arrows running along +v, 2 blocks; z = scan lines)     3 beacon cone (uv.x from the lamp outward)
- *   4 plume (uv.x from the nozzle; y = shock diamonds)     5 steam jet (y = rate, z = phase)     6 glass (fresnel and a moving streak)
+ *   4 plume (uv.x from the nozzle; y = shock diamonds)     5 steam jet (y = rate, z = phase)     6 glass (fresnel and a moving streak; y = 1 for a shell seen from inside: clear face-on)
  *   7 spark (fades as it travels)     8 corona (rays that turn slowly)     9 running dashes along uv.x (y = wavelength, z = rate)
  */
 export function fxMaterial(fx: Fx): ShaderMaterial {
@@ -366,9 +368,16 @@ void main() {
     float ice = step(0.975, hash21(floor(vUv * vec2(46.0, 16.0)) + floor(uTime * 5.0) * 0.61)) * smoothstep(0.12, 0.4, cycle) * smoothstep(1.0, 0.65, cycle) * step(vUv.x, front);
     k = puff * body * across * 0.8 + ice * across * 1.6;
   } else if (kind < 6.5) {
+    // clear when looked through, a tint only where the glass is seen edge-on, and one thin
+    // highlight sliding along it (the facets of the shell must not show, so the flat-shaded
+    // fresnel term stays small and the streak, which follows the surface, carries the look)
     float streak = 0.5 + 0.5 * sin(TAU * (vUv.x * 0.7 + vUv.y * 0.35 - uTime * 0.08));
     streak *= streak; streak *= streak; streak *= streak; streak *= streak;
-    k = 0.04 + vFres * vFres * vFres * 0.8 + streak * (0.12 + 0.5 * vFres);
+    #ifndef LOW
+      streak *= streak;
+    #endif
+    float edge = vFres * vFres;
+    k = vFx.y > 0.5 ? edge * edge * 0.32 + streak * (0.1 + 0.3 * vFres) : 0.04 + edge * vFres * 0.8 + streak * (0.12 + 0.5 * vFres);
   } else if (kind < 7.5) {
     float r = length(vUv - 0.5) * 2.0;
     float fade = 1.0 - vFrac;

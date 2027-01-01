@@ -1,8 +1,8 @@
 /** The cargo bay and the maintenance tube: container stacks, the gantry crane, tunnel casings, the door signal. */
 import { SURF_TUNNEL, type GateRuntime, type RibbonRuntime } from '@/core/track';
-import type { Rng } from '@/core/rng';
-import { at, mad, moved, mul, shade, type Basis, type V } from './geo';
-import { C, N, basisOf, clearance, deckBasis, glyphs, halo, ribbonAxis, ribbonPoint, standAt, withFx, DECK_DROP, type Kit, type Place } from './kit';
+import { Rng } from '@/core/rng';
+import { at, lerp, mad, moved, mul, shade, type Basis, type V } from './geo';
+import { C, N, basisOf, clearance, deckBasis, glyphs, halo, ribbonAxis, ribbonPoint, screen, standAt, windows, withFx, DECK_DROP, type Kit, type Place } from './kit';
 import { beacon, conveyor, robot, steamJet, valveWheel } from './parts';
 
 const PAINTS = [C.white, C.mid, C.orange, C.teal, C.steel, C.dark];
@@ -97,8 +97,9 @@ export function cargoCrane(kit: Kit, place: Place, rng: Rng): void {
  */
 export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boolean): void {
   const { lit, neon, chase, track } = kit;
+  const bayRng = new Rng(track.def.scenery.seed + 4241);
   for (const rb of track.ribbons) {
-    const point = (row: number, d: number, h: number): V => ribbonPoint(rb, row, d, h);
+    const point = (row: number, d: number, h: number): V => (Number.isInteger(row) ? ribbonPoint(rb, row, d, h) : lerp(ribbonPoint(rb, Math.floor(row), d, h), ribbonPoint(rb, Math.floor(row) + 1, d, h), row - Math.floor(row)));
     const roofed = (row: number): boolean => row >= 0 && row < rb.n && (rb.surface[row]! & SURF_TUNNEL) !== 0;
     for (let row = 0; row < rb.n - 1; row++) {
       if (!roofed(row) || skip(rb.index, row * rb.step)) continue;
@@ -113,6 +114,20 @@ export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boo
         lit.quad(point(row, side * x1, -DECK_DROP), point(next, side * x1, -DECK_DROP), point(next, side * x1, 7.8), point(row, side * x1, 7.8), tone);
         lit.quad(point(row, side * x1, 7.8), point(next, side * x1, 7.8), point(next, 0, 7.8), point(row, 0, 7.8), C.steel);
         neon.quad(point(row, side * (x1 + 0.04), 3.6), point(next, side * (x1 + 0.04), 3.6), point(next, side * (x1 + 0.04), 4.0), point(row, side * (x1 + 0.04), 4.0), side < 0 ? N.cyan : N.orange);
+        // the outer wall between the ribs: a band of lit rooms, a scrolling board now and then,
+        // and the bay's number painted under the light line
+        const wall = (r2: number, h: number): V => point(r2, side * (x1 + 0.05), h);
+        if (row % 12 === 9) screen(kit, wall(row + 0.12, 4.5), wall(next - 0.12, 4.5), wall(next - 0.12, 6.9), wall(row + 0.12, 6.9), shade(side < 0 ? N.cyan : N.green, 0.7), 5, 7, row * 0.37 + side);
+        else if (row % 4 === 1 || row % 4 === 2) windows(kit, wall(row + 0.08, 4.9), wall(next - 0.08, 4.9), wall(next - 0.08, 6.6), wall(row + 0.08, 6.6), shade(N.warm, 0.66), 0.92, 1.7, row * 0.07 + side);
+        if (kit.quality !== 'low' && row % 8 === 5) {
+          const t = ribbonAxis(rb, rb.tan, row);
+          glyphs(lit, { o: wall(row + 1, 2.2), x: mul(t, -side), y: ribbonAxis(rb, rb.up, row), z: mul(ribbonAxis(rb, rb.right, row), side) }, 2, 1.9, row % 16 === 5 ? C.orange : C.shadow, bayRng);
+        }
+        // a skirting duct at the foot of the wall, on clamps
+        if (kit.quality === 'high') {
+          lit.tube([point(row, side * (x1 + 0.32), 0.55), point(next, side * (x1 + 0.32), 0.55)], 0.26, 6, side < 0 ? C.teal : C.orange);
+          if (row % 2 === 1) lit.rbox({ o: point(row, side * (x1 + 0.3), 0), x: ribbonAxis(rb, rb.right, row), y: ribbonAxis(rb, rb.up, row), z: ribbonAxis(rb, rb.tan, row) }, -0.36, 0.36, -0.2, 0.95, -0.14, 0.14, 0.08, C.dark);
+        }
         if (row % 2 === 0) {
           const u = -(row * rb.step) / 40;
           chase.quad(point(row, side * 2, 7.86), point(row, side * 2.8, 7.86), point(next, side * 2.8, 7.86), point(next, side * 2, 7.86), N.white, [u, 0, u, 1]);
@@ -138,7 +153,12 @@ export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boo
         // a rib every 8 m, and the end wall of the casing where the roof starts or stops
         if (row % 4 === 0) {
           const rib: Basis = { o: point(row, 0, 0), x: ribbonAxis(rb, rb.right, row), y: ribbonAxis(rb, rb.up, row), z: ribbonAxis(rb, rb.tan, row) };
-          lit.box(rib, side < 0 ? -x1 - 0.5 : x0, side < 0 ? -x0 : x1 + 0.5, -DECK_DROP, 8.3, -0.4, 0.4, C.mid);
+          // a buttress: bevelled where there are triangles to spare, with a dark foot
+          if (kit.quality !== 'high') lit.box(rib, side < 0 ? -x1 - 0.5 : x0, side < 0 ? -x0 : x1 + 0.5, -DECK_DROP, 8.3, -0.4, 0.4, C.mid);
+          else {
+            lit.rbox(rib, side < 0 ? -x1 - 0.5 : x0, side < 0 ? -x0 : x1 + 0.5, -DECK_DROP, 8.3, -0.45, 0.45, 0.2, C.mid, C.steel);
+            lit.rbox(rib, side < 0 ? -x1 - 0.62 : x1, side < 0 ? -x1 : x1 + 0.62, -DECK_DROP, 1.1, -0.62, 0.62, 0.18, C.dark);
+          }
           lit.box(rib, side < 0 ? -x1 - 0.5 : 0, side < 0 ? 0 : x1 + 0.5, 7.8, 8.3, -0.4, 0.4, C.mid);
         }
         for (const [edgeRow, other] of [[row, row - 1], [next, next]] as const) {
