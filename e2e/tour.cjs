@@ -2,7 +2,11 @@
 // each track, at a laptop size and a sideways phone size. Saves e2e/out/tour-*.png. Asserts nothing
 // about looks; it fails only when a screen never appears or the page reports an error.
 //
-// Usage: node e2e/tour.cjs [laptop|phone|portrait] [track ...]
+// Usage: node e2e/tour.cjs [laptop|phone|portrait] [track ...] [quality=low|medium|high] [race] [debug=0]
+//   quality=  fixes the picture quality (otherwise the game picks one for the machine, which is Low here);
+//             the pictures are then named tour-<view>-<quality>-...
+//   race      skips the menu pictures
+//   debug=0   hides the debug readout in the corner
 
 'use strict';
 
@@ -17,8 +21,12 @@ const VIEWS = {
   portrait: { width: 390, height: 664, isMobile: true, hasTouch: true },
 };
 const args = process.argv.slice(2);
+const option = (name) => (args.find((a) => a.startsWith(`${name}=`)) || '').slice(name.length + 1);
+const quality = option('quality');
+const debug = option('debug') === '0' ? 0 : 1;
+const raceOnly = args.includes('race');
 const viewNames = args.filter((a) => VIEWS[a]);
-const tracks = args.filter((a) => !VIEWS[a]);
+const tracks = args.filter((a) => !VIEWS[a] && !a.includes('=') && a !== 'race');
 const views = (viewNames.length ? viewNames : ['laptop', 'phone']).map((name) => ({ name, ...VIEWS[name] }));
 const trackList = tracks.length ? tracks : ['megacity', 'orbital', 'alien'];
 
@@ -32,9 +40,10 @@ run(async ({ browser, url }) => {
       isMobile: !!view.isMobile,
       hasTouch: !!view.hasTouch,
     };
-    const shot = (page, name) => page.screenshot({ path: path.join(OUT_DIR, `tour-${view.name}-${name}.png`) });
+    const prefix = quality ? `tour-${view.name}-${quality}` : `tour-${view.name}`;
+    const shot = (page, name) => page.screenshot({ path: path.join(OUT_DIR, `${prefix}-${name}.png`) });
 
-    await withPage(browser, gameUrl(url, { mute: 1 }), context, async (page) => {
+    if (!raceOnly) await withPage(browser, gameUrl(url, { mute: 1 }), context, async (page) => {
       await waitForScreen(page, 'home');
       await page.waitForTimeout(1500);
       await shot(page, '1-home');
@@ -52,7 +61,10 @@ run(async ({ browser, url }) => {
     });
 
     for (const track of trackList) {
-      const address = gameUrl(url, { solo: track, laps: 1, cpu: 7, autopilot: 1, skipintro: 1, mute: 1, debug: 1 });
+      const flags = { solo: track, laps: 1, cpu: 7, autopilot: 1, skipintro: 1, mute: 1 };
+      if (debug) flags.debug = 1;
+      if (quality) flags.quality = quality;
+      const address = gameUrl(url, flags);
       await withPage(browser, address, context, async (page) => {
         await waitForScreen(page, 'race', 60_000);
         await waitForRaceTime(page, -1.5, 60_000);
