@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { neutralInput } from '@/core/input';
 import type { InputManager } from '@/core/view';
 import { PAD, type PadLike } from '@/input/gamepad';
-import { createInput, detectTouch } from '@/input';
+import { createInput, detectTouch, type TouchAwareInput } from '@/input';
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -149,7 +149,7 @@ function settle(input: InputManager, frames = 30): ReturnType<typeof neutralInpu
   return out;
 }
 
-let input: InputManager | null = null;
+let input: TouchAwareInput | null = null;
 beforeEach(() => {
   input = null;
 });
@@ -376,6 +376,44 @@ describe('input manager on a phone', () => {
     expect(drift.classList.contains('is-down')).toBe(false);
   });
 
+  it('follows a thumb that slides from one steering arrow to the other', () => {
+    const page = fakePage({ touch: true });
+    input = createInput(page.root as unknown as HTMLElement);
+    input.setOptions({ touchScheme: 'buttons' });
+    input.setRaceControlsVisible(true);
+    const left = page.root.find('nd-tbtn-left')!;
+    const right = page.root.find('nd-tbtn-right')!;
+    left.getBoundingClientRect = () => ({
+      left: 24,
+      top: 200,
+      right: 108,
+      bottom: 284,
+      width: 84,
+      height: 84,
+    });
+    right.getBoundingClientRect = () => ({
+      left: 126,
+      top: 200,
+      right: 210,
+      bottom: 284,
+      width: 84,
+      height: 84,
+    });
+    left.fire('pointerdown', { pointerId: 3, pointerType: 'touch', button: 0, clientX: 60 });
+    left.fire('pointermove', { pointerId: 3, clientX: 110 });
+    expect(settle(input, 1).steer).toBe(-1);
+    left.fire('pointermove', { pointerId: 3, clientX: 130 });
+    expect(settle(input, 1).steer).toBe(1);
+    expect(right.classList.contains('is-down')).toBe(true);
+    expect(left.classList.contains('is-down')).toBe(false);
+    left.fire('pointermove', { pointerId: 3, clientX: 90 });
+    expect(settle(input, 1).steer).toBe(-1);
+    left.fire('pointerup', { pointerId: 3 });
+    expect(settle(input, 1).steer).toBe(0);
+    left.fire('pointermove', { pointerId: 3, clientX: 130 }); // a mouse passing over holds nothing
+    expect(settle(input, 1).steer).toBe(0);
+  });
+
   it('a laptop with a touch screen stays a keyboard device', () => {
     const page = fakePage({ touch: false });
     vi.stubGlobal('navigator', { maxTouchPoints: 10, getGamepads: () => [] });
@@ -384,6 +422,57 @@ describe('input manager on a phone', () => {
     input.setRaceControlsVisible(true);
     expect(page.root.find('nd-touch')!.classList.contains('is-on')).toBe(false);
     expect(settle(input, 1).throttle).toBe(0);
+  });
+
+  it('knows a phone by its name when its pointer claims to be a mouse', () => {
+    fakePage({ touch: false });
+    const phone =
+      'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
+    vi.stubGlobal('navigator', { maxTouchPoints: 5, userAgent: phone });
+    expect(detectTouch()).toBe(true);
+    vi.stubGlobal('navigator', { maxTouchPoints: 0, userAgent: phone }); // a television box
+    expect(detectTouch()).toBe(false);
+    const laptop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36';
+    vi.stubGlobal('navigator', { maxTouchPoints: 10, userAgent: laptop });
+    expect(detectTouch()).toBe(false);
+  });
+
+  it('brings up the touch controls at the first finger on a device taken for a laptop', () => {
+    const page = fakePage({ touch: false });
+    input = createInput(page.root as unknown as HTMLElement);
+    const changes: boolean[] = [];
+    input.onTouchChange = (on) => void changes.push(on);
+    input.setRaceControlsVisible(true);
+    const layer = page.root.find('nd-touch')!;
+    page.window.fire('pointerdown', { pointerId: 1, pointerType: 'mouse' });
+    expect(input.isTouch).toBe(false);
+    expect(layer.classList.contains('is-on')).toBe(false);
+
+    page.window.fire('pointerdown', { pointerId: 2, pointerType: 'touch' });
+    page.window.fire('pointerdown', { pointerId: 3, pointerType: 'touch' });
+    expect(input.isTouch).toBe(true);
+    expect(layer.classList.contains('is-on')).toBe(true);
+    expect(layer.classList.contains('has-accel')).toBe(true); // a way to go, whatever the setting
+    expect(changes).toEqual([true]);
+
+    // Driving with the keys works at once, and takes the buttons off the screen again.
+    page.key('keydown', 'Escape');
+    expect(input.isTouch).toBe(true);
+    page.key('keydown', 'ArrowUp');
+    expect(settle(input, 1).throttle).toBe(1);
+    expect(input.isTouch).toBe(false);
+    expect(layer.classList.contains('is-on')).toBe(false);
+    expect(changes).toEqual([true, false]);
+  });
+
+  it('keeps the touch controls of a real phone when a key is pressed', () => {
+    const page = fakePage({ touch: true });
+    input = createInput(page.root as unknown as HTMLElement);
+    input.setRaceControlsVisible(true);
+    page.key('keydown', 'ArrowLeft');
+    expect(settle(input).steer).toBe(-1);
+    expect(input.isTouch).toBe(true);
+    expect(page.root.find('nd-touch')!.classList.contains('is-on')).toBe(true);
   });
 });
 
@@ -510,5 +599,22 @@ describe('quick taps', () => {
     drift.fire('pointerup', { pointerId: 4 });
     input.setRaceControlsVisible(false);
     expect(input.read(out, FRAME).drift).toBe(false);
+  });
+
+  it('takes no for an answer: says so, and leaves the arrows to steer', async () => {
+    const page = fakePage({ touch: true, motion: 'prompt' });
+    vi.stubGlobal('DeviceMotionEvent', { requestPermission: () => Promise.resolve('denied') });
+    input = createInput(page.root as unknown as HTMLElement);
+    input.setOptions({ touchScheme: 'tilt' });
+    input.setRaceControlsVisible(true);
+    const layer = page.root.find('nd-touch')!;
+    const ask = page.root.find('nd-touch-tilt')!;
+    expect(layer.classList.contains('tilt-refused')).toBe(false);
+    ask.fire('click');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(layer.classList.contains('tilt-refused')).toBe(true);
+    expect(ask.textContent).toContain('arrows');
+    page.root.find('nd-tbtn-left')!.fire('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0 });
+    expect(settle(input, 1).steer).toBe(-1);
   });
 });

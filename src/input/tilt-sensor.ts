@@ -23,6 +23,7 @@ export class TiltSensor {
   private listening = false;
   private granted = permissionRequest() === null;
   private lastStamp = 0;
+  private denied = false;
   /** Called when readings start arriving or the permission state changes. */
   onChange: (() => void) | null = null;
 
@@ -32,6 +33,11 @@ export class TiltSensor {
    */
   get needsPermission(): boolean {
     return !this.granted && !this.estimator.active;
+  }
+
+  /** The player said no. The browser remembers that and will not ask again: the arrows steer instead. */
+  get refused(): boolean {
+    return this.denied && this.needsPermission;
   }
 
   /** True once real readings are arriving. */
@@ -55,7 +61,9 @@ export class TiltSensor {
     const request = permissionRequest();
     if (request && !this.granted) {
       try {
-        this.granted = (await request()) === 'granted';
+        const answer = await request();
+        this.granted = answer === 'granted';
+        this.denied = answer === 'denied';
       } catch {
         this.granted = false;
       }

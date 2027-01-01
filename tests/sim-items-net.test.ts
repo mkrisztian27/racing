@@ -386,3 +386,40 @@ describe('a long messy race', () => {
     expect(chaos(5).log).not.toBe(chaos(6).log);
   });
 });
+
+describe('events that name something this race does not have', () => {
+  const at = { ribbon: 0, s: 100, d: 0, h: 0 };
+  const bad: [string, Record<string, unknown>][] = [
+    ['a hit by an unknown weapon', { e: 'hit', kart: 1, by: 'x', attacker: 0, entity: -1 }],
+    ['a hit by a name every object has', { e: 'hit', kart: 1, by: 'constructor', attacker: 0, entity: -1 }],
+    ['a hit without a weapon', { e: 'hit', kart: 1, attacker: 0, entity: -1 }],
+    ['a hit by an unknown kart', { e: 'hit', kart: 1, by: 'bolt', attacker: 99, entity: -1 }],
+    ['a hit on an unknown kart', { e: 'hit', kart: 99, by: 'bolt', attacker: 0, entity: -1 }],
+    ['a hit on something that is no number', { e: 'hit', kart: 'map', by: 'bolt', attacker: 0, entity: -1 }],
+    ['an unknown item', { e: 'use', kart: 1, item: 77 }],
+    ['an item used by nobody', { e: 'use', kart: 'length', item: Item.Turbo }],
+    ['a shield of nobody', { e: 'shieldPop', kart: 'at' }],
+    ['a box taken by nobody', { e: 'box', kart: 'at', box: 0 }],
+    ['a pulse of nobody', { e: 'pulse', kart: 'at', at, time: 0 }],
+    ['a comet on nobody', { e: 'comet', id: 5, owner: 1, target: 'at', time: 0 }],
+    [
+      'a bolt of nobody',
+      { e: 'spawn', id: 5, kind: 'bolt', owner: 'at', at, vs: 40, vd: 0, target: -1, time: 0 },
+    ],
+  ];
+
+  it.each(bad)('ignores %s', (_what, ev) => {
+    const world = makePair(track, 2, [0]).a; // kart 1 is the other device's
+    world.drainEvents();
+    expect(() => world.applyRemoteEvent(ev as unknown as NetEvent)).not.toThrow();
+    expect(world.drainEvents()).toEqual([]);
+    expect(world.entities).toHaveLength(0);
+  });
+
+  it('still passes on the hit of a track hazard, which has no attacker', () => {
+    const world = makePair(track, 2, [0]).a;
+    world.drainEvents();
+    world.applyRemoteEvent({ e: 'hit', kart: 1, by: 'hazard', attacker: -1, entity: -1 });
+    expect(world.drainEvents()).toEqual([{ type: 'hit', kart: 1, by: 'hazard', attacker: -1 }]);
+  });
+});

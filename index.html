@@ -41,7 +41,64 @@
   <body>
     <canvas id="game"></canvas>
     <div id="ui"></div>
+    <!--
+      Shown until the game's script has arrived. It needs no script itself: it goes as soon as the game
+      puts anything into #ui (the style below), and src/main.ts removes it for good. It lies under
+      the game's own layers and takes no touches.
+    -->
+    <style>
+      #boot {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 24px;
+        text-align: center;
+        pointer-events: none;
+        color: #e8f1ff;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+      }
+      #boot b {
+        color: #29e6ff;
+        font-size: 34px;
+        font-style: italic;
+        font-weight: 900;
+      }
+      #boot small {
+        font-size: 15px;
+        opacity: 0;
+        animation: boot-slow 1s 20s forwards;
+      }
+      @keyframes boot-slow {
+        to {
+          opacity: 0.8;
+        }
+      }
+      #ui:not(:empty) ~ #boot {
+        display: none;
+      }
+    </style>
+    <div id="boot">
+      <b>Nebula Dash</b>
+      <span>Loading...</span>
+      <small>Still loading. If nothing happens, reload the page.</small>
+    </div>
     <noscript>
+      <style>
+        #boot {
+          display: none;
+        }
+      </style>
       <p style="position: absolute; inset: 0; margin: auto; height: 3em; padding: 0 24px; text-align: center">
         Nebula Dash needs JavaScript. Switch it on for this site and reload the page.
       </p>

@@ -455,3 +455,16 @@
 .nd-hud.is-spectating .nd-hud-feed {
   display: none;
 }
+
+/*
+ * Chromium before 123 ignores paint-order on page text and lays the outline over the letters: there
+ * it must be thin. (light-dark() arrived in the same version; paint-order itself cannot be asked for.)
+ */
+@supports not (color: light-dark(red, blue)) {
+  .nd-hud-finallap,
+  .nd-hud-countdown,
+  .nd-hud-finish-title,
+  .nd-hud-finish-place {
+    -webkit-text-stroke-width: 2px;
+  }
+}

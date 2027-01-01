@@ -10,6 +10,7 @@
   --t-item: 76px;
   --t-brake: 64px;
   --t-arrow: 84px;
+  --t-arrow-gap: 18px;
   --tier-color: #ff4fd8;
 
   position: absolute;
@@ -135,6 +136,16 @@
     background-color 0.06s;
 }
 
+/*
+ * color-mix() came with iOS 16.2 and Chrome 111. Before that, a declaration that mixes a variable
+ * counts as none at all: these blocks give such browsers a plain version.
+ */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-tbtn {
+    box-shadow: 0 0 10px var(--btn-color);
+  }
+}
+
 /* A thumb that lands a little off still hits: the touch area is larger than the drawing. */
 .nd-tbtn::after {
   content: '';
@@ -146,6 +157,12 @@
 .nd-tbtn.is-down {
   transform: scale(0.93);
   background: color-mix(in srgb, var(--btn-color) 55%, rgba(7, 12, 36, 0.6));
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-tbtn.is-down {
+    background: rgba(70, 90, 160, 0.8);
+  }
 }
 
 .nd-tbtn-drift {
@@ -167,6 +184,12 @@
   box-shadow:
     0 0 26px var(--tier-color),
     inset 0 0 22px color-mix(in srgb, var(--tier-color) 55%, transparent);
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-touch:not([data-tier='0']) .nd-tbtn-drift {
+    box-shadow: 0 0 26px var(--tier-color);
+  }
 }
 
 .nd-tbtn-item {
@@ -234,7 +257,7 @@
   bottom: var(--t-bottom);
   width: var(--t-brake);
   height: var(--t-brake);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .nd-tbtn-accel {
@@ -272,7 +295,7 @@
 }
 
 .nd-tbtn-right {
-  left: calc(var(--t-left) + var(--t-arrow) + 18px);
+  left: calc(var(--t-left) + var(--t-arrow) + var(--t-arrow-gap));
 }
 
 .nd-tbtn-left svg,
@@ -309,6 +332,8 @@
   display: none;
   left: var(--t-left);
   bottom: calc(var(--t-bottom) + var(--t-arrow) + 22px);
+  align-items: center;
+  min-height: 44px;
   padding: 10px 16px;
   border-radius: 20px;
   font-size: 14px;
@@ -319,7 +344,24 @@
 }
 
 .nd-touch[data-scheme='tilt'].tilt-ask .nd-touch-tilt {
-  display: block;
+  display: flex;
+}
+
+/* Refused: say so for a few seconds, then get out of the way. */
+.nd-touch.tilt-refused .nd-touch-tilt {
+  pointer-events: none;
+  animation: nd-touch-told 5s linear forwards;
+}
+
+@keyframes nd-touch-told {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 @keyframes nd-touch-roll {
@@ -359,6 +401,20 @@
   /* Beside Drift and above the arrow buttons: lower down it sat on the right arrow. */
   .nd-tbtn-accel {
     bottom: calc(var(--t-bottom) + var(--t-arrow) + 24px);
+  }
+
+  /* Above the row of the Accelerate button (72 px high), which starts left of where this ends. */
+  .nd-touch-tilt {
+    bottom: calc(var(--t-bottom) + var(--t-arrow) + 24px + 72px + 14px);
+    max-width: calc(100% - var(--t-left) - var(--t-right) - 112px);
+  }
+}
+
+/* The narrowest phones (320 px): smaller arrows, or Drift's touch area would cover the right one. */
+@media (orientation: portrait) and (max-width: 350px) {
+  .nd-touch {
+    --t-arrow: 68px;
+    --t-arrow-gap: 12px;
   }
 }
 
