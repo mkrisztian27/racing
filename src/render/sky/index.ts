@@ -17,7 +17,7 @@
  * the few "hero" stars, aurora cores and spores go above, so a bloom pass with threshold 1.0
  * catches those and leaves the rest of the sky alone.
  */
-import { Group, Vector2, type Vector3, type Vector4, type WebGLRenderer } from 'three';
+import { Color, Group, Vector2, type Vector3, type Vector4, type WebGLRenderer } from 'three';
 import type { Quality } from '@/core/types';
 import { bakeSky, type SkyRenderer } from './bake';
 import { cyclePhase, lightningAt, pointScale, shootingStarAt, SKY_HORIZON, SKY_TIERS, skyCost, skyParts, TIME_WRAP, wrapTime, type Lightning, type ShootingStar, type SkyCost, type SkyPart, type SkyTheme } from './config';
@@ -68,7 +68,7 @@ export interface ThemeSkyOptions {
    * planets, towers, terrain, searchlights or spores): they are compiled out, not hidden.
    */
   leaveOut?: readonly SkyPart[];
-  /** Brightness of the painted dome, 1 as painted. The star points are not affected. */
+  /** Brightness of the painted dome, 1 as painted; `horizon` is dimmed with it. The star points are not affected. */
   brightness?: number;
 }
 
@@ -93,7 +93,10 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
     parts,
   });
   const dome = createDome(theme, tier, baked.target.texture, noise, parts);
-  dome.uniforms.uGain.value = Math.max(0, options.brightness ?? 1);
+  const brightness = Math.max(0, options.brightness ?? 1);
+  dome.uniforms.uGain.value = brightness;
+  // the fog colour is the painting's horizon as it is drawn, dimmed along with the dome
+  const horizon = brightness === 1 ? SKY_HORIZON[theme] : new Color(SKY_HORIZON[theme]).multiplyScalar(brightness).getHex();
   const stars = createStars(theme, tier.stars[theme], seed, tier.spikes, theme === 'megacity' ? baked.target.texture : null);
   group.add(dome.mesh, stars.points);
   // gentle twinkle stays with reduced motion: slower and shallower
@@ -178,7 +181,7 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
 
   return {
     group,
-    horizon: SKY_HORIZON[theme],
+    horizon,
     bakeMs: baked.ms,
     cost: skyCost(theme, quality, reduced, parts),
     lightDirection: space ? SKY_ART.orbitalSun : theme === 'alien' ? SKY_ART.alienMoon : SKY_ART.megacityMoon,

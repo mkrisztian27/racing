@@ -407,8 +407,8 @@ ${defines}
 #define GALAXY_CORE ${vec3(SKY_ART.galaxyCore)}
 #define ALIEN_DUSK ${vec3(SKY_ART.alienDusk)}
 #define MEGACITY_MOON ${vec3(SKY_ART.megacityMoon)}
-#define NEBULA ${theme === 'menu' ? '0.7' : '1.0'}
-#define GALAXY ${theme === 'menu' ? '0.8' : '1.0'}
+#define NEBULA ${theme === 'menu' ? '1.15' : '1.0'}
+#define GALAXY 1.0
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform vec3 uFwd;

@@ -194,7 +194,7 @@ export const GRADES: Record<PostTheme, Grade> = {
     contrast: 0.22,
     saturation: 1.18,
     gamma: 1.05,
-    bloom: 1.7,
+    bloom: 1.45,
     bloomTint: [0.96, 1.04, 1.02],
     bloomSaturation: 1.35,
     bloomSpread: 0.76,

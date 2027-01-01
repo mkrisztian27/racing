@@ -9,7 +9,7 @@ import type { PilotId } from '@/core/types';
 import type { CameraMode, GameRenderer, RendererOptions, RenderStats } from '@/core/view';
 import { BASE_FOV } from '../camera/fov';
 import type { CameraRig } from '../camera/rig';
-import { createPostPipeline, type PostInfo, type PostPipeline } from '../post';
+import { createPostPipeline, type PostInfo, type PostPipeline, type PostTheme } from '../post';
 import { createMenuScene } from './menuScene';
 import { QualityGovernor, pixelRatioFor } from './quality';
 import { createRaceScene, type SceneContent } from './raceScene';
@@ -32,6 +32,13 @@ export interface RendererDebugOptions {
 
 /** One exposure for the picture, whether it is tone mapped by the screen effects or by the renderer itself (Low). */
 const EXPOSURE = 1.15;
+/**
+ * Without the chain (Low, or a device where it could not be built) there is no colour grade, and
+ * the night city in particular comes out pale next to Medium. Lit surfaces, fog and the painted
+ * sky follow the renderer's exposure while neon does not, so a lower exposure there gives back
+ * most of the grade's contrast for nothing.
+ */
+const DIRECT_EXPOSURE: Record<PostTheme, number> = { megacity: 0.72, orbital: 0.95, alien: 0.9, menu: 1 };
 /** Metres per second at which the speed effects are at full strength: a fast kart's top speed. */
 const FULL_SPEED = 30;
 
@@ -114,8 +121,7 @@ export class NebulaRenderer implements GameRenderer {
     // nothing is measured on the home screen: the tier and scale a race settled on wait for the next one
     this.governor.setMeasuring(false);
     this.setContent(createMenuScene(lineup, this.governor.quality, this.gl, this.options.reducedMotion));
-    this.post?.setTheme('menu');
-    this.resetPostState();
+    this.setTheme('menu');
   }
 
   async loadRace(track: TrackRuntime, world: IWorld, localKart: number): Promise<void> {
@@ -123,8 +129,7 @@ export class NebulaRenderer implements GameRenderer {
     content.rig?.setMode(this.mode);
     this.race = { world, localKart };
     this.setContent(content);
-    this.post?.setTheme(track.def.theme);
-    this.resetPostState();
+    this.setTheme(track.def.theme);
     if (!this.contextLost) {
       // Compile every shader now so the first racing frame does not hitch. Materials have one
       // program for the screen and another for the effects' buffer: with a chain, one frame drawn
@@ -192,7 +197,11 @@ export class NebulaRenderer implements GameRenderer {
     }
   }
 
-  private resetPostState(): void {
+  /** A new scene: its grade (or, drawn directly, its exposure), and no effect left over from the last one. */
+  private setTheme(theme: PostTheme): void {
+    // only read when a frame is tone mapped by the renderer itself, that is when it is drawn straight to the screen
+    this.gl.toneMappingExposure = EXPOSURE * DIRECT_EXPOSURE[theme];
+    this.post?.setTheme(theme);
     this.post?.setState({ boost: 0, speed: 0, warp: 0, hit: 0, flash: 0 });
     this.post?.snap();
   }

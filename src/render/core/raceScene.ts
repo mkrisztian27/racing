@@ -55,7 +55,7 @@ export const SKY_LOOKS: Record<ThemeId, SkyLook> = {
   // The scenery has the sun, the planet and the moon; the painting is nebulae, galaxy and stars.
   orbital: { leaveOut: ['sun'], brightness: 1, fogScale: 1, reflect: { top: 0x050818, horizon: 0x0c1836 } },
   // The scenery has the ringed planet, spores and the terrain out to the hills.
-  alien: { leaveOut: ['moons', 'spores', 'hills', 'ground'], brightness: 1, fogScale: 1, reflect: { top: 0x3a2a9a, horizon: 0x1f8f96 } },
+  alien: { leaveOut: ['moons', 'spores', 'hills', 'ground'], brightness: 0.85, fogScale: 1, reflect: { top: 0x3a2a9a, horizon: 0x1f8f96 } },
 };
 
 export function createRaceScene(o: RaceSceneOptions): SceneContent {
