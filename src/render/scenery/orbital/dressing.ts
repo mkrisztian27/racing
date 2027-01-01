@@ -1,0 +1,286 @@
+/** The general dressing: roadside fittings on the decks, the station core in the middle of the lap, and the big outlying structures. */
+import { makeFrame } from '@/core/track';
+import { scatterAlongRoad } from '../common/placement';
+import { add, at, cross, dot, mad, moved, mul, norm, shade, sub, vec, type Basis, type V } from './geo';
+import { C, N, clearance, deckBasis, deckHeight, isReserved, onDeck, placeAt, tagS, type Kit } from './kit';
+import { containerStack, stackFits } from './cargo';
+import type { Deck } from './deck';
+import { radiatorBank, solarPanel } from './hull';
+
+/** Small fittings on the deck beside the road. Inside a bend, and close to the road, only low ones. */
+export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | null): void {
+  const { lit, neon, track, rng: base } = kit;
+  const rng = base.fork();
+  const spots = scatterAlongRoad(track, rng, { spacing: 15 / (0.45 + 0.55 * kit.density), minOffset: 3.4, maxOffset: 19, margin: 3.2 });
+  for (const spot of spots) {
+    const road = vec(spot.pos);
+    const o = onDeck(kit, road);
+    if (deckHeight(kit, road) > 3 || !deck.has(o) || isReserved(kit, o)) continue;
+    const rb = track.ribbons[spot.ribbon]!;
+    const curve = rb.curvature[Math.min(rb.n - 1, Math.round(spot.s / rb.step) % rb.n)]!;
+    const low = curve * spot.side > 0.005 || spot.offset < 5.5;
+    const up = kit.deckN;
+    const f = vec(spot.fwd);
+    const z = norm(mad(f, up, -dot(f, up)));
+    const b: Basis = { o, x: norm(cross(z, up)), y: up, z };
+    const inCargo = cargo !== null && spot.ribbon === 0 && spot.s > cargo[0] && spot.s < cargo[1];
+    const kind = low ? rng.pick(['vent', 'crates', 'pipes', 'crates']) : inCargo || spot.ribbon !== 0 ? rng.pick(['stack', 'stack', 'tanks', 'mast']) : rng.pick(['tanks', 'dish', 'fins', 'mast', 'vent', 'pipes']);
+    if (kind === 'vent') {
+      lit.box(b, -1.3, 1.3, 0, 1.0, -1.3, 1.3, C.steel, C.dark);
+      neon.quad(at(b, -0.9, 1.02, -0.9), at(b, 0.9, 1.02, -0.9), at(b, 0.9, 1.02, 0.9), at(b, -0.9, 1.02, 0.9), N.orange);
+    } else if (kind === 'crates') {
+      const n = 2 + rng.int(3);
+      for (let k = 0; k < n; k++) {
+        const x = rng.range(-1.6, 1.6);
+        const zc = rng.range(-1.6, 1.6);
+        const h = rng.range(0.7, 1.3);
+        lit.box(b, x - 0.6, x + 0.6, 0, h, zc - 0.6, zc + 0.6, rng.pick([C.orange, C.teal, C.white, C.mid]));
+      }
+    } else if (kind === 'pipes') {
+      const l = rng.range(4, 7);
+      for (const x of [-0.5, 0.5]) lit.cyl(at(b, x, 0.7, -l), at(b, x, 0.7, l), 0.34, 0.34, 6, x < 0 ? C.white : C.orange, true, up);
+      for (const zc of [-l * 0.7, 0, l * 0.7]) lit.box(b, -1, 1, 0, 0.5, zc - 0.2, zc + 0.2, C.dark);
+    } else if (kind === 'tanks') {
+      const n = 2 + rng.int(2);
+      for (let k = 0; k < n; k++) {
+        const x = (k - (n - 1) / 2) * 3.1;
+        const h = rng.range(3, 5.2);
+        lit.cyl(at(b, x, 0, 0), at(b, x, h, 0), 1.35, 1.35, 8, C.white, true, z);
+        lit.cyl(at(b, x, h * 0.55, 0), at(b, x, h * 0.7, 0), 1.4, 1.4, 8, C.orange, false, z);
+      }
+    } else if (kind === 'dish') {
+      lit.box(b, -0.7, 0.7, 0, 1.2, -0.7, 0.7, C.dark);
+      lit.beam(at(b, 0, 1.2, 0), at(b, 0, 3.4, 0), 0.3, C.steel);
+      const aim = norm(add(mul(b.x, spot.side), mul(up, 0.9)));
+      lit.cyl(at(b, 0, 3.4, 0), mad(at(b, 0, 3.4, 0), aim, 1.1), 0.3, 2.3, 10, C.white, false);
+      neon.box(moved(b, 0, 3.4, 0), -0.18, 0.18, -0.18, 0.18, -0.18, 0.18, N.cyan);
+    } else if (kind === 'fins') {
+      for (let k = 0; k < 3; k++) {
+        const zc = (k - 1) * 1.6;
+        lit.box(b, -1.8, 1.8, 0.4, 4.6, zc - 0.1, zc + 0.1, C.white);
+        neon.quad(at(b, -1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc + 0.12), at(b, -1.8, 4.62, zc + 0.12), N.orange);
+      }
+      lit.box(b, -2, 2, 0, 0.4, -2.2, 2.2, C.dark);
+    } else if (kind === 'mast') {
+      lit.box(b, -0.18, 0.18, 0, 8.5, -0.18, 0.18, C.steel);
+      lit.box(b, -0.6, 0.6, 0, 0.6, -0.6, 0.6, C.dark);
+      neon.box(moved(b, 0, 8.5, 0), -0.5, 0.5, 0, 0.5, -1.1, 1.1, spot.side < 0 ? N.cyan : N.orange);
+    } else if (stackFits(kit, b, 2, 1, 3)) {
+      containerStack(kit, b, rng, 2, 1, low ? 1 : 3);
+    }
+  }
+}
+
+/** The point on the deck plane that lies furthest from every road: the middle of the station. */
+function stationCentre(kit: Kit): { c: V; room: number } {
+  const { track } = kit;
+  const start = placeAt(track, 0, track.startS);
+  const x = vec(start.right);
+  const z = vec(start.fwd);
+  const pts: V[] = [];
+  for (const rb of track.ribbons) for (let i = 0; i < rb.n; i += 3) pts.push([rb.pos[i * 3]!, rb.pos[i * 3 + 1]!, rb.pos[i * 3 + 2]!]);
+  let lo = [Infinity, Infinity];
+  let hi = [-Infinity, -Infinity];
+  for (const p of pts) {
+    const d = sub(p, kit.deckO);
+    lo = [Math.min(lo[0]!, dot(d, x)), Math.min(lo[1]!, dot(d, z))];
+    hi = [Math.max(hi[0]!, dot(d, x)), Math.max(hi[1]!, dot(d, z))];
+  }
+  let best: V = kit.deckO;
+  let room = 0;
+  for (let u = lo[0]!; u <= hi[0]!; u += 8) {
+    for (let w = lo[1]!; w <= hi[1]!; w += 8) {
+      const c = mad(mad(kit.deckO, x, u), z, w);
+      let near = Infinity;
+      for (const p of pts) near = Math.min(near, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+      if (near > room) {
+        room = near;
+        best = c;
+      }
+    }
+  }
+  return { c: best, room };
+}
+
+/**
+ * The station core: stacked drums with window bands and a lattice spire, standing in the middle
+ * of the lap far from every road, with arms carrying radiators and transit tubes reaching towards
+ * the decks.
+ */
+export function stationCore(kit: Kit): void {
+  const { lit, neon, chase, track, quality } = kit;
+  const { c, room } = stationCentre(kit);
+  if (room < 55) return;
+  const start = placeAt(track, 0, track.startS);
+  const b: Basis = { o: c, x: vec(start.right), y: kit.deckN, z: vec(start.fwd) };
+  const r1 = Math.min(30, room * 0.36);
+  const sides = quality === 'low' ? 10 : 16;
+  const tier = (y0: number, y1: number, r: number, tone: V, band: V | null, bandAt = 0.6): void => {
+    lit.cyl(at(b, 0, y0, 0), at(b, 0, y1, 0), r, r, sides, tone, true, b.x);
+    if (band) neon.cyl(at(b, 0, y0 + (y1 - y0) * bandAt, 0), at(b, 0, y0 + (y1 - y0) * bandAt + 1.4, 0), r + 0.06, r + 0.06, sides, band, false, b.x);
+  };
+  tier(-10, 9, r1, C.mid, N.dim, 0.75);
+  tier(9, 11, r1 + 2.5, C.white, null);
+  tier(11, 27, r1 * 0.66, C.white, N.cyan, 0.45);
+  tier(27, 29, r1 * 0.66 + 2, C.steel, null);
+  tier(29, 46, r1 * 0.36, C.steel, N.orange, 0.5);
+  lit.truss(at(b, 0, 46, 0), at(b, 0, 86, 0), 3, 10, C.white, b.x, quality === 'low' ? 2 : 4);
+  neon.box(moved(b, 0, 86, 0), -0.9, 0.9, 0, 1.8, -0.9, 0.9, N.red);
+  const dishAt = at(b, 2.4, 62, 0);
+  lit.cyl(dishAt, mad(dishAt, norm(add(b.x, mul(b.y, 0.6))), 3), 0.6, 6.5, 12, C.white, false);
+  for (let k = 0; k < 12; k++) {
+    const y = 48 + k * 3;
+    const u = -k / 6;
+    chase.quad(at(b, -1.7, y, -1.56), at(b, 1.7, y, -1.56), at(b, 1.7, y + 0.8, -1.56), at(b, -1.7, y + 0.8, -1.56), N.white, [u, 0, u, 1]);
+    chase.quad(at(b, -1.7, y, 1.56), at(b, 1.7, y, 1.56), at(b, 1.7, y + 0.8, 1.56), at(b, -1.7, y + 0.8, 1.56), N.white, [u, 0, u, 1]);
+  }
+  // window dots round the big drum
+  for (let k = 0; k < sides * 2; k++) {
+    const a = ((k + 0.5) / (sides * 2)) * Math.PI * 2;
+    const rr = r1 * Math.cos(Math.PI / sides) + 0.1;
+    const p = at(b, Math.cos(a) * rr, 2.5, Math.sin(a) * rr);
+    const t: V = mad(mul(b.x, -Math.sin(a)), b.z, Math.cos(a));
+    if (k % 3 !== 0) neon.quad(mad(p, t, -1.1), mad(p, t, 1.1), mad(mad(p, t, 1.1), b.y, 1.6), mad(mad(p, t, -1.1), b.y, 1.6), k % 2 === 0 ? N.warm : N.cyan);
+  }
+  // arms: radiators on alternate ones, and transit tubes out towards the decks
+  const arms = quality === 'low' ? 4 : 6;
+  for (let k = 0; k < arms; k++) {
+    const a = ((k + 0.5) / arms) * Math.PI * 2;
+    const dir: V = mad(mul(b.x, Math.cos(a)), b.z, Math.sin(a));
+    const root = mad(at(b, 0, 19, 0), dir, r1 * 0.66 - 0.5);
+    if (k % 2 === 0) {
+      radiatorBank(kit, { o: root, x: cross(dir, b.y), y: b.y, z: dir }, quality === 'low' ? 4 : 6, Math.min(34, room * 0.42), 9);
+    } else {
+      const from = mad(at(b, 0, 3, 0), dir, r1 - 1);
+      let reach = 0;
+      while (reach < 160 && clearance(kit, mad(from, dir, reach + 14), 40, 40) > 12) reach += 4;
+      if (reach < 12) continue;
+      const to = mad(from, dir, reach);
+      lit.cyl(from, to, 2.1, 2.1, 8, C.white, true, b.y);
+      for (let m = 6; m < reach - 2; m += 12) {
+        lit.cyl(mad(from, dir, m), mad(from, dir, m + 1.2), 2.5, 2.5, 8, C.mid, false, b.y);
+        neon.cyl(mad(from, dir, m + 4), mad(from, dir, m + 6.5), 2.14, 2.14, 8, N.warm, false, b.y);
+      }
+      lit.truss(mad(to, b.y, -2), mad(to, b.y, -16), 2, 5, C.steel, dir, 2);
+    }
+  }
+  kit.reserved.push({ c, r: r1 + 6 });
+}
+
+/**
+ * Big structures outside the lap that give the station its outline against black space: a
+ * docking arm outside the hangar door, a dish tower beyond turn 1, a second solar wing off the
+ * hull and a tank farm past the hairpin. Each hangs off a tagged place; missing tags are skipped.
+ */
+export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale: number }>): void {
+  const { lit, neon, chase, track, quality } = kit;
+  const f = makeFrame();
+  const frameAt = (name: string, m = 0): Basis | null => {
+    const s = tagS(track, name);
+    if (s === null) return null;
+    track.frameAt(0, s + m, f);
+    const up = kit.deckN;
+    const z = norm(mad(vec(f.t), up, -dot(vec(f.t), up)));
+    return { o: onDeck(kit, vec(f.p)), x: norm(cross(z, up)), y: up, z };
+  };
+  const clear = (p: V, margin: number): boolean => clearance(kit, p, 60, 60) > margin;
+
+  // docking arm and a freighter at rest outside the hangar's big door (the hangar's left side)
+  const hangar = track.props.find((p) => p.kind === 'hangar-bay');
+  if (hangar) {
+    const b = deckBasis(kit, hangar);
+    const W = Number(hangar.params.width ?? 44) / 2;
+    const a0 = at(b, -W - 1, 7, -8);
+    const a1 = at(b, -W - 62, 7, -8);
+    if (clear(a1, 20)) {
+      lit.truss(a0, a1, 2.6, 14, C.white, b.y, quality === 'low' ? 2 : 4);
+      for (let k = 0; k < 14; k++) {
+        const u = -k / 7;
+        const p = at(b, -W - 4 - k * 4.2, 8.4, -8);
+        chase.quad(mad(p, b.x, -0.6), mad(p, b.x, 0.6), mad(mad(p, b.x, 0.6), b.z, 0.8), mad(mad(p, b.x, -0.6), b.z, 0.8), N.warm, [u, 0, u, 1]);
+      }
+      docked.push({ pos: at(b, -W - 62, 7, 18), dir: b.z, up: b.y, scale: 1.25 });
+      lit.cyl(at(b, -W - 62, 7, -8), at(b, -W - 62, 7, 6), 2.4, 2.4, 8, C.steel, true, b.y);
+      neon.cyl(at(b, -W - 62, 7, -1), at(b, -W - 62, 7, 1), 2.5, 2.5, 8, N.orange, false, b.y);
+    }
+  }
+
+  // a dish tower beyond the outside of turn 1, in front of the planet
+  const t1 = frameAt('turn1', 18);
+  if (t1) {
+    const foot = at(t1, -46, -22, 26);
+    if (clear(at(t1, -46, 6, 26), 24)) {
+      const head = mad(foot, t1.y, 40);
+      lit.truss(foot, head, 3.2, 10, C.steel, t1.x, quality === 'low' ? 2 : 4);
+      const aim = norm(add(mul(t1.x, -0.5), add(mul(t1.y, 0.75), mul(t1.z, 0.3))));
+      lit.cyl(head, mad(head, aim, 5.5), 1.2, 13, 14, C.white, false);
+      lit.beam(mad(head, aim, 1), mad(head, aim, 9), 0.4, C.mid);
+      neon.box({ o: mad(head, aim, 9), x: t1.x, y: t1.y, z: t1.z }, -0.6, 0.6, -0.6, 0.6, -0.6, 0.6, N.orange);
+      lit.truss(mad(foot, t1.y, 14), at(t1, -12, -6, 2), 2, 8, C.steel, t1.y, 2);
+    }
+  }
+
+  // a wide solar wing off the hull, past the author's own array
+  const hull = frameAt('hull', 6);
+  if (hull) {
+    const root = at(hull, -78, -14, 10);
+    if (clear(root, 40)) {
+      lit.truss(at(hull, -30, -14, 10), at(hull, -150, -14, 10), 3, 20, C.white, hull.y, quality === 'low' ? 2 : 4);
+      const n = quality === 'low' ? 3 : 5;
+      for (let i = 0; i < n; i++) {
+        const x = -52 - i * (96 / n);
+        for (const dir of [-1, 1]) solarPanel(kit, { o: at(hull, x, -14, 10 + dir * 3), x: mul(hull.x, -1), y: mul(hull.z, dir), z: hull.y }, 96 / n - 3, 34);
+      }
+    }
+  }
+
+  // tanks past the outside of the hairpin
+  const hair = frameAt('hairpin');
+  if (hair) {
+    for (const [dx, dz, r] of [[-30, -16, 8], [-36, 6, 10], [-28, 26, 7]] as const) {
+      const c = at(hair, dx, r + 5, dz);
+      if (!clear(c, r + 8)) continue;
+      const ball: Basis = { o: c, x: hair.x, y: hair.y, z: hair.z };
+      // a faceted tank: two tapered halves on a lattice leg
+      lit.cyl(at(ball, 0, -r, 0), c, r * 0.35, r, 10, C.white, true, hair.x);
+      lit.cyl(c, at(ball, 0, r, 0), r, r * 0.35, 10, shade(C.white, 0.92), true, hair.x);
+      neon.cyl(at(ball, 0, -0.5, 0), at(ball, 0, 0.5, 0), r + 0.05, r + 0.05, 10, N.orange, false, hair.x);
+      lit.truss(at(ball, 0, -r, 0), at(ball, 0, -r - 18, 0), 2.4, 5, C.steel, hair.x, 2);
+      neon.box(moved(ball, 0, r, 0), -0.4, 0.4, 0, 0.8, -0.4, 0.4, N.red);
+    }
+  }
+}
+
+/**
+ * Something to look at from the glass tube: arms reaching out under the road. On the outside of
+ * each bend they carry radiator fins; on the inside only a light below road level.
+ */
+export function tubeExterior(kit: Kit, s0: number, s1: number): void {
+  const { lit, neon, track } = kit;
+  const f = makeFrame();
+  const n = Math.max(2, Math.round((s1 - s0) / 40));
+  for (let i = 0; i < n; i++) {
+    const s = s0 + ((i + 0.5) / n) * (s1 - s0);
+    track.frameAt(0, s, f);
+    // lean on the deck normal rather than a banked road's up, so the arms hang level
+    const up = kit.deckN;
+    const z = norm(mad(vec(f.t), up, -dot(vec(f.t), up)));
+    const right = norm(cross(z, up));
+    const under = mad(vec(f.p), vec(f.n), -4.2);
+    for (const side of [-1, 1]) {
+      const out = mul(right, side);
+      const outside = f.curvature * side < -0.004;
+      const a = mad(under, out, 1.4);
+      const reach = outside ? 46 : 20;
+      const end = mad(a, out, reach);
+      if (clearance(kit, mad(end, up, 4), 40, 40) < 9) continue;
+      if (outside) {
+        radiatorBank(kit, { o: mad(a, out, f.halfWidth + 9), x: z, y: up, z: out }, kit.quality === 'low' ? 3 : 5, reach - f.halfWidth - 9, 8);
+        lit.truss(a, mad(a, out, f.halfWidth + 9), 1.8, 4, C.steel, up, 2);
+      } else {
+        lit.truss(a, end, 1.6, 5, C.steel, up, 2);
+        neon.box({ o: mad(end, up, -1.6), x: right, y: up, z }, -0.8, 0.8, 0, 1.2, -0.8, 0.8, side < 0 ? N.cyan : N.orange);
+      }
+    }
+  }
+}

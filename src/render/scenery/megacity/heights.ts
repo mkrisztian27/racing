@@ -1,0 +1,196 @@
+/**
+ * Set pieces up among the towers: the tower inside the spiral ramp, the two roofs of the jump and
+ * the arch over its lip, and free-standing hologram billboards.
+ */
+import { SURF_GAP, SURF_TUNNEL, makeTrackPos } from '@/core/track';
+import { at, moved, scaled, turned, type Basis, type V3 } from './batch';
+import { BODY, NEON, NEON_LIST, glyphCell, glyphLine, icon, keepout, roadBasis, uprightBasis, type City } from './city';
+import { antenna, landingPad, tank, vent } from './rooftops';
+import { band, walls } from './skyline';
+import type { Place } from './street';
+import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_CHEVRON_UP, ICON_RING } from './textures';
+
+const TILE_W = 44;
+const TILE_H = 58;
+
+/** Window walls round an upright many-sided shaft. */
+function roundWalls(city: City, b: Basis, radius: number, h0: number, h1: number, sides: number, tint: V3): void {
+  const width = (2 * Math.PI * radius) / sides;
+  for (let k = 0; k < sides; k++) {
+    const a0 = (k / sides) * Math.PI * 2;
+    const a1 = ((k + 1) / sides) * Math.PI * 2;
+    const mid = (a0 + a1) / 2;
+    const out: V3 = [b.r[0] * Math.cos(mid) + b.f[0] * Math.sin(mid), 0, b.r[2] * Math.cos(mid) + b.f[2] * Math.sin(mid)];
+    const p = (a: number, h: number): V3 => at(b, Math.cos(a) * radius, h, Math.sin(a) * radius);
+    city.towers.quad(p(a0, h0), p(a1, h0), p(a1, h1), p(a0, h1), tint, false, out, [(k * width) / TILE_W, (b.o[1] + h0) / TILE_H, ((k + 1) * width) / TILE_W, (b.o[1] + h1) / TILE_H]);
+  }
+}
+
+/**
+ * The tower a spiral ramp winds round: a round shaft with glowing bands, brackets out to the
+ * underside of the ramp, and halo rings high above it. `o` is its foot at the level of the
+ * lowest road; `height` is measured from there.
+ */
+export function spiralTower(city: City, o: V3, radius: number, height: number): void {
+  const { flat, track } = city;
+  const b = uprightBasis([o[0], city.floorY, o[2]], [0, 0, -1]);
+  const foot = o[1] - city.floorY;
+  const sides = 16;
+  const shoulder = foot + height * 0.74;
+  const top = foot + height;
+  roundWalls(city, b, radius, 0, shoulder, sides, [1.05, 0.95, 1.3]);
+  flat.prism(b, radius, radius * 0.72, shoulder, shoulder + 3, sides, BODY.roof, false, false);
+  roundWalls(city, b, radius * 0.72, shoulder + 3, top, sides, [0.85, 1.0, 1.3]);
+  flat.prism(b, radius * 0.72, radius * 0.2, top, top + 7, sides, BODY.steel);
+  flat.box(b, -0.6, 0.6, top + 7, top + 26, -0.6, 0.6, BODY.light, { skipBottom: true });
+  city.beacons.push({ p: at(b, 0, top + 27.5, 0), color: NEON.red, size: 2.6, period: 2, phase: 0, duty: 0.5 });
+  for (let h = foot + 5, k = 0; h < shoulder - 2; h += 11, k++) flat.prism(b, radius + 0.3, radius + 0.3, h, h + 0.9, sides, NEON_LIST[k % 2]!, true, false);
+  flat.prism(b, radius * 0.72 + 0.3, radius * 0.72 + 0.3, top - 2, top - 0.8, sides, NEON.amber, true, false);
+
+  // brackets from the shaft to the inside edge of the ramp, every 24 m or so
+  let highest = o[1];
+  let roadRadius = radius + 12;
+  const rb = track.main;
+  const every = Math.max(1, Math.round(24 / rb.step));
+  for (let i = 0; i < rb.n; i++) {
+    const x = rb.pos[i * 3]! - o[0];
+    const y = rb.pos[i * 3 + 1]!;
+    const z = rb.pos[i * 3 + 2]! - o[2];
+    const distance = Math.hypot(x, z);
+    const inner = distance - rb.halfWidth[i]! - rb.shoulderL[i]!;
+    if (inner < radius + 0.5 || distance > radius + 30 || y < o[1] - 2 || y > o[1] + height || (rb.surface[i]! & SURF_TUNNEL) !== 0) continue;
+    highest = Math.max(highest, y);
+    roadRadius = Math.max(roadRadius, distance);
+    if (i % every !== 0) continue;
+    const arm = uprightBasis([o[0], y - 2.4, o[2]], [x, 0, z]);
+    flat.box(arm, -0.7, 0.7, 0, 1.5, radius - 0.5, inner + 1.5, BODY.steel);
+    flat.box(arm, -0.75, 0.75, 0.5, 0.9, radius, inner + 1.2, NEON.cyan, { neon: true, skipTop: true, skipBottom: true });
+  }
+  // halos: two flat rings of light well above the top of the ramp, the wider one right over it
+  const clear = highest - city.floorY + 11;
+  flat.flatRing(b, radius + 7, radius + 8.6, clear, 32, NEON.magenta);
+  flat.flatRing(b, roadRadius + 11, roadRadius + 13, clear + 12, 40, NEON.cyan);
+  // and a ring of hologram lettering between them
+  const panels = 8;
+  for (let k = 0; k < panels; k++) {
+    const a = (k / panels) * Math.PI * 2;
+    const panel = uprightBasis(at(b, Math.cos(a) * (radius + 2.5), clear + 6, Math.sin(a) * (radius + 2.5)), [Math.cos(a), 0, Math.sin(a)]);
+    glyphLine(city, panel, 11, 4.2, 3, k % 2 === 0 ? NEON.white : NEON.amber, k);
+  }
+  keepout(city, o, roadRadius + 4);
+}
+
+const locate = makeTrackPos();
+
+/**
+ * A skyscraper whose roof the road runs across: the roof sits just under the lowest stretch of
+ * road, the road is propped up where it rises above that, and the rest of the roof is furnished.
+ * `role` 'takeoff' gets runway lights that chase toward the jump; 'landing' gets green ones and
+ * arrows on the wall the karts fly toward.
+ */
+export function rooftopTower(city: City, o: V3, length: number, width: number, role: 'takeoff' | 'landing'): void {
+  const { track, flat, rng } = city;
+  track.locateGlobal({ x: o[0], y: o[1], z: o[2] }, locate);
+  const ribbon = locate.ribbon;
+  const mid = roadBasis(track, ribbon, locate.s);
+  const s0 = locate.s - length / 2;
+  let roofY = Infinity;
+  for (let s = s0; s <= s0 + length; s += 2) roofY = Math.min(roofY, roadBasis(track, ribbon, s).b.o[1]);
+  roofY -= 0.75;
+  const base = uprightBasis([mid.b.o[0], city.floorY, mid.b.o[2]], mid.b.f);
+  const H = roofY - city.floorY;
+  const hx = width / 2;
+  const hz = length / 2;
+  walls(city, base, hx, hz, 0, H, [1.1, 0.95, 1.25]);
+  flat.quad(at(base, -hx, H, -hz), at(base, hx, H, -hz), at(base, hx, H, hz), at(base, -hx, H, hz), BODY.deck, false, [0, 1, 0]);
+  band(city, base, hx, hz, H - 2.2, 1.1, role === 'takeoff' ? NEON.amber : NEON.green);
+  const top = moved(base, 0, H, 0);
+  const road = mid.half + 1.6;
+  for (const a of [-hz, hz - 0.4]) {
+    flat.box(top, -hx, -road, 0, 0.55, a, a + 0.4, NEON.magenta, { neon: true, skipBottom: true });
+    flat.box(top, road, hx, 0, 0.55, a, a + 0.4, NEON.cyan, { neon: true, skipBottom: true });
+  }
+  // prop the road up where it climbs above the roof, and light its edges
+  const lights = role === 'takeoff' ? NEON.amber : NEON.green;
+  const steps = Math.round(length / 2);
+  for (let k = 0; k < steps; k++) {
+    const fa = roadBasis(track, ribbon, s0 + k * 2);
+    const fb = roadBasis(track, ribbon, s0 + (k + 1) * 2);
+    if ((fa.surface & SURF_GAP) !== 0 && (fb.surface & SURF_GAP) !== 0) continue;
+    for (const side of [-1, 1] as const) {
+      const da = side * ((side < 0 ? fa.left : fa.right) + 0.45);
+      const db = side * ((side < 0 ? fb.left : fb.right) + 0.45);
+      const a0 = at(fa.b, da, -0.55, 0);
+      const b0 = at(fb.b, db, -0.55, 0);
+      if (a0[1] - roofY > 0.1 || b0[1] - roofY > 0.1) flat.quad([a0[0], roofY, a0[2]], [b0[0], roofY, b0[2]], b0, a0, BODY.steel, false, scaled(fa.b.r, side));
+      if (k % 2 === 0) {
+        const q = at(fa.b, side * ((side < 0 ? fa.left : fa.right) + 1.5), 0, 0);
+        const stud = uprightBasis([q[0], roofY, q[2]], fa.b.f);
+        flat.box(stud, -0.3, 0.3, 0, q[1] - roofY + 0.15, -0.3, 0.3, BODY.steel, { skipBottom: true });
+        const order = role === 'takeoff' ? k : steps - k;
+        city.beacons.push({ p: [q[0], q[1] + 0.45, q[2]], color: lights, size: 0.6, period: 1.2, phase: (order / steps) * 1.5, duty: 0.35 });
+      }
+    }
+  }
+  // furniture either side of the road, at least 4 m beyond its edge
+  for (const side of [-1, 1] as const) {
+    const near = mid.half + 5;
+    const room = hx - near - 2;
+    if (room < 3) continue;
+    const spot = (d: number, a: number): Basis => moved(top, side * (near + d * room), 0, a * (hz - 3));
+    tank(city, spot(rng.range(0.1, 0.4), rng.range(-0.8, -0.3)), 2.2, 3.4);
+    vent(city, spot(rng.range(0.5, 0.9), rng.range(-0.2, 0.3)), 2.4, 1.8, 1.8);
+    if (side < 0) antenna(city, spot(0.85, rng.range(0.5, 0.9)), 12);
+    else landingPad(city, spot(0.55, 0.55), Math.min(room * 0.42, hz * 0.34));
+    vent(city, spot(rng.range(0.1, 0.3), rng.range(0.6, 0.9)), 1.4, 1.4, 1.2);
+  }
+  // arrows on the wall the karts fly toward
+  if (role === 'landing') {
+    const wall = turned(moved(top, 0, -7, -hz - 0.4), Math.PI);
+    for (const d of [-9, 0, 9]) icon(city, moved(wall, d, 0, 0), 6.5, ICON_CHEVRON_UP, NEON.green, 0);
+    glyphLine(city, moved(wall, 0, -7.5, 0), 22, 3.6, 5, NEON.white, 1);
+  }
+  keepout(city, at(base, 0, 0, 0), Math.hypot(hx, hz) + 3);
+}
+
+/** The arch over the lip of a jump: tall, hollow, all arrows. Its beam is 11 m above the road. */
+export function jumpArch(city: City, p: Place): void {
+  const { b } = p;
+  const { flat } = city;
+  const dl = -(p.left + 2.6);
+  const dr = p.right + 2.6;
+  for (const [d, color] of [
+    [dl, NEON.magenta],
+    [dr, NEON.cyan],
+  ] as const) {
+    flat.box(b, d - 0.8, d + 0.8, -8, 13.5, -0.8, 0.8, BODY.steel, { skipBottom: true });
+    flat.box(b, d - 0.3, d + 0.3, -1, 13.2, -0.95, 0.95, color, { neon: true });
+    for (let k = 0; k < 3; k++) icon(city, turned(moved(b, d, 3 + k * 3.2, -1.1), Math.PI), 2.6, ICON_CHEVRON_UP, NEON.amber, k);
+  }
+  flat.box(b, dl - 0.8, dr + 0.8, 11.4, 13.5, -0.8, 0.8, BODY.dark);
+  flat.box(b, dl, dr, 11.1, 11.4, -0.5, 0.5, NEON.amber, { neon: true });
+  const banner = turned(moved(b, 0, 15.4, 0), Math.PI);
+  glyphLine(city, banner, (dr - dl) * 0.6, 3, 4, NEON.white, 0);
+  icon(city, moved(banner, -(dr - dl) * 0.42, 0, 0), 3, ICON_RING, NEON.magenta, 1);
+  icon(city, moved(banner, (dr - dl) * 0.42, 0, 0), 3, ICON_RING, NEON.cyan, 1);
+}
+
+/**
+ * A free-standing hologram: lettering and scan lines hanging in the air over a projector on a
+ * mast. The basis origin is the middle of the picture and +f is the way it faces.
+ */
+export function hologramBillboard(city: City, b: Basis, width = 16, height = 8): void {
+  const { flat, rng } = city;
+  const color = NEON_LIST[rng.int(3)]!;
+  const group = rng.int(3);
+  const foot = at(b, 0, -height / 2 - 1.2, 0);
+  const mast = uprightBasis(foot, b.f);
+  flat.box(mast, -0.7, 0.7, -(foot[1] - city.floorY), 0, -0.7, 0.7, BODY.steel, { skipBottom: true, skipTop: true });
+  flat.box(b, -width / 2, width / 2, -height / 2 - 1.2, -height / 2 - 0.5, -0.9, 0.9, BODY.dark);
+  flat.box(b, -width / 2, width / 2, -height / 2 - 0.5, -height / 2 - 0.25, -0.5, 0.5, color, { neon: true });
+  glyphCell(city, b, width, height, FILL_ROW, FILL_SCAN, scaled(color, 0.13), group);
+  glyphLine(city, moved(b, 0, height * 0.15, 0.1), width * 0.84, height * 0.46, 3 + rng.int(2), NEON.white, group);
+  glyphLine(city, moved(b, -width * 0.1, -height * 0.27, 0.1), width * 0.6, height * 0.17, 6, color, group);
+  icon(city, moved(b, width * 0.36, -height * 0.27, 0.1), height * 0.24, rng.pick([ICON_RING, ICON_ARROW_DOWN]), NEON.amber, group);
+  keepout(city, at(b, 0, 0, 0), width / 2 + 3);
+}

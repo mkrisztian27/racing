@@ -1,16 +1,219 @@
 /**
- * Halo Station: the ring station, its hull and hangars, the planet below, stars.
- * PLACEHOLDER: an empty group with the theme's sky. The real scenery (design §6.7, §10) replaces
- * the body; keep the exported name.
+ * Halo Station: the ring station, its hull and hangars, the planet below, ships drifting by.
+ *
+ * There is no ground and no world "up" here. The flat parts of the lap share one deck plane, taken
+ * from the road frame at the start line; everything inside the ring is placed in the ring's own
+ * coordinates, which are worked out from the road frames where the lap enters it. Set pieces hang
+ * on the track author's props (`def.scenery.props`) and tags; a layout without them still gets the
+ * backdrop, decks and roadside dressing.
  */
-import { Group } from 'three';
+import { BoxGeometry, Color, DoubleSide, AdditiveBlending, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector3, type DataTexture, type Material } from 'three';
+import { gateBlockedSide } from '@/core/hazards';
+import { makeFrame, type GateRuntime } from '@/core/track';
 import type { Scenery, SceneryContext } from '../types';
+import { buildBackdrop, type Docked } from './backdrop';
+import { cargoCrane, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
+import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
+import { outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
+import { at, moved, vec } from './geo';
+import { airlockFrame, hangarBay, startGantry } from './hangar';
+import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
+import { createKit, deckBasis, N, placeAt, tagS } from './kit';
+import { habitatRing, ringFloorDressing, ringPortal, ringShape, type RingShape } from './ring';
+import { chaseTexture, fieldTexture } from './textures';
 
-export function buildOrbitalScenery(_ctx: SceneryContext): Scenery {
+const SKY = { top: 0x000003, horizon: 0x02060f, fog: 0x010206, fogDensity: 0.0006 };
+
+export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
+  const { track } = ctx;
+  const kit = createKit(track, ctx.quality);
+  const group = new Group();
+  group.name = 'halo-station';
+  const textures: DataTexture[] = [];
+  const f = makeFrame();
+  const halfWidthAt = (ribbon: number, s: number): number => track.frameAt(ribbon, s, f).halfWidth;
+  const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const prop = (kind: string) => track.props.find((p) => p.kind === kind);
+  const gateNear = (ribbon: number, s: number): GateRuntime | undefined => track.features.find((g): g is GateRuntime => g.type === 'gate' && g.ribbon === ribbon && Math.abs(g.s - s) < 6);
+
+  // ---- the deck, and where it must not go --------------------------------------------------
+  const hangar = prop('hangar-bay');
+  const airlock = prop('airlock-frame');
+  const sAirlock = airlock && airlock.ribbon === 0 ? airlock.s : tagS(track, 'airlock');
+  const hangarLength = hangar ? num(hangar.params.length, 180) : 0;
+  const hangarWidth = hangar ? num(hangar.params.width, 44) : 0;
+  const hangarHeight = hangar ? num(hangar.params.height, 16) : 0;
+  const aheadOfHangar = hangar && sAirlock !== null ? sAirlock - hangar.s : Infinity;
+  const hangarEnd = hangar ? Math.min(hangarLength / 2, aheadOfHangar > 0 ? aheadOfHangar + 12 : Infinity) : 0;
+  // the grid is lined up with the hangar so its floor ends exactly at the walls
+  const grid = hangar ? moved(deckBasis(kit, hangar), 0, 0, -hangarLength / 2) : deckBasis(kit, placeAt(track, 0, track.startS));
+  const deck = new Deck(kit, grid);
+  if (hangar) deck.setReach(hangar.s - hangarLength / 2, hangar.s + hangarEnd, Math.max(0, hangarWidth / 2 - halfWidthAt(0, hangar.s) - 1.5));
+
+  const sGlassOut = tagS(track, 'glassOut');
+  const sGlassIn = tagS(track, 'glassIn');
+  const bridge: [number, number] | null = sAirlock !== null && sGlassOut !== null && sGlassOut > sAirlock ? [sAirlock + 14, sGlassOut - 2] : null;
+  if (bridge) deck.setReach(bridge[0], bridge[1], 0, 26);
+  const sHull = tagS(track, 'hull');
+  const sCargo = tagS(track, 'cargo');
+  const hullRun: [number, number] | null = sHull !== null && sCargo !== null && sCargo > sHull ? [sHull - 4, sCargo + 2] : null;
+  if (hullRun) deck.setReach(hullRun[0] + 4, hullRun[1] - 4, 0, 30);
+
+  // ---- set pieces on the author's props ----------------------------------------------------
+  const sIn = tagS(track, 'ringIn');
+  const sOut = tagS(track, 'ringOut');
+  let ring: RingShape | null = null;
+  if (sIn !== null && sOut !== null && sOut > sIn) {
+    const hint = prop('habitat-ring');
+    ring = ringShape(track, sIn, sOut, hint ? { centre: vec(hint.pos), radius: num(hint.params.radius, NaN) || undefined, width: num(hint.params.width, NaN) || undefined } : undefined);
+    habitatRing(kit, ring);
+    ringFloorDressing(kit, ring);
+    kit.reserved.push({ c: at({ o: ring.centre, x: ring.axis, y: ring.down, z: ring.fwd }, 0, ring.radius, 0), r: ring.width / 2 + 14 });
+  }
+  let debris: Debris | null = null;
+  const signRng = kit.rng.fork();
+  for (const p of track.props) {
+    const hw = p.ribbon >= 0 ? halfWidthAt(p.ribbon, p.s) : 8;
+    switch (p.kind) {
+      case 'hangar-bay':
+        hangarBay(kit, p, { length: hangarLength, width: hangarWidth, height: hangarHeight, endAt: hangarEnd }, deck);
+        break;
+      case 'start-gantry':
+        startGantry(kit, p, hw);
+        break;
+      case 'airlock-frame': {
+        const inside = hangar !== undefined && Math.abs(aheadOfHangar) < hangarLength / 2;
+        airlockFrame(kit, p, hw, inside ? hangarWidth / 2 : hw + 8, inside ? hangarHeight : 11, gateNear(p.ribbon, p.s));
+        break;
+      }
+      case 'ring-portal':
+        if (ring) ringPortal(kit, p.ribbon, p.s, Math.abs(p.s - ring.sIn) < Math.abs(p.s - ring.sOut) ? -1 : 1, ring, signRng);
+        break;
+      case 'hull-breach':
+        debris = hullBreach(kit, p, hw, num(p.params.length, 10), deck, group);
+        break;
+      case 'solar-array':
+        solarArray(kit, p, p.scale);
+        break;
+      case 'antenna-mast':
+        antennaMast(kit, p);
+        break;
+      case 'container-stack': {
+        const b = deckBasis(kit, p);
+        if (stackFits(kit, b, 3, 2, 3)) containerStack(kit, b, signRng, 3, 2, 3);
+        kit.reserved.push({ c: b.o, r: 10 });
+        break;
+      }
+      case 'cargo-crane':
+        cargoCrane(kit, p, signRng);
+        kit.reserved.push({ c: deckBasis(kit, p).o, r: 12 });
+        break;
+      case 'tube-door-signal':
+        doorSignal(kit, p, gatesOnRibbon(kit, p.params.ribbon), signRng, Math.sign(p.d));
+        break;
+      default:
+        break;
+    }
+  }
+  tunnelCasings(kit, (ribbon, s) => ribbon === 0 && sAirlock !== null && airlock !== undefined && Math.abs(s - sAirlock) < 16);
+
+  // ---- general systems ---------------------------------------------------------------------
+  deck.build();
+  buildPlinth(kit, deck);
+  if (bridge) buildBridge(kit, bridge[0] + 2, bridge[1]);
+  if (sGlassIn !== null && sGlassOut !== null) tubeExterior(kit, sGlassIn, sGlassOut);
+  if (hullRun) buildOuterHull(kit, hullRun[0], hullRun[1]);
+  stationCore(kit);
+  const docked: Docked[] = [];
+  outliers(kit, docked);
+  const sTubeOut = tagS(track, 'tubeOut');
+  roadsideScatter(kit, deck, sCargo !== null && sTubeOut !== null ? [sCargo, sTubeOut] : null);
+  const backdrop = buildBackdrop(kit, group, textures, docked);
+
+  // ---- meshes ------------------------------------------------------------------------------
+  const chaseMap = chaseTexture();
+  const fieldMap = fieldTexture();
+  textures.push(chaseMap, fieldMap);
+  const materials: Material[] = [
+    new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
+    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false }),
+    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false, map: chaseMap }),
+    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false, map: fieldMap, transparent: true, blending: AdditiveBlending, depthWrite: false }),
+  ];
+  const layers = [
+    { name: 'station', geo: kit.lit, uv: false },
+    { name: 'station-glow', geo: kit.neon, uv: false },
+    { name: 'station-lamps', geo: kit.chase, uv: true },
+    { name: 'station-fields', geo: kit.field, uv: true },
+  ];
+  layers.forEach((layer, i) => {
+    if (layer.geo.empty) return;
+    const mesh = new Mesh(layer.geo.toGeometry(layer.uv), materials[i]);
+    mesh.name = layer.name;
+    mesh.matrixAutoUpdate = false;
+    // the fields are light you can drive through, never a solid thing
+    if (layer.name === 'station-fields') mesh.userData.ignoreRoadCheck = true;
+    group.add(mesh);
+  });
+
+  // signal lamps: one box each, recoloured when its gates change
+  const open = new Color().setRGB(N.green[0], N.green[1], N.green[2]);
+  const shut = new Color().setRGB(N.red[0], N.red[1], N.red[2]);
+  const lamps = kit.signals;
+  const lampState = new Int8Array(lamps.length).fill(-1);
+  let lampMesh: InstancedMesh | null = null;
+  if (lamps.length > 0) {
+    lampMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), lamps.length);
+    lampMesh.name = 'signal-lamps';
+    const m = new Matrix4();
+    const x = new Vector3();
+    const y = new Vector3();
+    const z = new Vector3();
+    lamps.forEach((lamp, i) => {
+      const { basis: b, size } = lamp;
+      m.makeBasis(x.set(b.x[0], b.x[1], b.x[2]).multiplyScalar(size[0]), y.set(b.y[0], b.y[1], b.y[2]).multiplyScalar(size[1]), z.set(b.z[0], b.z[1], b.z[2]).multiplyScalar(size[2]));
+      m.setPosition(b.o[0], b.o[1], b.o[2]);
+      lampMesh!.setMatrixAt(i, m);
+      lampMesh!.setColorAt(i, shut);
+    });
+    group.add(lampMesh);
+  }
+  const setLamps = (time: number): void => {
+    if (!lampMesh) return;
+    let changed = false;
+    for (let i = 0; i < lamps.length; i++) {
+      const lamp = lamps[i]!;
+      let isOpen = 1;
+      for (let g = 0; g < lamp.gates.length; g++) if (gateBlockedSide(lamp.gates[g]!, time) !== lamp.blockedSide) isOpen = 0;
+      if (lampState[i] === isOpen) continue;
+      lampState[i] = isOpen;
+      lampMesh.setColorAt(i, isOpen ? open : shut);
+      changed = true;
+    }
+    if (changed && lampMesh.instanceColor) lampMesh.instanceColor.needsUpdate = true;
+  };
+  setLamps(0);
+
   return {
-    group: new Group(),
-    sky: { top: 0x000005, horizon: 0x061a3a, fog: 0x02040c, fogDensity: 0.0012 },
-    update() {},
-    dispose() {},
+    group,
+    sky: SKY,
+    update(time, _dt, camera) {
+      backdrop.update(time, camera);
+      debris?.update(time);
+      setLamps(time);
+      // lamps light in turn as the pulse slides along each run; fields shimmer upward
+      chaseMap.offset.x = -((time * 0.55) % 1);
+      fieldMap.offset.y = -((time * 0.12) % 1);
+    },
+    dispose() {
+      group.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        o.geometry.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+        if (o instanceof InstancedMesh) o.dispose();
+      });
+      for (const t of textures) t.dispose();
+      group.clear();
+    },
   };
 }

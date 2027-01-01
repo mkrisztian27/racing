@@ -102,6 +102,8 @@ void main() {
     float size = iParams.x;
     // Confetti that drifts right up to the camera must not become a wall of colour.
     if (abs(iParams.y - 4.0) < 0.5) size = min(size, -mv.z * 0.07);
+    // Rank arrows stay a small badge however close the kart is to the camera.
+    if (abs(iParams.y - 5.0) < 0.5) size = min(size, -mv.z * 0.03);
     mv.xy += vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * size;
   }
   vUv = corner * 2.0;

@@ -6,6 +6,7 @@
 //   node e2e/multiplayer.cjs peer    two browsers, real peer-to-peer connection through the public broker
 //
 // Add "shots" to save pictures of both screens to e2e/out/mp-*.png (drawing on; slower).
+// Add --url=https://... to run against a deployed copy instead of the local build.
 
 'use strict';
 
@@ -33,7 +34,9 @@ function watch(page, name, problems) {
   });
 }
 
-run(async ({ browser, url }) => {
+const LIVE = (process.argv.find((a) => a.startsWith('--url=')) || '').slice('--url='.length);
+
+async function main({ browser, url }) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const problems = [];
   const second = MODE === 'peer' ? await launchBrowser() : null;
@@ -111,4 +114,21 @@ run(async ({ browser, url }) => {
     await hostContext.close().catch(() => {});
     if (second) await second.close().catch(() => {});
   }
-});
+}
+
+if (LIVE) {
+  (async () => {
+    const browser = await launchBrowser();
+    try {
+      await main({ browser, url: LIVE });
+      console.log('PASS');
+    } catch (error) {
+      console.error(`FAIL: ${error.stack || error}`);
+      process.exitCode = 1;
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  })();
+} else {
+  run(main);
+}

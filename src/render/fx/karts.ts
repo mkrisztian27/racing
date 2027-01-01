@@ -313,13 +313,13 @@ export class KartEffects {
       const age = 1 - arrow / ARROW_TIME;
       const gained = this.arrowUp[i] === 1;
       // Gained a place: the arrow rises. Lost one: it sinks.
-      const lift = 2.7 + (gained ? age : -age) * 0.5;
+      const lift = 2.4 + (gained ? age : -age) * 0.4;
       sprites.sprite(
         SHAPE.arrow,
         P.x + U.x * lift,
         P.y + U.y * lift,
         P.z + U.z * lift,
-        0.8,
+        0.45,
         gained ? GREEN : RED,
         Math.min(1, arrow * 4),
         0.15,
