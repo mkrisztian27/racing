@@ -135,7 +135,7 @@ void main() {
     float strata = 0.5 + 0.5 * sin(bed * 4.4);
   #else
     // no texture: level beds, twice as fine and barely bent, so the rock is banded and never marbled
-    vec4 rn = vec4(0.5 + 0.3 * sin(along * 2.0 + nc.y * 9.0), 0.5, 0.5 + 0.45 * sin(along * 5.0 - nc.y * 31.0), 0.5 + 0.4 * sin(along * 3.0 + nc.y * 17.0));
+    vec4 rn = vec4(0.5 + 0.3 * sin(along * 2.0 + across * 0.8), 0.5, 0.5 + 0.4 * sin(along * 5.0 - across * 1.3), 0.5 + 0.4 * sin(along * 3.0 + across * 0.9));
     float bed = across + 0.1 * sin(along) + 0.04 * sin(along * 3.0 + 1.3);
     float strata = 0.5 + 0.5 * sin(bed * 8.8);
   #endif
@@ -145,18 +145,23 @@ void main() {
   rock = mix(rock, roof, isCeiling);
   rock *= 1.0 - 0.6 * (1.0 - smoothstep(0.015, 0.06, rn.g)) * detail;
   float moss = max(1.0 - smoothstep(0.2, 1.2, hM + 1.1 * (rn.r - 0.5)), smoothstep(0.45, 0.7, fract(bed * 0.7)) * (1.0 - ledge) * smoothstep(0.42, 0.58, rn.r));
-  moss = mix(moss, smoothstep(0.52, 0.68, rn.r), isCeiling);
-  rock = mix(rock, uMoss * (0.5 + 0.9 * rn.b), moss * 0.75);
+  moss = mix(moss, smoothstep(0.5, 0.78, rn.r), isCeiling);
+  // (soft in the dark upper rock, where hard flecks of it read as confetti)
+  rock = mix(rock, uMoss * (0.5 + 0.9 * rn.b), moss * mix(0.75, 0.4, smoothstep(0.3, 0.9, mix(vv, 1.0, isCeiling))));
   float seamAt = span * 0.5 + (0.16 * span + 0.5 * isCeiling) * (sin(along) + 0.45 * sin(along * 3.0 + 1.3)) + 0.9 * (rn.r - 0.5);
   float seamD = abs(across - seamAt);
   float breathe = mix(0.8, 0.62 + 0.38 * sin(TAU * (uTime * 0.2 + q.x * 0.125)), uMotion);
   float broken = smoothstep(0.22, 0.42, rn.a);
   vec3 seamCol = mix(sideGlow, mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(along)), isCeiling);
-  emit += seamCol * (line(seamD, 0.035, hW) * 0.8 * broken + exp(-seamD * 2.4) * 0.13) * breathe * isShell * hasQuad;
+  // (the rim of a cave mouth is narrow rock: the seam only glints in it, the light there is moss and crystal)
+  float seamK = 0.25 + 0.75 * smoothstep(1.6, 2.6, span);
+  emit += seamCol * (line(seamD, 0.035, hW) * 0.8 * broken + exp(-seamD * 2.4) * 0.13) * breathe * seamK * isShell * hasQuad;
   // uneven patches of moss that gives its own light, a few metres across, mostly high up where
   // the rock is dark
-  float glowPatch = smoothstep(0.6, 0.74, rn.b) * smoothstep(0.4, 0.62, rn.a) * smoothstep(0.2, 0.7, mix(vv, 1.0, isCeiling));
-  emit += mix(seamCol, uMoss * 4.0, 0.45) * glowPatch * (0.16 + 0.2 * rn.r) * breathe * isShell * hasQuad;
+  #if SURF_TIER >= 1
+    float glowPatch = smoothstep(0.6, 0.74, rn.b) * smoothstep(0.4, 0.62, rn.a) * smoothstep(0.2, 0.7, mix(vv, 1.0, isCeiling));
+    emit += mix(seamCol, uMoss * 4.0, 0.45) * glowPatch * (0.16 + 0.2 * rn.r) * breathe * isShell * hasQuad;
+  #endif
   // the barrier is grown, not built: bark and stone, moss along its top under the light
   vec3 bark = mix(vec3(0.02, 0.046, 0.068), vec3(0.036, 0.105, 0.07), rn.a) * (0.75 + 0.5 * rn.r) * barrierShade;
   float mossTop = smoothstep(0.66, 0.84, vv + 0.3 * (rn.r - 0.5)) * smoothstep(0.3, 0.55, rn.b);
