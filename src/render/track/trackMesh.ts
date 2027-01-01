@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'three';
 import type { IWorld } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
+import type { Quality } from '@/core/types';
 import type { ThemePalette } from '../core/palette';
 import { buildTrackGeometry, type TrackGeometry } from './geometry';
 import { createHazardVisuals, type HazardVisuals } from './hazards';
@@ -32,7 +33,19 @@ export function toGeometry(data: MeshData, kind: 'road' | 'lit' | 'flat'): Buffe
   return g;
 }
 
-export function createTrackVisual(track: TrackRuntime, pal: ThemePalette): TrackVisual {
+/** What the track's materials may take from the race around them. */
+export interface TrackVisualOptions {
+  reducedMotion?: boolean;
+  /** Sky colours for reflections on the road (sRGB hex). */
+  sky?: { top: number; horizon: number };
+}
+
+export function createTrackVisual(
+  track: TrackRuntime,
+  pal: ThemePalette,
+  _quality: Quality = 'medium',
+  _options: TrackVisualOptions = {},
+): TrackVisual {
   const group = new Group();
   group.name = 'track';
   const data: TrackGeometry = buildTrackGeometry(track, pal);

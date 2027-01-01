@@ -52,7 +52,10 @@ export function createRaceScene(o: RaceSceneOptions): SceneContent {
   const sun = new DirectionalLight(pal.sun, pal.sunIntensity);
   sun.position.set(pal.sunDir[0], pal.sunDir[1], pal.sunDir[2]);
 
-  const trackVisual: TrackVisual = createTrackVisual(track, pal);
+  const trackVisual: TrackVisual = createTrackVisual(track, pal, quality, {
+    reducedMotion: o.reducedMotion,
+    sky: themed ? { top: scenery.sky.top, horizon: scenery.sky.horizon } : undefined,
+  });
   const karts: KartLayer = createKartLayer(world, localKart, quality);
   scene.add(sky.group, hemi, sun, trackVisual.group, scenery.group, karts.group);
   const effects: Effects = createEffects(scene, quality, o.reducedMotion);

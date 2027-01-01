@@ -4,7 +4,31 @@ A sci-fi kart racer for the browser: eight hover-karts, three laps, drift boosts
 
 **Play:** https://mkrisztian27.github.io/racing/
 
-> **Work in progress.** The game is being built. The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebula-dash-design.md).
+The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebula-dash-design.md), and the build plan with its status log in [docs/superpowers/plans](docs/superpowers/plans/2027-01-01-nebula-dash-plan.md).
+
+## How to play
+
+1. Open the link, type a name and pick a pilot.
+2. **Play solo** for a race against seven computer drivers, or **Race with friends**: you get a room and a link. Send the link in any chat. Whoever opens it is in the room; the host presses **Start race**. Empty seats are driven by the computer.
+3. Three laps. Hold **drift** through a corner until the sparks change colour, then let go for a boost. Drive through the glowing boxes for items: the further back you are, the better they get.
+
+| You have | Steer                 | Go / brake                                 | Drift               | Use item           | Look back | Pause         |
+| -------- | --------------------- | ------------------------------------------ | ------------------- | ------------------ | --------- | ------------- |
+| Keyboard | `←` `→` or `A` `D`    | `↑` / `↓` or `W` / `S`                     | `Shift` or `Space`  | `E` or `Enter`     | `Q`       | `Esc` or `P`  |
+| Phone    | Slide your left thumb | Goes by itself; **Brake** button           | **Drift** button    | **Item** button    |           | **II** button |
+| Gamepad  | Left stick or D-pad   | `A` or right trigger / `B` or left trigger | `X` or right bumper | `Y` or left bumper |           | `Start`       |
+
+A phone works upright or sideways. Settings has three ways to steer by touch (slide pad, buttons or tilt), steering help, picture quality, music and effects volume, and reduced motion.
+
+**What is in it**
+
+- **Three tracks, each harder than the last:** Neon Heights (rain-slick city streets with an underpass, a spiral ramp and a rooftop leap), Halo Station (through an airlock, round the inside of a ring in orbit and out across the hull) and Glowmoss Canyon (an alien jungle with giant stems to dodge, a crystal canyon and a cave behind a waterfall).
+- **Nine items:** Turbo Cell, Triple Turbo, Zap Bolt, Seeker, Grav Mine, Bubble Shield, Shock Pulse, Comet Strike and Warp Drive.
+- **Eight pilots** in three weight classes, **three speed classes** and **three levels** of computer driver.
+- **Nebula Cup:** all three tracks for points, with an **upgrade draft** between races. The last-placed racer picks first from a row of upgrades that stay on their kart for the rest of the cup.
+- **A generated cinematic score** that lifts on the final lap. Every model, texture and sound is made by code: the project has no asset files.
+
+**Playing together.** The game is a static page. Players' browsers connect directly to each other (WebRTC), found through the free public PeerJS service; there is no game server and no account. On some networks (strict company or school Wi-Fi, some mobile carriers) a direct connection is not possible, and the join card says so. If your page reloads or your phone sleeps, open the same link again to get your kart back (a computer driver keeps it moving meanwhile).
 
 ## Run it on your own machine
 
@@ -28,17 +52,20 @@ npm run format     # format everything with Prettier
   npm i --no-save playwright && npx playwright install chromium
   ```
 
-  | Command                            | What it checks                                                                              |
-  | ---------------------------------- | ------------------------------------------------------------------------------------------- |
-  | `npm run e2e`                      | The home screen boots at laptop and phone sizes, draws, and finds all of its files.         |
-  | `node e2e/solo-race.cjs [track]`   | A whole one-lap solo race driven by the computer, drawing off: places, times, no errors.    |
-  | `node e2e/solo-keyboard.cjs`       | Menus, driving with the keyboard, pause, resume, a hidden page, restart, quit.              |
-  | `node e2e/solo-render.cjs [track]` | A race with drawing on at three screen sizes. Look at the pictures it saves in `e2e/out/`.  |
-  | `node e2e/solo-errors.cjs`         | An error, a rejected promise and lost graphics each put up the "Something went wrong" card. |
-  | `node e2e/solo-hidden-loop.cjs`    | The game loop keeps its rate from a worker timer while the page is hidden.                  |
-  | `node e2e/flow-solo.cjs`           | Five rounds of home → setup → race → results → home by real clicks; nothing piles up.       |
-  | `node e2e/flow-cup.cjs`            | A whole Nebula Cup: points, the upgrade draft, upgrades on the karts, the podium.           |
-  | `node e2e/flow-robust.cjs`         | Saved settings and damaged saves, no storage, a hidden page, a failing frame, URL switches. |
+  | Command                            | What it checks                                                                                |
+  | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+  | `npm run e2e`                      | The home screen boots at laptop and phone sizes, draws, and finds all of its files.           |
+  | `node e2e/solo-race.cjs [track]`   | A whole one-lap solo race driven by the computer, drawing off: places, times, no errors.      |
+  | `node e2e/solo-keyboard.cjs`       | Menus, driving with the keyboard, pause, resume, a hidden page, restart, quit.                |
+  | `node e2e/solo-render.cjs [track]` | A race with drawing on at three screen sizes. Look at the pictures it saves in `e2e/out/`.    |
+  | `node e2e/solo-errors.cjs`         | An error, a rejected promise and lost graphics each put up the "Something went wrong" card.   |
+  | `node e2e/solo-hidden-loop.cjs`    | The game loop keeps its rate from a worker timer while the page is hidden.                    |
+  | `node e2e/flow-solo.cjs`           | Five rounds of home → setup → race → results → home by real clicks; nothing piles up.         |
+  | `node e2e/flow-cup.cjs`            | A whole Nebula Cup: points, the upgrade draft, upgrades on the karts, the podium.             |
+  | `node e2e/flow-robust.cjs`         | Saved settings and damaged saves, no storage, a hidden page, a failing frame, URL switches.   |
+  | `node e2e/multiplayer.cjs local`   | Host and guest in one browser: lobby, share link, race, same results on both.                 |
+  | `node e2e/multiplayer.cjs peer`    | The same through the public PeerJS service (add `--url=<site>` to test the live site).        |
+  | `node e2e/tour.cjs laptop alien`   | Plays a race by real clicks and saves pictures (`phone`, `portrait`, `quality=high`, `race`). |
 
   The two `flow-` races run in real time with the computer driving: about five minutes each.
 
