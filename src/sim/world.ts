@@ -40,7 +40,7 @@ import {
 } from '@/core/sim';
 import { makeFrame, type TrackRuntime } from '@/core/track';
 import type { ItemId, KartControl } from '@/core/types';
-import { aiInput } from './ai';
+import { aiInput, prepareDrivers } from './ai';
 import { applyHazardEvent, stepHazards } from './hazards';
 import { applyItemEvent, stepItems } from './items';
 import { collideKarts, stepKart } from './kart';
@@ -361,5 +361,8 @@ export class World implements IWorld {
 }
 
 export function createWorld(setup: RaceSetup, track: TrackRuntime): World {
+  // Any kart may end up with a computer driver (a player who leaves hands theirs over), and the
+  // race must not hitch when one does: the drivers' reading of the track is part of set-up.
+  prepareDrivers(track, setup.speed);
   return new World(setup, track);
 }
