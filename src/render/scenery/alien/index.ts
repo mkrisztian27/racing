@@ -136,7 +136,7 @@ function riverFrom(track: TrackRuntime): (RiverCut & { place: Place }) | null {
 
 export function buildAlienScenery(ctx: SceneryContext): Scenery {
   const { track, quality } = ctx;
-  const density = quality === 'low' ? 0.4 : quality === 'medium' ? 0.58 : 1;
+  const density = quality === 'low' ? 0.43 : quality === 'medium' ? 0.58 : 1;
   const detail = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
   const seed = track.def.scenery.seed;
   const rng = new Rng(seed);
@@ -228,11 +228,11 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     if (rb.index === 0) continue;
     const crag = buildCrag(info, rb, seed, b.lit);
     // the rough ground before and inside the mouth: rubble down both sides where there is room
-    const scree: RoadPlace[] = [];
-    for (let i = 0; i < rb.n; i += 2) {
+    const scree: Array<{ place: RoadPlace; side: number }> = [];
+    for (let i = 0; i < rb.n; i++) {
       if ((rb.surface[i]! & SURF_ROUGH) === 0 || isTunnel(rb, i)) continue;
-      if (info.freeWidth(rb.index, i, -1, 6, 1) < 4.5 || info.freeWidth(rb.index, i, 1, 6, 1) < 4.5) continue;
-      scree.push(samplePlace(rb, i));
+      for (const side of [-1, 1])
+        if (info.freeWidth(rb.index, i, side, 7, 1) >= 5.5) scree.push({ place: samplePlace(rb, i), side });
     }
     caveDressing(dress, scree, crag.front && !hasFall ? samplePlace(rb, crag.front.sample) : null, setRng);
     if (!crag.front || hasFall) continue;
@@ -241,6 +241,7 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     const top = Math.min(fallProp ? num(fallProp, 'height', 26) : 24, crag.front.height * 0.96);
     const half = (fallProp ? num(fallProp, 'width', 14) : 14) / 2;
     const reach = face.halfWidth + 2;
+    const DOOR = 2.6;
     const left = Math.min(half, crag.front.leftWidth * 0.8);
     const right = Math.min(half, crag.front.rightWidth * 0.8);
     // several streams of different heights, tallest in the middle: a ragged lip, not a billboard
@@ -255,7 +256,8 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
       const foot = offsetPlace(face, (side * (reach + outer)) / 2, 1, 0);
       if (outer - reach < 1 || roadClearance(track, foot.pos.x, foot.pos.y, foot.pos.z, 12, 12) < 1.5)
         continue;
-      fallSheets.push(sheet(face, side * reach, side * outer, -6, 8, true, 0.95));
+      // a strip of bare dark rock is left beside the door: that is where the eyes are
+      if (outer - reach > DOOR + 1) fallSheets.push(sheet(face, side * (reach + DOOR), side * outer, -6, 8, true, 0.95));
       const pool = ground(offsetPlace(face, (side * (reach + outer)) / 2, 0, -1));
       foam(b, offsetPlace(pool, 0, 0.25, 0), (outer - reach) * 0.9);
       // spray where the water lands
@@ -415,6 +417,21 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     if (Math.abs(spot.pos.y - road.pos.y) > 4 || keepOut.some((k) => Math.hypot(spot.pos.x - k.x, spot.pos.z - k.z) < k.r + 4)) continue;
     finds[found++ % finds.length]!(dress, { ...spot, up: { x: 0, y: 1, z: 0 } }, setRng);
     keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 5 });
+  }
+  // the hairpins and the climb: a stand of tall crystal on the outside of each bend, to steer by
+  for (const name of ['hairpin1', 'climb', 'hairpin2', 'finalTurn']) {
+    const tag = track.tags.get(name);
+    if (!tag || tag.ribbon !== 0) continue;
+    const i = Math.round(tag.s / main.step) % main.n;
+    for (const side of [-1, 1]) {
+      if (info.inside(0, i, side) > 0.3 || info.freeWidth(0, i, side, 26, 4) < 18) continue;
+      const road = samplePlace(main, i);
+      const spot = ground(offsetPlace(road, side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + 12), 0, 0));
+      if (keepOut.some((k) => Math.hypot(spot.pos.x - k.x, spot.pos.z - k.z) < k.r + 6)) continue;
+      crystalSpire(b, { ...spot, up: { x: 0, y: 1, z: 0 } }, 1.25, setRng);
+      keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 7 });
+      break;
+    }
   }
   let islands = 0;
   for (let s = 80; s < main.length && islands < (detail === 0 ? 3 : 8); s += 120) {

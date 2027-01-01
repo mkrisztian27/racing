@@ -156,7 +156,7 @@ void main() {
   // a ring of light that runs out from where the karts are, through every plant it meets
   highp float ring = fract(t * S(0.23));
   float d = distance(origin.xz, cameraPosition.xz);
-  glow += step(0.01, code) * 0.9 * exp(-pow((d - ring * 95.0) * 0.11, 2.0)) * (1.0 - ring);
+  glow += min(code, 1.0) * 0.55 * exp(-pow((d - ring * 95.0) * 0.11, 2.0)) * (1.0 - ring);
   #endif
   #endif
   vGlow = glow * fade;
@@ -258,8 +258,8 @@ void main() {
   }
   #ifndef LOW
   // seams of crystal in the rock: thin beds that glow, and breathe slowly
-  float seam = smoothstep(0.93, 1.0, sin(vWp.y * 0.85 + vnoise(vWp.xz * 0.05) * 6.0));
-  col += vec3(0.75, 0.3, 1.0) * seam * steep * (0.5 + 0.3 * sin(uTime * W(0.8) + vWp.x * 0.05));
+  float seam = smoothstep(0.985, 1.0, sin(vWp.y * 0.85 + vnoise(vWp.xz * 0.05) * 6.0));
+  col += vec3(0.6, 0.25, 0.85) * seam * steep * (0.4 + 0.25 * sin(uTime * W(0.8) + vWp.x * 0.05));
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   col += uHaze * rim * 0.3;
   // wet rock close to the water line catches the sky
@@ -316,11 +316,12 @@ void main() {
   streak = streak * 0.65 + 0.35 * vnoise(vec2(vUv.x * 6.5, vUv.y * 0.6 + fallT * S(3.1)));
   #endif
   float k = smoothstep(0.38, 0.8, streak);
-  vec3 col = mix(vec3(0.08, 0.42, 0.5), vec3(0.55, 0.9, 0.9), k);
+  // kept under 1.0: a fall is a big surface and must not feed the bloom; only the foam does
+  vec3 col = mix(vec3(0.05, 0.3, 0.38), vec3(0.4, 0.72, 0.74), k);
   float h = vCol.r;
   // foam: the lip where it breaks over the edge and the foot where it lands
   float foam = smoothstep(0.86, 1.0, h + 0.1 * streak) + smoothstep(0.2, 0.0, h - 0.12 * streak);
-  col = mix(col, vec3(1.0, 1.12, 1.08), clamp(foam, 0.0, 1.0));
+  col = mix(col, vec3(0.92, 1.04, 1.0), clamp(foam, 0.0, 1.0));
   float alpha = (0.5 + 0.5 * k + foam) * vCol.g;
   col = mix(col, uHaze, vHaze);
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));

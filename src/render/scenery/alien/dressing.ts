@@ -324,41 +324,51 @@ export function canyonDressing(o: Dress, anchors: readonly CliffAnchor[], rng: R
  * crystal veins at the opening, eyes that blink in the dark, and a shaft of light with pollen in it.
  * `places` are road places along the rough stretch, in driving order; `mouth` is where the roof begins.
  */
-export function caveDressing(o: Dress, places: readonly RoadPlace[], mouth: RoadPlace | null, rng: Rng): void {
-  for (const p of places) {
-    for (const side of [-1, 1]) {
-      const edge = p.halfWidth + (side < 0 ? p.shoulderL : p.shoulderR);
-      // scree: a bank of broken stone against the wall, biggest at the back
-      const n = o.detail === 0 ? 2 : 4;
-      for (let j = 0; j < n; j++) {
-        const s = rng.range(0.35, 0.8) * (1 + j * 0.25);
-        o.lit.add(
-          new IcosahedronGeometry(s, 0),
-          { c: 0x3a3450, c2: 0x8a7a70, mottle: 0.2, ao: 0.3 },
-          xf(p, side * (edge + 1.0 + j * 0.75 + rng.range(0, 0.5)), s * 0.3 - 0.2, rng.range(-1.2, 1.2), 1, rng.range(0.6, 0.9), 1, rng.range(0, 3), rng.range(-0.4, 0.4)),
-        );
-      }
+export function caveDressing(
+  o: Dress,
+  places: ReadonlyArray<{ place: RoadPlace; side: number }>,
+  mouth: RoadPlace | null,
+  rng: Rng,
+): void {
+  for (const { place: p, side } of places) {
+    const edge = p.halfWidth + (side < 0 ? p.shoulderL : p.shoulderR);
+    // scree: a bank of broken stone piled against the outside of the wall, bigger and higher at the back
+    const n = o.detail === 0 ? 2 : 4;
+    for (let j = 0; j < n; j++) {
+      const s = rng.range(0.55, 0.95) * (1 + j * 0.3);
+      o.lit.add(
+        new IcosahedronGeometry(s, 0),
+        { c: 0x4a3f58, c2: 0xa08c78, mottle: 0.22, ao: 0.3 },
+        xf(p, side * (edge + 1.1 + j * 0.85 + rng.range(0, 0.5)), 0.5 + j * 0.42 + s * 0.2, rng.range(-0.9, 0.9), 1, rng.range(0.65, 0.95), 1, rng.range(0, 3), rng.range(-0.4, 0.4)),
+      );
     }
+    // here and there a shard of crystal has come down with the rock
+    if (rng.chance(0.3))
+      o.glow.add(
+        new ConeGeometry(0.28, 1.5, 5),
+        { c: 0x6a4aa8, c2: C.violet, gain: GLOW, facet: 0.5, fx: 1 },
+        xf(p, side * (edge + 1.6), 1.5, rng.range(-0.8, 0.8), 1, 1, 1, 0, rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)),
+      );
   }
   if (!mouth) return;
   for (const side of [-1, 1]) {
-    const edge = mouth.halfWidth + 2.4;
+    const edge = mouth.halfWidth + 2.3;
     // stalagmites flanking the opening, and veins of crystal running up the rock beside it
     for (let j = 0; j < 3; j++) {
       const h = rng.range(1.6, 3.6);
       o.lit.add(
         new ConeGeometry(0.55 + h * 0.1, h, 6),
         { c: 0x3a3450, c2: 0x9a90b8, ao: 0.4 },
-        xf(mouth, side * (edge + j * 1.1), h / 2 - 0.3, -2.5 - j * 0.8, 1, 1, 1, 0, rng.range(-0.1, 0.1), rng.range(-0.1, 0.1)),
+        xf(mouth, side * (edge + 0.5 + j * 0.8), h / 2 - 0.3, -2.4 - j * 0.5, 1, 1, 1, 0, rng.range(-0.1, 0.1), rng.range(-0.1, 0.1)),
       );
     }
     o.glow.add(
       tubeGeometry(
         pts(mouth, [
-          [side * (edge + 0.6), 0.2, -1.2],
-          [side * (edge + 1.0), 3.0, -1.5],
-          [side * (edge + 0.2), 6.0, -1.3],
-          [side * (edge - 1.6), 8.6, -1.3],
+          [side * (edge + 0.5), 0.2, -0.5],
+          [side * (edge + 1.5), 3.0, -0.5],
+          [side * (edge + 0.7), 6.0, -0.5],
+          [side * (edge + 1.8), 8.2, -0.5],
         ]),
         () => 0.12,
         3,
@@ -366,14 +376,15 @@ export function caveDressing(o: Dress, places: readonly RoadPlace[], mouth: Road
       { c: C.violet, c2: C.cyan, gain: GLOW, fx: (t) => 2 + 0.99 * t },
     );
     // eyes in the dark either side of the opening: they blink, never together
-    for (let j = 0; j < (o.detail === 0 ? 1 : 2); j++) {
-      const d = side * (edge + 1.8 + j * 1.6);
-      const h = 1.2 + j * 1.9 + rng.range(0, 0.6);
-      for (const e of [-0.22, 0.22]) {
+    for (let j = 0; j < (o.detail === 0 ? 2 : 3); j++) {
+      const d = side * (edge + 0.7 + ((j * 0.9) % 1.5));
+      const h = 1.7 + j * 1.7 + rng.range(0, 0.5);
+      const blink = 4 + rng.range(0.05, 0.9);
+      for (const e of [-0.24, 0.24]) {
         o.glow.add(
-          new SphereGeometry(0.13, 5, 4),
-          { c: j === 0 ? C.amber : C.green, gain: GLOW * 1.2, fx: 4 + rng.range(0.05, 0.9) },
-          xf(mouth, d + e, h, 0.8, 1, 1.25, 0.5),
+          new SphereGeometry(0.16, 5, 4),
+          { c: j === 1 ? C.green : C.amber, gain: GLOW * 1.2, fx: blink },
+          xf(mouth, d + e, h, -0.35, 1, 1.25, 0.5),
         );
       }
     }

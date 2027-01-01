@@ -254,7 +254,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].crystals * density * (detail === 0 ? 0.55 : 1))) continue;
+    if (!rng.chance(ZONES[zone].crystals * density * (detail === 0 ? 0.45 : 1))) continue;
     const inside = insideOf(spot);
     // side shards lean out of the cluster: keep even their tips well short of the road
     const big = Math.min(
@@ -299,7 +299,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].ferns * density * [0.8, 0.62, 0.55][detail]!)) continue;
+    if (!rng.chance(ZONES[zone].ferns * density * [0.6, 0.62, 0.55][detail]!)) continue;
     // fronds spread about 1.8 m per unit of size: they stop short of the wall
     const s = Math.min(rng.range(0.7, 1.5), (spot.offset - 1.3) / 1.8);
     if (s < 0.5 || !fits(spot, ground(spot), 3, 1.8 * s + 1.2)) continue;
@@ -370,7 +370,7 @@ export function buildFlora(o: FloraOptions): Flora {
 
   // ---- ground cover: tufts of glowing grass right up to the wall, so the ground is never bare ----
   const tufts = bucket();
-  const maxTufts = [290, 400, 600][detail]!;
+  const maxTufts = [190, 400, 600][detail]!;
   for (const spot of scatterAlongRoad(track, rng, {
     spacing: detail === 0 ? 5.6 : detail === 1 ? 4.2 : 2.7,
     minOffset: 0.9,
@@ -472,7 +472,7 @@ export function buildFlora(o: FloraOptions): Flora {
   })) {
     const zone = zoneOf(spot);
     if (zone === 'bridge' || zone === 'canyon' || zone === 'geysers' || insideOf(spot) > 0.3) continue;
-    const herd = detail === 2 ? 4 + rng.int(2) : 3;
+    const herd = detail === 2 ? 4 + rng.int(2) : detail === 1 ? 3 : 2;
     for (let j = 0; j < herd; j++) {
       const a = rng.range(0, 6.28);
       const d = rng.range(0, 4.5);
@@ -533,7 +533,7 @@ export function buildFlora(o: FloraOptions): Flora {
     const speed = rng.range(0.5, 0.8) * (rng.chance(0.5) ? 1 : -1);
     const hue = rng.pick([C.cyan, C.amber, C.pink]);
     // the flock circles at this height: keep the whole circle clear of any road near that level
-    if (roadClearance(track, spot.pos.x, height, spot.pos.z, 8, 6) < radius * 1.2 + 5) continue;
+    if (roadClearance(track, spot.pos.x, height, spot.pos.z, 11, 8) < radius * 1.2 + 5) continue;
     for (let j = 0; j < n; j++) {
       const s = rng.range(0.7, 1.2);
       const m = new Matrix4().makeTranslation(

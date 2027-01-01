@@ -81,21 +81,22 @@ export function buildColossus(
   b.add(ball(), BELLY, ellipsoid(-side * 9 * k, 3 * k, -8 * k, 8 * k, 6 * k, 9 * k));
   b.add(ball(), BELLY, ellipsoid(-side * 8 * k, 3 * k, 13 * k, 8 * k, 6.5 * k, 8 * k));
   // neck and head, laid along the road towards the driver's way on, chin on the ground
-  const headX = -side * 17 * k;
-  const headZ = -42 * k;
+  // the neck curls round towards the road, so the head rests where the karts pass close by it
+  const headX = -side * 23 * k;
+  const headZ = -27 * k;
   b.add(
     tubeGeometry(
       [
         0,
         12 * k,
-        -16 * k,
-        -side * 4 * k,
+        -14 * k,
+        -side * 7 * k,
         12 * k,
-        -26 * k,
-        -side * 11 * k,
+        -21 * k,
+        -side * 15 * k,
         8 * k,
-        -34 * k,
-        headX,
+        -24 * k,
+        headX + side * 1.5 * k,
         4.5 * k,
         headZ + 2 * k,
       ],
@@ -196,7 +197,7 @@ export function buildColossus(
 
   // the tail: a chain of segments along a curve from the rump, over the arch, down to the hazard
   const seg = new Batch();
-  seg.add(new SphereGeometry(1, 8, 5), SKIN, new Matrix4().makeScale(1, 1.25, 1));
+  seg.add(new SphereGeometry(1, round > 10 ? 8 : 6, round > 10 ? 5 : 4), SKIN, new Matrix4().makeScale(1, 1.25, 1));
   seg.add(new TorusGeometry(0.97, 0.06, 3, 8), { c: C.cyan, gain: 1.2, fx: 1 }, new Matrix4().makeRotationX(HALF));
   const tail = new InstancedMesh(seg.geometry()!, material, TAIL_SEGMENTS);
   tail.name = 'colossusTail';

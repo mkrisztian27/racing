@@ -3,6 +3,7 @@
 //   node e2e/scenery-alien.cjs              every shot, every variant
 //   node e2e/scenery-alien.cjs canyon tail  only shots whose name contains one of the words
 //   QUICK=1 node e2e/scenery-alien.cjs      only the 1280x720 high-quality variant of each shot
+//   VARIANT=low,phone node e2e/...          only these variants (high, low, phone)
 // Pictures land in e2e/out/scenery-alien-<name>-<variant>.png.
 
 'use strict';
@@ -29,8 +30,8 @@ const SHOTS = [
   { name: 'waterfall', query: 's=598', variants: ['high', 'phone'] }, // [waterfall] 617
   { name: 'valley', query: 's=690', variants: ['high'] }, // [valley] 714
   // karts that take the cave skip main-road distances 611-797: the tail shot starts beyond it
-  { name: 'colossus', query: 's=770', variants: ['high', 'low'] }, // the sleeper, seen on the way in
-  { name: 'colossus-near', query: 's=803', variants: ['high'] },
+  { name: 'colossus', query: 's=752', variants: ['high', 'low'] }, // the sleeper, seen on the way in
+  { name: 'colossus-near', query: 's=772', variants: ['high'] },
   { name: 'tail', query: 's=832', variants: ['high', 'low', 'phone'] }, // [tail] 825
   { name: 'cave-mouth', query: 'rail=1&ribbon=1&s=6', variants: ['high', 'low'] }, // scree, eyes and the light shaft
   { name: 'bridge', query: 's=868', variants: ['high', 'low'] }, // [bridgeIn] 865
@@ -49,12 +50,14 @@ const SHOTS = [
 
 const words = process.argv.slice(2);
 const quick = process.env.QUICK === '1';
+const only = process.env.VARIANT ? process.env.VARIANT.split(',') : null;
 
 withPreview(async ({ open }) => {
   const worst = {};
   for (const shot of SHOTS) {
     if (words.length > 0 && !words.some((w) => shot.name.includes(w))) continue;
     for (const variant of quick ? ['high'] : shot.variants) {
+      if (only && !only.includes(variant)) continue;
       const { size, quality } = VARIANTS[variant];
       await open(`track=alien&hud=0&quality=${quality}&${shot.query}`, size, async (page, problems) => {
         const stats = await page.evaluate(() => ({ ...window.__rp.stats(), ...window.__rp.info() }));

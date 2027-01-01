@@ -103,7 +103,7 @@ export function giantCanopy(
   );
   b.glow.add(
     new SphereGeometry(R, 20, 6, 0, Math.PI * 2, 0, HALF_PI),
-    { c: C.pink, c2: 0xffffff, gain: 1.05, facet: 0.35, fx: 0.5 },
+    { c: C.pink, c2: 0xffffff, gain: 0.9, facet: 0.4, fx: 0.5 },
     xf(p, 0, 0.6, 0, 1, 0.5, 1),
   );
   b.glow.add(

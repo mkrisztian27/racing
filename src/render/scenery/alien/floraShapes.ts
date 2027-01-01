@@ -70,7 +70,8 @@ function striped(g: BufferGeometry, sectors: number, dark: number): BufferGeomet
 }
 
 const STEM: Paint = { c: 0x24484e, c2: 0xa8d0c4, gain: 0.85, facet: 0.5, ao: 0.5 };
-const CAP_GAIN = 1.3;
+// big surfaces stay under 1.0 so that they do not bloom; the small lights on them do
+const CAP_GAIN = 1.0;
 
 interface CapOptions {
   /** Radius of the rim and height of the dome above it. */
@@ -117,7 +118,7 @@ function cap(o: CapOptions, detail: number, bob: number): BufferGeometry[] {
           ],
           detail === 0 ? seg : seg * 2,
         ),
-        { c: WHITE, gain: GLOW, wind: bob, fx: 1 },
+        { c: WHITE, gain: 1.35, wind: bob, fx: 1 },
         0,
         y,
       ),
@@ -309,7 +310,7 @@ export function crystalGeometry(detail: number): BufferGeometry {
   const parts = [
     piece(
       new CylinderGeometry(0.44, 0.5, 2.0, 6, 1, true),
-      { c: 0x5c5c5c, c2: WHITE, gain: 1.3, facet: 0.7, fx: 0.8 },
+      { c: 0x5c5c5c, c2: WHITE, gain: 1.05, facet: 0.7, fx: 0.8 },
       0,
       1.0,
     ),
@@ -460,7 +461,7 @@ export function bulbTreeGeometry(detail: number): BufferGeometry {
     parts.push(
       piece(
         detail === 0 ? new IcosahedronGeometry(r, 0) : new SphereGeometry(r, detail === 2 ? 7 : 6, 4),
-        { c: 0x8a8a8a, c2: WHITE, gain: GLOW * 0.9, facet: 0.55, wind: 0.34, fx: 1 },
+        { c: 0x8a8a8a, c2: WHITE, gain: 1.3, facet: 0.55, wind: 0.34, fx: 1 },
         x,
         y,
         z,
@@ -496,7 +497,7 @@ export function trumpetGeometry(detail: number): BufferGeometry {
           ],
           seg,
         ),
-        { c: 0x707070, c2: WHITE, gain: GLOW, wind: (t) => t, fx: 1 },
+        { c: 0x707070, c2: WHITE, gain: 1.3, wind: (t) => t, fx: 1 },
         0,
         2.4,
         0,
@@ -581,7 +582,7 @@ export function flierGeometry(): BufferGeometry {
 
 /** A jelly balloon: a bell with a bright core and trailing threads (wind weight 1 = they do not pulse). */
 export function jellyGeometry(detail: number): BufferGeometry {
-  const seg = detail === 2 ? 10 : 7;
+  const seg = detail === 2 ? 10 : detail === 1 ? 7 : 6;
   const parts = [
     striped(
       piece(
@@ -602,7 +603,7 @@ export function jellyGeometry(detail: number): BufferGeometry {
     ),
     piece(new OctahedronGeometry(0.34, 0), { c: WHITE, gain: GLOW * 1.2, fx: 1 }, 0, 0.3, 0),
   ];
-  const threads = detail === 2 ? 5 : 3;
+  const threads = detail === 2 ? 5 : detail === 1 ? 3 : 2;
   for (let k = 0; k < threads; k++) {
     const a = (k / threads) * Math.PI * 2;
     const len = 1.4 + 0.8 * (k % 2);
