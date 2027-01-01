@@ -1,0 +1,122 @@
+/**
+ * One tick of one kart (design §8.3, §18.3): where am I on the track → drive in the local frame →
+ * move → edges → ground. The pieces live next door: drive.ts (steering, grip, drift, speed),
+ * surface.ts (walls, floor, landing) and special.ts (grid, rescue, warp, start, slipstream).
+ */
+import { addScaled, clamp, copy, damp, dot, normalize } from '@/core/math';
+import type { KartState } from '@/core/sim';
+import { makeFrame, SURF_LAUNCH, SURF_ROUGH } from '@/core/track';
+import { rescueKart } from '../actions';
+import { KART } from '../tuning';
+import type { World } from '../world';
+import { driveAirborne, driveGrounded, updateDrift } from './drive';
+import { kartMemo, type KartMemo } from './memo';
+import {
+  decideStart,
+  hardReset,
+  holdOnGrid,
+  isSane,
+  stepRespawn,
+  stepWarp,
+  updateSlipstream,
+} from './special';
+import { applyEdges, applyGround, noteThrown } from './surface';
+
+const frame = makeFrame();
+
+/** A kart this far to the side of the whole track is lost, whatever else is going on. */
+const LOST_DISTANCE = 60;
+
+function tick(t: number, dt: number): number {
+  return Number.isFinite(t) && t > dt ? t - dt : 0;
+}
+
+/** Counts down the timers this module owns (see actions.ts). respawnT is counted by the rescue flight. */
+function tickTimers(k: KartState, m: KartMemo, dt: number): void {
+  k.boostT = tick(k.boostT, dt);
+  if (k.boostT <= 0) k.boostMul = 1;
+  k.spinT = tick(k.spinT, dt);
+  k.invulnT = tick(k.invulnT, dt);
+  k.stallT = tick(k.stallT, dt);
+  k.warpT = tick(k.warpT, dt);
+  k.hopT = tick(k.hopT, dt);
+  m.trickT = tick(m.trickT, dt);
+  m.wallCd = tick(m.wallCd, dt);
+  m.bumpCd = tick(m.bumpCd, dt);
+}
+
+/** Rescues a kart that is going nowhere although its driver is trying. */
+function watchStuck(world: World, k: KartState, m: KartMemo, dt: number): void {
+  const trying = k.input.throttle > 0.5 && k.input.brake < 0.1 && k.spinT <= 0 && k.stallT <= 0;
+  if (world.phase === 'racing' && trying && Math.abs(k.speed) < KART.stuckSpeed) {
+    m.stuckT += dt;
+    if (m.stuckT >= KART.stuckTime) {
+      m.stuckT = 0;
+      rescueKart(world, k);
+    }
+  } else {
+    m.stuckT = 0;
+  }
+}
+
+/** Advances one owned kart ('local' or 'ai') by dt seconds using k.input. */
+export function stepKart(world: World, k: KartState, dt: number): void {
+  const track = world.track;
+  const m = kartMemo(world, k);
+  dt = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.05);
+  if (!isSane(k)) hardReset(world, k, m);
+  tickTimers(k, m, dt);
+
+  if (k.respawnT > 0) {
+    stepRespawn(world, k, m, dt);
+    return;
+  }
+  m.carrying = false;
+  if (world.phase === 'countdown') {
+    holdOnGrid(world, k, m);
+    return;
+  }
+  if (!m.started) decideStart(world, k, m);
+  if (k.warpT > 0) {
+    stepWarp(world, k, m, dt);
+    return;
+  }
+
+  // Where am I? Everything below works in this frame: t forward, n up, r right.
+  track.resolve(k.pos, k.at, k.at);
+  let f = track.frameAt(k.at.ribbon, k.at.s, frame);
+  if (m.wasGrounded && !k.grounded) noteThrown(world, k, m);
+  const wasGrounded = k.grounded;
+  const hBefore = k.at.h;
+
+  updateDrift(world, k, m, dt);
+  if (wasGrounded) driveGrounded(world, k, f, dt, (f.surface & SURF_LAUNCH) === 0);
+  else driveAirborne(world, k, f, dt);
+
+  addScaled(k.pos, k.pos, k.vel, dt);
+  track.resolve(k.pos, k.at, k.at);
+  f = track.frameAt(k.at.ribbon, k.at.s, frame);
+  applyEdges(world, k, m, f, dt);
+  applyGround(world, k, m, f, wasGrounded, hBefore);
+
+  if (k.grounded) {
+    k.airTime = 0;
+    k.offroad = Math.abs(k.at.d) > f.halfWidth || (f.surface & SURF_ROUGH) !== 0;
+    k.up.x = damp(k.up.x, f.n.x, 15, dt);
+    k.up.y = damp(k.up.y, f.n.y, 15, dt);
+    k.up.z = damp(k.up.z, f.n.z, 15, dt);
+    normalize(k.up, k.up);
+    if (dot(k.up, f.n) < 0.2) copy(k.up, f.n);
+  } else {
+    k.airTime += dt;
+    k.offroad = false;
+    const lost = Math.abs(k.at.d) > f.halfWidth + LOST_DISTANCE || Math.abs(k.at.h) > LOST_DISTANCE;
+    if (k.at.h < -KART.fallDepth || k.airTime > KART.maxAirTime || lost) rescueKart(world, k);
+  }
+  k.speed = dot(k.vel, k.fwd);
+  m.wasGrounded = k.grounded;
+
+  updateSlipstream(world, k, dt);
+  watchStuck(world, k, m, dt);
+  if (!isSane(k)) hardReset(world, k, m);
+}
