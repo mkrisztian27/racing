@@ -11,7 +11,7 @@ import {
   type NetStatus,
   type RaceSettings,
 } from '@/core/net';
-import type { RaceResult, RaceSetup } from '@/core/sim';
+import type { IWorld, RaceResult, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
@@ -45,6 +45,18 @@ function sameStatus(a: NetStatus, b: NetStatus): boolean {
     a.rttMs === b.rttMs &&
     !!a.reforming === !!b.reforming
   );
+}
+
+/**
+ * A kart whose player was away when the race began is set up as a computer driver's. Once that
+ * player is back in the room it is a person's again: the race waits for them like for anyone else,
+ * and the HUD and the results name them as a person. Every device does this on the same news.
+ */
+function countReturnedPlayers(world: IWorld, room: LobbyState): void {
+  for (const k of world.karts) {
+    if (k.setup.human || k.finished) continue;
+    if (room.players.some((p) => p.id === k.setup.entrant && p.connected)) k.setup.human = true;
+  }
 }
 
 const hostOf = (room: LobbyState | null): string | null => room?.players.find((p) => p.host)?.id ?? null;
@@ -136,6 +148,7 @@ export function createSessions(shell: Shell): Sessions {
         shell.race !== null,
       ),
     });
+    if (shell.race && !shell.race.ended) countReturnedPlayers(shell.race.world, room);
     if (s.role === 'host') {
       // With friends in the room, the host's own address names it too: a reload or a stray Back
       // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
@@ -176,6 +189,7 @@ export function createSessions(shell: Shell): Sessions {
     try {
       track = shell.trackFor(setup.trackId);
       const world = createWorld(setup, track);
+      countReturnedPlayers(world, s.room);
       controls.forEach((control, kart) => world.setControl(kart, control));
       const kart = world.karts[myKart] ? myKart : -1;
       runner = new RaceRunner(world, track, setup, kart, {
