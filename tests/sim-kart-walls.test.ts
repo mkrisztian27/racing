@@ -97,10 +97,39 @@ describe('the nose swing along a wall', () => {
 
   it('leaves a kart that really is driving the wrong way pointing the way it drives', () => {
     const world = skipCountdown(makeWorld(track));
-    const k = placeKart(world, 0, { s: 60, d: 7, angle: (160 * Math.PI) / 180, speed: 25 });
+    // it has been going back up the middle of the track for a while before it drifts into the wall
+    const k = placeKart(world, 0, { s: 160, d: 0, angle: Math.PI, speed: 20 });
     world.setInput(0, input({ throttle: 1 }));
+    run(world, seconds(3.2));
+    placeKart(world, 0, { s: k.at.s, d: 7, angle: (160 * Math.PI) / 180, speed: 25 });
     run(world, seconds(1));
     track.frameAt(k.at.ribbon, k.at.s, f);
     expect(dot(k.fwd, f.t)).toBeLessThan(-0.9);
+  });
+
+  it('turns a kart the racing way that has only just been turned round (a spin, a bounce) and noses into a wall', () => {
+    const world = skipCountdown(makeWorld(track));
+    const k = placeKart(world, 0, { s: 60, d: 7, angle: (160 * Math.PI) / 180, speed: 25 });
+    world.setInput(0, input({ throttle: 1 }));
+    run(world, seconds(1.5));
+    track.frameAt(k.at.ribbon, k.at.s, f);
+    expect(dot(k.fwd, f.t)).toBeGreaterThan(0.9);
+    expect(k.speed).toBeGreaterThan(5);
+  });
+
+  it('turns a kart round that has been getting nowhere: pedal down, grinding back up the track along a wall', () => {
+    const world = skipCountdown(makeWorld(track));
+    // facing back up the track at the right-hand wall, the wheel held into it (a child holding one side)
+    const k = placeKart(world, 0, { s: 160, d: 0, angle: Math.PI, speed: 20 });
+    world.setInput(0, input({ throttle: 1 }));
+    run(world, seconds(3.2));
+    placeKart(world, 0, { s: k.at.s, d: 7, angle: (160 * Math.PI) / 180, speed: 10 });
+    world.setInput(0, input({ throttle: 1, steer: -1 }));
+    let lowest = k.progress;
+    run(world, seconds(12), () => (lowest = Math.min(lowest, k.progress)));
+    track.frameAt(k.at.ribbon, k.at.s, f);
+    expect(dot(k.fwd, f.t)).toBeGreaterThan(0.9);
+    // it went back up the track for five seconds at most, and has been coming forward since
+    expect(k.progress).toBeGreaterThan(lowest + 40);
   });
 });

@@ -70,11 +70,18 @@ function hitWall(
   // Swing the nose along the wall so the kart scrapes past instead of grinding into it.
   const nose = dot(k.fwd, f.r) * side;
   if (nose > 1e-3) {
-    const turn = Math.min(Math.asin(Math.min(1, nose)), KART.wallAlign * dt);
+    const square = Math.asin(Math.min(1, nose));
+    const facing = dot(k.fwd, f.t);
     // A nose a little past square still belongs to a kart going the racing way: swinging it on
-    // round would beat the steering and send the kart off backwards along the wall.
-    const along = dot(k.fwd, f.t) >= KART.wallReverse ? 1 : -1;
-    rotateAround(k.fwd, k.fwd, f.n, side * along * turn);
+    // round would beat the steering and send the kart off backwards along the wall. A kart that
+    // has only just come to point back up the track (spun, bounced, or circling between the
+    // walls on full lock) did not choose to, and one that has been getting nowhere with the pedal
+    // down is lost: both are turned the racing way too. The wall is their guide.
+    const along =
+      facing >= KART.wallReverse || m.backT < KART.wallBackTime || m.lostT >= KART.wallLost ? 1 : -1;
+    // (Turning a nose that points back up the track to the racing way goes round through square.)
+    const toGo = along > 0 && facing < 0 ? Math.PI - square : square;
+    rotateAround(k.fwd, k.fwd, f.n, side * along * Math.min(toGo, KART.wallAlign * dt));
     normalize(k.fwd, k.fwd);
   }
 }

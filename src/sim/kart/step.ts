@@ -7,8 +7,8 @@ import { addScaled, clamp, copy, damp, distanceSq, dot, normalize, wrapDelta } f
 import type { KartState } from '@/core/sim';
 import { makeFrame, SURF_LAUNCH, SURF_ROUGH } from '@/core/track';
 import { rescueKart } from '../actions';
-import { setBackSafePlace, setSafePlacePast } from '../race';
-import { KART } from '../tuning';
+import { setBackSafePlace, setSafePlaceOver, setSafePlacePast } from '../race';
+import { KART, RACE } from '../tuning';
 import type { World } from '../world';
 import { driveAirborne, driveGrounded, updateDrift } from './drive';
 import { kartMemo, type KartMemo } from './memo';
@@ -92,6 +92,42 @@ function watchStuck(world: World, k: KartState, m: KartMemo, dt: number): void {
   rescueKart(world, k);
 }
 
+/**
+ * How long the kart has pointed back up the track, and how long the driver has been trying (pedal
+ * down) without reaching ground the kart had not reached before. The walls use both: see hitWall().
+ */
+function watchLost(world: World, k: KartState, m: KartMemo, dt: number): void {
+  const f = world.track.frameAt(k.at.ribbon, k.at.s, frame);
+  m.backT = dot(k.fwd, f.t) < 0 ? m.backT + dt : 0;
+  if (k.progress > m.lostBest + 0.5 || world.phase !== 'racing') {
+    m.lostBest = Math.max(m.lostBest, k.progress);
+    m.lostT = 0;
+  } else if (k.input.throttle > 0.5 && k.input.brake < 0.1 && k.spinT <= 0 && k.respawnT <= 0) {
+    m.lostT += dt;
+  }
+}
+
+/**
+ * A kart that left the road is carried back to its last safe place. One that falls again at the
+ * same place straight afterwards is not handed the same edge a third time: it is set down beyond
+ * the stretch (whoever is driving: a child holding the wheel hard over must get round too).
+ */
+function rescueFallen(world: World, k: KartState, m: KartMemo): void {
+  if (k.respawnT > 0) return;
+  const here = Number.isFinite(k.at.s) ? world.track.mainS(k.at.ribbon, k.at.s) : NaN;
+  const again =
+    world.time - m.fallAt < RACE.fallRepeat &&
+    Math.abs(wrapDelta(here - m.fallS, world.track.length)) < RACE.fallNear;
+  m.fallAt = world.time;
+  if (Number.isFinite(here)) m.fallS = here;
+  if (again) {
+    setSafePlaceOver(world, k);
+    // the place it is carried to starts a new count
+    m.fallAt = -Infinity;
+  }
+  rescueKart(world, k);
+}
+
 /** Advances one owned kart ('local' or 'ai') by dt seconds using k.input. */
 export function stepKart(world: World, k: KartState, dt: number): void {
   const track = world.track;
@@ -144,12 +180,13 @@ export function stepKart(world: World, k: KartState, dt: number): void {
     k.airTime += dt;
     k.offroad = false;
     const lost = Math.abs(k.at.d) > f.halfWidth + LOST_DISTANCE || Math.abs(k.at.h) > LOST_DISTANCE;
-    if (k.at.h < -KART.fallDepth || k.airTime > KART.maxAirTime || lost) rescueKart(world, k);
+    if (k.at.h < -KART.fallDepth || k.airTime > KART.maxAirTime || lost) rescueFallen(world, k, m);
   }
   k.speed = dot(k.vel, k.fwd);
   m.wasGrounded = k.grounded;
 
   updateSlipstream(world, k, dt);
+  watchLost(world, k, m, dt);
   watchStuck(world, k, m, dt);
   if (!isSane(k)) hardReset(world, k, m);
 }

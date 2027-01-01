@@ -70,6 +70,13 @@ export const KART = {
   wallAlign: 8,
   /** The swing turns the nose to face back down the track only if it points further back than this (cosine). */
   wallReverse: -0.5,
+  /**
+   * … unless it has pointed back up the track for less than wallBackTime seconds (it was turned
+   * round, it did not turn round), or has had the pedal down for wallLost seconds without
+   * reaching new ground: then every wall it noses into turns it the racing way.
+   */
+  wallBackTime: 3,
+  wallLost: 5,
   /** Outward speed (m/s) below which touching a wall is a slide, not a hit; seconds between hits. */
   wallMinSpeed: 1,
   wallCooldown: 0.25,
@@ -179,6 +186,14 @@ export const RACE = {
   /** Seconds the remaining humans get after the first human finishes. */
   finishGrace: 40,
   /**
+   * The race nobody is driving any more: once every computer driver has finished and no human
+   * still racing has reached new ground for this long, it ends (everyone ranked by distance).
+   * Long enough for the slowest first-timer, who still gains ground every half-minute.
+   */
+  abandonTime: 90,
+  /** New ground is counted in steps of this many metres (a kart rocking on the spot gains none). */
+  groundStep: 2,
+  /**
    * A remote kart whose snapshots say "finished" for this long without its finish event having
    * arrived (lost in a reconnect) is counted as finished anyway.
    */
@@ -197,4 +212,17 @@ export const RACE = {
    */
   safeRunUp: 60,
   safeLookStep: 5,
+  /**
+   * A second fall within fallRepeat seconds and fallNear metres of the last one: the drone sets the
+   * kart down where the road has rails again, between fallOverMin and fallOverMax metres further
+   * on (or, failing that, at the first fair place in that range). Nobody falls at one spot for ever.
+   */
+  fallRepeat: 15,
+  fallNear: 120,
+  fallOverMin: 10,
+  fallOverMax: 160,
+  /** … never with the hole of a jump or an open edge closer behind than this … */
+  fallOverClear: 20,
+  /** … and never with a pillar, gate, drone or vent within this distance ahead (half of it behind). */
+  fallOverHazard: 16,
 } as const;

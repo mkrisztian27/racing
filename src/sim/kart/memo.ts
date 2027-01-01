@@ -34,6 +34,14 @@ export interface KartMemo {
   /** Race time and lap distance of its last rescue for being stuck (a second one close by moves it on). */
   stuckAt: number;
   stuckS: number;
+  /** Seconds with the pedal down since the kart last reached new ground, and the furthest it has been. */
+  lostT: number;
+  lostBest: number;
+  /** Seconds the nose has pointed back up the track without a break. */
+  backT: number;
+  /** Race time and lap distance of its last fall off the road (a second one close by is carried over). */
+  fallAt: number;
+  fallS: number;
   /** Seconds left in which speed above the kart's own cap, picked up from a bump, bleeds off fast. */
   shoveT: number;
   /** The speed the kart had before that bump: what it may keep (and lose at the ordinary rate). */
@@ -68,6 +76,11 @@ export function kartMemo(world: World, k: KartState): KartMemo {
       stuckFrom: vec3(),
       stuckAt: -Infinity,
       stuckS: 0,
+      lostT: 0,
+      backT: 0,
+      lostBest: -Infinity,
+      fallAt: -Infinity,
+      fallS: 0,
       shoveT: 0,
       shoveKeep: 0,
       wasGrounded: k.grounded,

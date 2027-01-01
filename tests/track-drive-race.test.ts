@@ -62,9 +62,11 @@ describe('wrong-way warning', () => {
       const world = makeWorld(track, { karts: 1 });
       skipCountdown(world);
       const k = placeKart(world, 0, { s, angle: Math.PI, speed: 12 });
-      world.setInput(0, input({ throttle: 1 }));
       let seen = false;
       for (let i = 0; i < seconds(1.6) && !seen; i++) {
+        // keeps to the middle of the road on its way back up it (a kart that has only just been
+        // turned round and noses into a wall is turned the racing way again: see sim-kart-walls)
+        world.setInput(0, input({ throttle: 1, steer: Math.max(-1, Math.min(1, k.at.d * 0.5)) }));
         world.step();
         seen = k.wrongWay;
       }
