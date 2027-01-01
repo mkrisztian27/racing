@@ -242,7 +242,11 @@ export const SURF_GLASS = 32;
 /** A junction between two ribbons along a stretch of this ribbon's edge. */
 export interface RibbonLink {
   side: 'L' | 'R';
-  /** Stretch of THIS ribbon (metres). */
+  /**
+   * Stretch of THIS ribbon (metres) along which the two roads run together. Always from <= to;
+   * where a junction straddles the start of a closed ribbon they run below 0 or past its length,
+   * so compare with wrapDelta() rather than directly.
+   */
   from: number;
   to: number;
   /** Index of the other ribbon and roughly where on it this stretch lands. */
