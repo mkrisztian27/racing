@@ -27,11 +27,22 @@ export const homeScreen: ViewFactory = ({ actions, get }) => {
     actions.setOverlay('howto'),
   );
 
+  // The room this layout keeps free for the racer on the deck behind the menus: an empty box the
+  // backdrop looks up and fits the racer into (src/render/menu). Nothing is ever drawn in it here.
+  const hero = el('div', 'nd-home__hero');
+  hero.setAttribute('data-nd-hero-slot', '');
+  hero.setAttribute('aria-hidden', 'true');
+
   const root = el(
     'section',
     'nd-screen nd-home',
     el('header', 'nd-home__head', title, tagline),
-    el('div', 'nd-panel nd-home__profile', el('h2', 'nd-label', 'Your racer'), profile.el),
+    el(
+      'div',
+      'nd-home__side',
+      hero,
+      el('div', 'nd-panel nd-home__profile', el('h2', 'nd-label', 'Your racer'), profile.el),
+    ),
     el('div', 'nd-home__play', join, solo, friends),
     el('footer', 'nd-home__foot', settings, howto),
   );

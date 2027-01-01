@@ -3,20 +3,37 @@
 /* ---- home ------------------------------------------------------------------------------------ */
 
 .nd-home {
+  --stack: calc(var(--gap) + 4px);
   display: grid;
   grid-template-columns: minmax(0, 440px);
-  grid-template-areas: 'head' 'profile' 'play' 'foot';
+  /* The racer on the deck behind stands between the title and its card: that row takes the spare
+     height, up to a size where the racer does not grow any more. */
+  grid-template-rows: auto minmax(0, 46vh) auto auto auto;
+  grid-template-areas: 'head' 'hero' 'profile' 'play' 'foot';
   align-content: center;
   /* Smaller than anything supported: scroll from the top instead of losing the title above it. */
   align-content: safe center;
   overflow-y: auto;
   scrollbar-width: none;
+  align-items: stretch;
   justify-content: center;
-  gap: calc(var(--gap) + 4px);
+  gap: var(--stack);
 }
 .nd-home__head {
   grid-area: head;
   text-align: center;
+}
+/* One column: the card and the racer's room are rows of the screen like the rest. */
+.nd-home__side {
+  display: contents;
+}
+/* The racer's room (data-nd-hero-slot): always empty, the backdrop measures it. */
+.nd-home__hero {
+  grid-area: hero;
+  min-height: 0;
+  /* the gaps around it are room too */
+  margin: calc(6px - var(--stack)) 0;
+  pointer-events: none;
 }
 .nd-home__profile {
   grid-area: profile;
@@ -87,7 +104,9 @@
     display: none;
   }
   .nd-title {
-    font-size: clamp(40px, 13vw, 60px);
+    flex-direction: row;
+    justify-content: center;
+    font-size: clamp(30px, 11vw, 60px);
   }
   /* Arrived by a link: a third button is on the screen. */
   .nd-home--link .nd-tagline {
@@ -95,13 +114,12 @@
   }
 }
 @media (max-height: 620px) and (max-width: 479px), (min-height: 481px) and (max-height: 620px) and (max-width: 559px) {
-  .nd-title {
-    flex-direction: row;
-    justify-content: center;
-    font-size: clamp(30px, 10.5vw, 44px);
-  }
-  .nd-tagline {
+  .nd-tagline,
+  .nd-pilot-info__blurb {
     display: none;
+  }
+  .nd-pilot-info {
+    min-height: 0;
   }
   .nd-home__play > .nd-btn {
     min-height: 52px;
@@ -117,13 +135,39 @@
   }
 }
 
-/* Sideways phones and laptops: title and buttons on the left, the racer on the right. */
+/* Sideways phones and laptops: title and buttons on the left, the racer on the right: its card at
+   the top, the racer itself under it, down to the edge of the window. */
 @media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px), (min-width: 900px) and (min-height: 600px) {
   .nd-home {
     grid-template-columns: minmax(0, 340px) minmax(0, 360px);
-    grid-template-areas: 'head profile' 'play profile' 'foot profile';
-    align-items: center;
-    column-gap: 22px;
+    grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    grid-template-areas: '. side' 'head side' 'play side' 'foot side' '. side';
+    align-content: stretch;
+    gap: 0 22px;
+  }
+  .nd-home__play,
+  .nd-home__foot {
+    margin-top: var(--stack);
+  }
+  .nd-home__side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column-reverse;
+    min-width: 0;
+    min-height: 0;
+  }
+  .nd-home__profile {
+    flex: none;
+  }
+  .nd-home__hero {
+    flex: 1 1 0;
+    margin: 4px 0 calc(4px - var(--edge));
+  }
+}
+/* Not a phone: the card starts level with the title. */
+@media (min-height: 481px) and (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (min-height: 481px) and (min-width: 900px) {
+  .nd-home {
+    grid-template-areas: '. .' 'head side' 'play side' 'foot side' '. side';
   }
 }
 @media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
@@ -144,6 +188,13 @@
     display: none;
   }
 }
+/* Small laptop windows and landscape tablets have the height for the title on two lines. */
+@media (min-height: 481px) and (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (min-height: 481px) and (max-height: 599px) and (min-width: 900px) {
+  .nd-title {
+    flex-direction: column;
+    font-size: clamp(56px, 12.5vh, 76px);
+  }
+}
 @media (max-height: 400px) and (min-width: 480px) {
   .nd-home--link .nd-tagline {
     display: none;
@@ -155,9 +206,13 @@
 
 @media (min-width: 900px) and (min-height: 600px) {
   .nd-home {
+    --stack: 1.6em;
     grid-template-columns: minmax(0, 27em) minmax(0, 27em);
     column-gap: 5vw;
-    row-gap: 1.6em;
+  }
+  /* as wide as the buttons beside it */
+  .nd-home__profile {
+    max-width: none;
   }
   .nd-title {
     font-size: clamp(76px, min(12.5vh, 7.4vw), 150px);

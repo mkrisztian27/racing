@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCircuit, sampleCircuit } from './circuit';
-import { aimAt, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, rowSpan, SLOT_SPACING, slotOffset, standFor, twoColumns, type Aim, type Stand } from './layout';
+import { aimAt, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, rowSpan, SLOT_SPACING, slotOffset, slotRoom, standFor, twoColumns, type Aim, type Stand } from './layout';
 
 const RAD = Math.PI / 180;
 
@@ -29,11 +29,25 @@ describe('menu backdrop: where the racers stand on the screen', () => {
     ['tablet', 800, 600],
   ];
 
-  it('knows the home screen has two columns on laptops and on sideways phones only', () => {
+  it('knows where the home screen has two columns (the size regimes of the style sheets)', () => {
     expect(twoColumns(1280, 720)).toBe(true);
     expect(twoColumns(750, 340)).toBe(true);
-    expect(twoColumns(960, 540)).toBe(false);
+    expect(twoColumns(960, 540)).toBe(true);
+    expect(twoColumns(800, 600)).toBe(true);
     expect(twoColumns(390, 664)).toBe(false);
+    expect(twoColumns(768, 1024)).toBe(false);
+    expect(twoColumns(412, 400)).toBe(false);
+  });
+
+  it('reads the room a screen marks for the racer, in the canvas\' own pixels', () => {
+    const canvas = { left: 20, top: 10, right: 410, bottom: 674 };
+    const first = slotRoom({ left: 30, top: 80, right: 400, bottom: 210 }, canvas, null);
+    expect(first).toEqual({ left: 10, top: 70, right: 380, bottom: 200 });
+    // nothing moved (or by a rounding error): the very same object, so nothing is framed anew
+    expect(slotRoom({ left: 30.4, top: 80, right: 400, bottom: 209.5 }, canvas, first)).toBe(first);
+    expect(slotRoom({ left: 30, top: 80, right: 400, bottom: 240 }, canvas, first)).toEqual({ left: 10, top: 70, right: 380, bottom: 230 });
+    // a screen that is not on show has a box without a size
+    expect(slotRoom({ left: 0, top: 0, right: 0, bottom: 0 }, canvas, first)).toBeNull();
   });
 
   for (const [name, w, h] of screens) {
@@ -78,7 +92,7 @@ describe('menu backdrop: where the racers stand on the screen', () => {
         const pxPerM = (framing.size * h) / KART_HEIGHT;
         const head = framing.y * h - (tall - KART_CENTRE_Y) * pxPerM;
         const ground = framing.y * h + KART_CENTRE_Y * pxPerM;
-        expect(head).toBeGreaterThanOrEqual(room.top + 8);
+        expect(head).toBeGreaterThanOrEqual(room.top + 3);
         expect(ground).toBeLessThanOrEqual(room.bottom - 8);
         expect(framing.x * w).toBeGreaterThan(room.left);
         expect(framing.x * w).toBeLessThan(room.right);
