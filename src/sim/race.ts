@@ -1,11 +1,55 @@
 /** Race bookkeeping: lap progress, laps, live ranking, finishing and results (design §6.4, §8.5). */
 import { wrapDelta } from '@/core/math';
 import type { KartState, NetEvent, RaceResult } from '@/core/sim';
-import { DT } from './tuning';
+import { EDGE_WALL, makeFrame, SURF_GAP, SURF_LAUNCH } from '@/core/track';
+import { DT, KART, RACE } from './tuning';
 import type { World } from './world';
 
 interface RaceScratch {
   mainS?: number;
+  /** Seconds spent pointing the wrong way. */
+  wrongT?: number;
+  /** Seconds until the next look for a safe place. */
+  safeT?: number;
+}
+
+const frame = makeFrame();
+
+/** Shows the wrong-way warning once a kart has been driving against the track for a while. */
+function watchWrongWay(world: World, k: KartState, memo: RaceScratch, dt: number): void {
+  const f = world.track.frameAt(k.at.ribbon, k.at.s, frame);
+  const facing = k.fwd.x * f.t.x + k.fwd.y * f.t.y + k.fwd.z * f.t.z;
+  const driving = world.phase === 'racing' && k.grounded && k.spinT <= 0 && k.respawnT <= 0 && k.warpT <= 0 && k.speed > 2;
+  if (driving && facing < -0.5) {
+    memo.wrongT = (memo.wrongT ?? 0) + dt;
+    if (memo.wrongT >= RACE.wrongWayTime) k.wrongWay = true;
+  } else if (facing > -0.2 || !driving) {
+    memo.wrongT = 0;
+    k.wrongWay = false;
+  }
+}
+
+/**
+ * Remembers where the rescue drone should put the kart back: a place it recently drove over, on
+ * the road proper, with floor under it and well clear of any open edge.
+ */
+function rememberSafePlace(world: World, k: KartState, memo: RaceScratch, dt: number): void {
+  memo.safeT = (memo.safeT ?? 0) - dt;
+  if (memo.safeT > 0) return;
+  if (!k.grounded || k.spinT > 0 || k.respawnT > 0 || k.warpT > 0) return;
+  const at = k.at;
+  if (!Number.isFinite(at.s + at.d)) return;
+  const f = world.track.frameAt(at.ribbon, at.s, frame);
+  if (f.surface & (SURF_GAP | SURF_LAUNCH)) return;
+  if (Math.abs(at.d) > f.halfWidth) return;
+  // Next to an open edge the drone sets the kart down further in, so it is not dropped on the brink.
+  const inset = f.edgeL === EDGE_WALL && f.edgeR === EDGE_WALL ? KART.radius : Math.min(f.halfWidth, RACE.safeInset);
+  const limit = Math.max(0, f.halfWidth - inset);
+  k.lastSafe.ribbon = at.ribbon;
+  k.lastSafe.s = at.s;
+  k.lastSafe.d = Math.max(-limit, Math.min(limit, at.d));
+  k.lastSafe.h = 0;
+  memo.safeT = RACE.safeInterval;
 }
 
 function finish(world: World, k: KartState, time: number): void {
@@ -29,7 +73,7 @@ function rankKarts(world: World): void {
   });
 }
 
-export function stepRace(world: World, _dt: number): void {
+export function stepRace(world: World, dt: number): void {
   const L = world.track.length;
   const laps = world.setup.laps;
   for (const k of world.karts) {
@@ -42,6 +86,8 @@ export function stepRace(world: World, _dt: number): void {
     }
     memo.mainS = ms;
     if (k.progress > k.maxProgress) k.maxProgress = k.progress;
+    watchWrongWay(world, k, memo, dt);
+    rememberSafePlace(world, k, memo, dt);
 
     if (world.phase !== 'racing' || k.finished) continue;
     while (!k.finished && k.progress >= k.lap * L) {
