@@ -9,36 +9,42 @@
  */
 import {
   BufferAttribute,
-  DoubleSide,
   Group,
   InstancedMesh,
-  Matrix4,
   Mesh,
-  MeshBasicMaterial,
-  MeshLambertMaterial,
   Points,
   type BufferGeometry,
   type Camera,
   type Material,
-  type Texture,
 } from 'three';
 import { Rng } from '@/core/rng';
-import type { GeyserRuntime, PropRuntime, SweeperRuntime, TrackRuntime } from '@/core/track';
+import {
+  SURF_ROUGH,
+  type GeyserRuntime,
+  type PropRuntime,
+  type SweeperRuntime,
+  type TrackRuntime,
+} from '@/core/track';
 import { roadClearance } from '../common/placement';
 import type { Scenery, SceneryContext } from '../types';
-import {
-  buildFireflies,
-  buildMist,
-  buildSkyObjects,
-  buildSteam,
-  sheet,
-  vapourMaterial,
-  waterTexture,
-} from './ambient';
+import { Vapour, buildMotes, buildSkyObjects, mergeSheets, rainbow, sheet, type MoteSpec } from './ambient';
 import { buildColossus, type Colossus } from './colossus';
+import {
+  boneArch,
+  canyonDressing,
+  caveDressing,
+  floatingIsland,
+  hollowLog,
+  nest,
+  outpostCamp,
+  pillarRoots,
+  ventRim,
+  wader,
+  type Dress,
+} from './dressing';
 import { buildFlora, newInstances } from './flora';
 import { Batch, C, offsetPlace, placeOn, type Place, type RoadPlace } from './kit';
-import { buildRoadInfo } from './roadinfo';
+import { buildRoadInfo, isTunnel } from './roadinfo';
 import { buildCliffs, buildCrag, rockArch } from './rocks';
 import {
   archCrystals,
@@ -50,11 +56,11 @@ import {
   openSpans,
   outpostAntenna,
   outpostDome,
-  pillarCap,
   samplePlace,
   vineBridge,
   type Batches,
 } from './setpieces';
+import { createShaderKit } from './shaders';
 import { buildTerrain, buildVerges, type RiverCut, type Terrain } from './terrain';
 
 const SKY = { top: 0x170a40, horizon: 0x1f9f96, fog: 0x10303e, fogDensity: 0.0036 };
@@ -130,40 +136,14 @@ function riverFrom(track: TrackRuntime): (RiverCut & { place: Place }) | null {
 
 export function buildAlienScenery(ctx: SceneryContext): Scenery {
   const { track, quality } = ctx;
-  const density = quality === 'low' ? 0.4 : quality === 'medium' ? 0.7 : 1;
+  const density = quality === 'low' ? 0.4 : quality === 'medium' ? 0.58 : 1;
+  const detail = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
   const seed = track.def.scenery.seed;
   const rng = new Rng(seed);
   const info = buildRoadInfo(track);
   const group = new Group();
   group.name = 'glowmossCanyon';
-
-  const lit = new MeshLambertMaterial({ vertexColors: true, flatShading: true, side: DoubleSide });
-  const glow = new MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: DoubleSide });
-  const mushroomMaterials = [0, 1, 2].map(
-    () => new MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: DoubleSide }),
-  );
-  const vapour = vapourMaterial();
-  const water = waterTexture(seed);
-  const fallMaterial = new MeshBasicMaterial({
-    map: water,
-    color: 0xb8fff4,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: false,
-    toneMapped: false,
-    side: DoubleSide,
-  });
-  const veilMaterial = new MeshBasicMaterial({
-    map: water,
-    color: 0xb8fff4,
-    transparent: true,
-    opacity: 0.2,
-    depthWrite: false,
-    toneMapped: false,
-    side: DoubleSide,
-  });
-  const riverTexture: Texture = waterTexture(seed + 1, true);
-  const riverMaterial = new MeshBasicMaterial({ map: riverTexture, color: 0x6affe8, toneMapped: false });
+  const kit = createShaderKit(detail === 0, SKY.horizon);
 
   const add = <T extends Mesh | Points>(o: T | null): T | null => {
     if (o) {
@@ -180,50 +160,83 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
 
   // ---- land --------------------------------------------------------------------------------
   const river = riverFrom(track);
-  const terrain: Terrain = buildTerrain(info, seed, river);
-  add(staticMesh(terrain.geometry, lit, 'terrain'));
-  const ground = (p: Place): Place => ({
+  if (river) kit.waterY.value = river.y;
+  // a coarser grid on the lower tiers: the land is the largest single mesh of the world
+  const terrain: Terrain = buildTerrain(info, seed, river, detail === 0 ? 11 : detail === 1 ? 7.5 : 6.8);
+  {
+    // the whole land can carry glowmoss: the shader draws its veins where the ground is flat
+    const n = terrain.geometry.getAttribute('position').count;
+    const fx = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) fx[i * 2 + 1] = 1;
+    terrain.geometry.setAttribute('aFx', new BufferAttribute(fx, 2));
+  }
+  add(staticMesh(terrain.geometry, kit.solid, 'terrain'));
+  const ground = <T extends Place>(p: T): T => ({
     ...p,
     pos: { x: p.pos.x, y: terrain.heightAt(p.pos.x, p.pos.z), z: p.pos.z },
   });
 
   const b: Batches = { lit: new Batch(), glow: new Batch(), hazard: new Batch(), crystals: newInstances() };
-  for (const g of buildVerges(info, terrain)) b.lit.push(g);
-  buildCliffs(info, terrain, rng.fork(), seed, b.lit, b.crystals, density);
+  const vapour = new Vapour();
+  const extraMotes: MoteSpec[] = [];
+  const fallSheets: BufferGeometry[] = [];
+  const dress: Dress = {
+    lit: b.lit,
+    glow: b.glow,
+    hazard: b.hazard,
+    vapour,
+    motes: extraMotes,
+    falls: fallSheets,
+    halos: detail === 0,
+    detail,
+  };
+  /** Ground that set pieces stand on: the scatter keeps off it. */
+  const keepOut: Array<{ x: number; z: number; r: number }> = [];
+  for (const g of buildVerges(info, terrain, detail === 0 ? 5 : detail === 1 ? 3 : 2)) b.lit.push(g);
+  const anchors = buildCliffs(info, terrain, rng.fork(), seed, b.lit, b.crystals, density);
+  const setRng = rng.fork();
+  canyonDressing(dress, anchors, setRng);
 
   // ---- set pieces hung on features ---------------------------------------------------------------
   const hues = [C.pink, C.cyan, C.green];
   let pillars = 0;
-  const steamVents: Array<{ place: Place; size: number; period: number; phase: number }> = [];
-  const mistPlaces: Array<{ place: Place; radius: number; hue: number }> = [];
-  const setRng = rng.fork();
   for (const f of track.features) {
     if (f.type === 'pillar')
-      pillarCap(b, placeOn(track, f.ribbon, f.s, f.d), f.radius, hues[pillars++ % hues.length]!);
+      pillarRoots(dress, placeOn(track, f.ribbon, f.s, f.d), f.radius, hues[pillars++ % hues.length]!, setRng);
     if (f.type === 'geyser') {
       const g: GeyserRuntime = f;
       const road = placeOn(track, g.ribbon, g.s);
+      ventRim(dress, placeOn(track, g.ribbon, g.s, g.d), g.radius);
       for (const side of [-1, 1]) {
         const d =
           side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + setRng.range(6.5, 9));
         const spot = placeOn(track, g.ribbon, g.s + setRng.range(-5, 5), d);
         if (roadClearance(track, spot.pos.x, spot.pos.y, spot.pos.z, 20, 20) < 5.5) continue;
         const vent = geyserSide(b, spot, setRng);
-        steamVents.push({ place: vent, size: 1.1, period: g.period, phase: g.phase + (side < 0 ? 0 : 0.5) });
-        if (quality !== 'low' || side < 0)
-          mistPlaces.push({ place: offsetPlace(spot, side * 6, -1.4, 0), radius: 13, hue: 0x3fd8c8 });
+        keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 6 });
+        // steam stands over the side vents between eruptions; a bank of mist lies in the pans
+        if (detail > 0 || side < 0) vapour.cone(vent, 0.7, 2.6, 9, C.water, 0.2, 7);
+        if (detail > 0 || side < 0) vapour.card(offsetPlace(spot, side * 6, 0.4, 0), 24, 24, 0x3fd8c8, 0.13);
       }
     }
   }
 
-  // ---- the crag over each tunnelled shortcut, with its waterfall ---------------------------------
+  // ---- the crag over each tunnelled shortcut, with its waterfall, and the scree at its mouth ------
   const fallProp = track.props.find((p) => p.kind === 'waterfall');
-  const fallSheets: BufferGeometry[] = [];
-  let veil: BufferGeometry | null = null;
+  let hasFall = false;
   for (const rb of track.ribbons) {
     if (rb.index === 0) continue;
     const crag = buildCrag(info, rb, seed, b.lit);
-    if (!crag.front || veil) continue;
+    // the rough ground before and inside the mouth: rubble down both sides where there is room
+    const scree: RoadPlace[] = [];
+    for (let i = 0; i < rb.n; i += 2) {
+      if ((rb.surface[i]! & SURF_ROUGH) === 0 || isTunnel(rb, i)) continue;
+      if (info.freeWidth(rb.index, i, -1, 6, 1) < 4.5 || info.freeWidth(rb.index, i, 1, 6, 1) < 4.5) continue;
+      scree.push(samplePlace(rb, i));
+    }
+    caveDressing(dress, scree, crag.front && !hasFall ? samplePlace(rb, crag.front.sample) : null, setRng);
+    if (!crag.front || hasFall) continue;
+    hasFall = true;
     const face = offsetPlace(samplePlace(rb, crag.front.sample), 0, 0, -1.6);
     const top = Math.min(fallProp ? num(fallProp, 'height', 26) : 24, crag.front.height * 0.96);
     const half = (fallProp ? num(fallProp, 'width', 14) : 14) / 2;
@@ -235,24 +248,55 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     for (let k = 0; k < streams; k++) {
       const d0 = -left + ((left + right) * k) / streams;
       const lip = top * (0.72 + 0.28 * Math.sin((Math.PI * (k + 0.5)) / streams)) - (k % 2) * 1.2;
-      fallSheets.push(sheet(face, d0, d0 + (left + right) / streams, 8, lip, true, 5));
+      fallSheets.push(sheet(face, d0, d0 + (left + right) / streams, 8, lip, true, 0.95));
     }
     for (const side of [-1, 1]) {
       const outer = side < 0 ? left : right;
       const foot = offsetPlace(face, (side * (reach + outer)) / 2, 1, 0);
       if (outer - reach < 1 || roadClearance(track, foot.pos.x, foot.pos.y, foot.pos.z, 12, 12) < 1.5)
         continue;
-      fallSheets.push(sheet(face, side * reach, side * outer, -6, 8, true, 5));
+      fallSheets.push(sheet(face, side * reach, side * outer, -6, 8, true, 0.95));
       const pool = ground(offsetPlace(face, (side * (reach + outer)) / 2, 0, -1));
       foam(b, offsetPlace(pool, 0, 0.25, 0), (outer - reach) * 0.9);
-      steamVents.push({ place: pool, size: 1.6, period: 6, phase: side * 0.25 });
+      // spray where the water lands
+      vapour.cone(offsetPlace(pool, 0, 0.2, -1), 2.2, 4.5, 7, 0xd8fff8, 0.22, 7);
     }
     // the thin veil karts drive through: see-through, so the cave road stays readable
-    veil = sheet(face, -reach, reach, 0.3, 8, true, 5);
+    fallSheets.push(sheet(face, -reach, reach, 0.3, 8, true, 0.22));
+    if (detail > 0) rainbow(vapour, offsetPlace(face, -left * 0.6, 2, -7), 11);
+    vapour.card(offsetPlace(face, 0, 0.5, -9), 30, 16, 0xbff8f0, 0.12);
   }
 
   // ---- bridges ---------------------------------------------------------------------------------
-  for (const [i0, i1] of openSpans(track.main)) vineBridge(b, track.main, i0, i1, setRng);
+  for (const [i0, i1] of openSpans(track.main)) {
+    vineBridge(b, track.main, i0, i1, setRng);
+    // fog in the chasm under the span, and fireflies all round it
+    const n = i1 - i0;
+    for (let k = 0; k < (detail === 0 ? 2 : 4); k++) {
+      const q = samplePlace(track.main, i0 + Math.round(((k + 0.5) * n) / (detail === 0 ? 2 : 4)));
+      vapour.card(
+        { pos: { x: q.pos.x, y: q.pos.y - 8.5, z: q.pos.z }, fwd: q.fwd, right: q.right, up: { x: 0, y: 1, z: 0 } },
+        46,
+        (n * track.main.step) / (detail === 0 ? 1.6 : 3),
+        0x2fd0c0,
+        0.16,
+      );
+    }
+    for (let k = 0; k < (detail === 0 ? 14 : 44); k++) {
+      const q = samplePlace(track.main, i0 + setRng.int(n + 1));
+      const side = setRng.chance(0.5) ? -1 : 1;
+      const d = side * (q.halfWidth + setRng.range(1.5, 9));
+      const h = setRng.range(-7, 6);
+      extraMotes.push({
+        x: q.pos.x + q.right.x * d,
+        y: q.pos.y + h,
+        z: q.pos.z + q.right.z * d,
+        hue: setRng.pick([C.amber, C.green, C.cyan]),
+        size: setRng.range(0.4, 0.8),
+        kind: 0,
+      });
+    }
+  }
 
   // ---- props -----------------------------------------------------------------------------------
   const creature: { it: Colossus | null } = { it: null };
@@ -271,17 +315,25 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
   };
   const sleep = (road: RoadPlace, s: number, span: number, height: number): void => {
     const i = Math.round(s / track.main.step) % track.main.n;
-    const side = info.freeWidth(0, i, -1, 70, 4) >= info.freeWidth(0, i, 1, 70, 4) ? -1 : 1;
-    const spot = offsetPlace(road, side * (road.halfWidth + 32 * (span / 90)), 0, 0);
+    const sweeper = tailSweeper(s);
+    // the track draws the hazard's tail arching away to the right of the road: the body lies there
+    const side = sweeper
+      ? 1
+      : info.freeWidth(0, i, -1, 70, 4) >= info.freeWidth(0, i, 1, 70, 4)
+        ? -1
+        : 1;
+    const spot = offsetPlace(road, side * (road.halfWidth + 32 * (span / 90)), 0, -10 * (span / 90));
     creature.it = buildColossus(
       road,
       side,
       terrain.heightAt(spot.pos.x, spot.pos.z) - road.pos.y - 1,
       span,
       height,
-      tailSweeper(s),
-      glow,
+      sweeper,
+      kit.glow,
+      detail === 0 ? 10 : detail === 1 ? 14 : 20,
     );
+    keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 26 * (span / 90) });
   };
   const arch = (p: RoadPlace): void => {
     hasArch = true;
@@ -292,17 +344,26 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     }
     finishArch(b, p, setRng);
   };
+  let hasCamp = false;
   for (const prop of track.props) {
     const p = propPlace(track, prop);
     switch (prop.kind) {
       case 'outpostGantry':
         arch(p);
+        if (!hasCamp) {
+          hasCamp = true;
+          outpostCamp(dress, p, ground, setRng);
+          const pod = offsetPlace(p, p.halfWidth + p.shoulderR + 13, 0, -6);
+          keepOut.push({ x: pod.pos.x, z: pod.pos.z, r: 8 });
+        }
         break;
       case 'outpostDome':
         outpostDome(b, ground(p), prop.scale);
+        keepOut.push({ x: p.pos.x, z: p.pos.z, r: 7 * prop.scale });
         break;
       case 'outpostAntenna':
         outpostAntenna(b, ground(p), prop.scale);
+        keepOut.push({ x: p.pos.x, z: p.pos.z, r: 3 });
         break;
       case 'mushroomCanopy': {
         const i = Math.round(prop.s / track.main.step) % track.main.n;
@@ -333,137 +394,175 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     );
     if (f) sleep(placeOn(track, 0, f.s), f.s, 90, 38);
   }
+  const body = creature.it;
+  // its breath: a slow cloud of glowing mist rolling out of the nostrils
+  if (body) vapour.cone(body.nose, 1.4, 5, 17, C.cyan, 0.24, 7);
 
-  // ---- mist in the low places --------------------------------------------------------------------
+  // ---- something new every hundred metres: logs, bones, nests; islands in the middle distance -----
+  const main = track.main;
+  const finds = [hollowLog, nest, boneArch] as const;
+  let found = 0;
+  for (let s = 35; s < main.length - 20; s += 88) {
+    const i = Math.round(s / main.step) % main.n;
+    const zone = info.zoneOfSample[i]!;
+    if (zone === 'bridge' || zone === 'canyon' || isTunnel(main, i)) continue;
+    const wl = info.freeWidth(0, i, -1, 22, 4);
+    const wr = info.freeWidth(0, i, 1, 22, 4);
+    const side = wl > wr ? -1 : 1;
+    if (Math.max(wl, wr) < 13 || info.inside(0, i, side) > 0.3) continue;
+    const road = samplePlace(main, i);
+    const spot = ground(offsetPlace(road, side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + setRng.range(6.5, 9)), 0, 0));
+    if (Math.abs(spot.pos.y - road.pos.y) > 4 || keepOut.some((k) => Math.hypot(spot.pos.x - k.x, spot.pos.z - k.z) < k.r + 4)) continue;
+    finds[found++ % finds.length]!(dress, { ...spot, up: { x: 0, y: 1, z: 0 } }, setRng);
+    keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 5 });
+  }
+  let islands = 0;
+  for (let s = 80; s < main.length && islands < (detail === 0 ? 3 : 8); s += 120) {
+    const i = Math.round(s / main.step) % main.n;
+    if (isTunnel(main, i)) continue;
+    const side = info.freeWidth(0, i, -1, 60, 6) > info.freeWidth(0, i, 1, 60, 6) ? -1 : 1;
+    const road = samplePlace(main, i);
+    const off = setRng.range(30, 48);
+    const q = offsetPlace(road, side * (road.halfWidth + off), 0, setRng.range(-10, 10));
+    const size = setRng.range(5, 9);
+    const y = Math.max(terrain.heightAt(q.pos.x, q.pos.z), road.pos.y) + setRng.range(15, 26) + size;
+    if (roadClearance(track, q.pos.x, y, q.pos.z, 80, 80) < 14) continue;
+    islands++;
+    floatingIsland(
+      dress,
+      { pos: { x: q.pos.x, y, z: q.pos.z }, up: { x: 0, y: 1, z: 0 }, right: { x: 1, y: 0, z: 0 }, fwd: { x: 0, y: 0, z: -1 } },
+      size,
+      setRng,
+    );
+  }
+
+  // ---- the river: mist along it, and long-necked waders far down the water ------------------------
   if (river) {
-    const n = quality === 'low' ? 3 : 6;
+    const n = detail === 0 ? 3 : 6;
     for (let k = 0; k < n; k++)
-      mistPlaces.push({
-        place: offsetPlace(river.place, setRng.range(-6, 6), 1.6, -10 + k * 26),
-        radius: 24,
-        hue: 0x2fd0c0,
+      vapour.card(offsetPlace(river.place, setRng.range(-6, 6), 1.6, -10 + k * 30), 44, 44, 0x2fd0c0, 0.15);
+    const herd = detail === 2 ? 3 : detail === 1 ? 2 : 1;
+    for (let k = 0; k < herd; k++) {
+      const a = setRng.range(0, 6.28);
+      const spot = offsetPlace(river.place, (k - 1) * 9, -1.2, 95 + k * 60);
+      wader(
+        dress,
+        { ...spot, fwd: { x: Math.cos(a), y: 0, z: Math.sin(a) }, right: { x: -Math.sin(a), y: 0, z: Math.cos(a) } },
+        1.1 + k * 0.25,
+      );
+    }
+  }
+
+  // ---- light shafts through the canopy, with pollen drifting in them ------------------------------
+  const shafts = detail === 0 ? 3 : 7;
+  let lit = 0;
+  for (let s = 70; s < main.length && lit < shafts; s += main.length / (shafts + 1)) {
+    const i = Math.round(s / main.step) % main.n;
+    const zone = info.zoneOfSample[i]!;
+    if (zone === 'bridge' || zone === 'canyon' || isTunnel(main, i)) continue;
+    const side = lit % 2 === 0 ? -1 : 1;
+    if (info.freeWidth(0, i, side, 20, 4) < 18) continue;
+    const road = samplePlace(main, i);
+    const foot = ground(offsetPlace(road, side * (road.halfWidth + setRng.range(8, 14)), 0, 0));
+    const lean = setRng.range(0.2, 0.4) * side;
+    const up = { x: road.right.x * lean, y: 1, z: road.right.z * lean };
+    const len = Math.hypot(up.x, up.y, up.z);
+    const beam: Place = { pos: foot.pos, fwd: road.fwd, right: road.right, up: { x: up.x / len, y: up.y / len, z: up.z / len } };
+    vapour.cone(beam, 4.2, 1.2, 34, lit % 2 === 0 ? 0xbfffd8 : 0xffe8c0, 0.13);
+    for (let k = 0; k < (detail === 0 ? 4 : 10); k++) {
+      const h = setRng.range(1.5, 16);
+      extraMotes.push({
+        x: foot.pos.x + beam.up.x * h + setRng.range(-2, 2),
+        y: foot.pos.y + beam.up.y * h,
+        z: foot.pos.z + beam.up.z * h + setRng.range(-2, 2),
+        hue: 0xfff0c0,
+        size: 0.32,
+        kind: 0,
+        gain: 0.8,
       });
+    }
+    lit++;
   }
 
   // ---- assemble ----------------------------------------------------------------------------------
-  add(b.lit.mesh(lit, 'rock'));
-  add(b.glow.mesh(glow, 'lights'));
-  const stems = add(b.hazard.mesh(lit, 'hazardStems'));
-  if (stems) stems.userData.ignoreRoadCheck = true;
   const flora = buildFlora({
     info,
     terrain,
     rng: rng.fork(),
     density,
-    glow,
-    lit,
-    mushroomMaterials,
+    detail,
+    kit,
+    keepOut,
     extraCrystals: b.crystals,
   });
+  // spores puff out of the puffballs and drift off
+  for (let k = 0; k < flora.puffs.length; k += 3)
+    for (let j = 0; j < 3; j++)
+      extraMotes.push({
+        x: flora.puffs[k]! + setRng.range(-0.5, 0.5),
+        y: flora.puffs[k + 1]! + 0.4 + j * 0.9,
+        z: flora.puffs[k + 2]! + setRng.range(-0.5, 0.5),
+        hue: C.amber,
+        size: 0.3,
+        kind: 0,
+      });
+  add(b.lit.mesh(kit.solid, 'rock'));
+  add(b.glow.mesh(kit.glow, 'lights'));
+  const stems = add(b.hazard.mesh(kit.glow, 'hazardStems'));
+  if (stems) stems.userData.ignoreRoadCheck = true;
   for (const mesh of flora.meshes) add(mesh);
-  const body = creature.it;
   if (body) {
     add(body.body);
     add(body.tail);
+    add(body.eye);
   }
   if (fallSheets.length > 0) {
-    add(staticMesh(mergeSheets(fallSheets), fallMaterial, 'waterfall'));
-  }
-  if (veil) {
-    const mesh = add(staticMesh(veil, veilMaterial, 'waterfallVeil'))!;
+    const mesh = add(staticMesh(mergeSheets(fallSheets), kit.fall, 'waterfall'))!;
+    // one sheet of it is the veil across the cave road, which is driven through
     mesh.userData.ignoreRoadCheck = true;
+    mesh.renderOrder = 4;
   }
   if (river)
     add(
       staticMesh(
-        sheet(river.place, -river.width / 2 - 34, river.width / 2 + 34, river.from - 16, 620, false, 14),
-        riverMaterial,
+        sheet(river.place, -river.width / 2 - 34, river.width / 2 + 34, river.from - 16, 620, false),
+        kit.river,
         'river',
       ),
     );
-  const sky = add(buildSkyObjects())!;
-  const fireflies = buildFireflies(
-    track,
-    rng.fork(),
-    quality === 'low' ? 260 : quality === 'medium' ? 480 : 760,
-    terrain.heightAt,
+  const sky = add(buildSkyObjects(kit, detail))!;
+  add(
+    buildMotes(
+      track,
+      rng.fork(),
+      quality === 'low' ? 300 : quality === 'medium' ? 520 : 800,
+      terrain.heightAt,
+      extraMotes,
+      kit,
+    ),
   );
-  add(fireflies.points);
-  add(buildMist(mistPlaces, vapour));
-  const steam = buildSteam(quality === 'low' ? steamVents.filter((_, i) => i % 2 === 0) : steamVents, vapour);
-  if (steam) add(steam.mesh);
+  add(vapour.mesh(kit));
   group.updateMatrixWorld(true);
 
-  const sway = new Matrix4();
-  const m = new Matrix4();
   let disposed = false;
   return {
     group,
     sky: SKY,
     update(time: number, _dt: number, camera: Camera): void {
+      // every shader reads the one clock; only the sky and the sleeper are moved from here
+      kit.update(time, camera);
       sky.position.copy(camera.position);
-      fireflies.update(time);
-      steam?.update(time);
-      body?.update(time);
-      // each mushroom shape breathes light on its own slow beat
-      for (let k = 0; k < mushroomMaterials.length; k++)
-        mushroomMaterials[k]!.color.setScalar(1 + 0.16 * Math.sin(time * 1.1 + k * 2.1));
-      water.offset.y = time * 0.55;
-      riverTexture.offset.y = -time * 0.12;
-      const t = flora.tentacles;
-      if (t) {
-        for (let i = 0; i < flora.tentacleRest.length; i++) {
-          m.multiplyMatrices(
-            flora.tentacleRest[i]!,
-            sway.makeRotationZ(Math.sin(time * 0.9 + i * 1.7) * 0.14),
-          );
-          t.setMatrixAt(i, m);
-        }
-        t.instanceMatrix.needsUpdate = true;
-      }
+      body?.update(time, camera);
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      const materials = new Set<Material>();
       group.traverse((o) => {
-        if (o instanceof Mesh || o instanceof Points) {
-          o.geometry.dispose();
-          for (const mat of Array.isArray(o.material) ? o.material : [o.material])
-            materials.add(mat as Material);
-        }
+        if (o instanceof Mesh || o instanceof Points) o.geometry.dispose();
         if (o instanceof InstancedMesh) o.dispose();
       });
-      for (const mat of materials) {
-        const map = (mat as MeshBasicMaterial).map;
-        if (map) map.dispose();
-        mat.dispose();
-      }
-      for (const mat of [lit, glow, vapour, fallMaterial, veilMaterial, riverMaterial, ...mushroomMaterials])
-        mat.dispose();
-      water.dispose();
-      riverTexture.dispose();
+      kit.dispose();
       group.clear();
     },
   };
-}
-
-/** Joins uv-mapped sheets into one geometry (they share one material and one draw call). */
-function mergeSheets(sheets: BufferGeometry[]): BufferGeometry {
-  if (sheets.length === 1) return sheets[0]!;
-  let count = 0;
-  for (const s of sheets) count += s.getAttribute('position').count;
-  const first = sheets[0]!;
-  const position = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
-  let o = 0;
-  for (const s of sheets) {
-    position.set(s.getAttribute('position').array as Float32Array, o * 3);
-    uv.set(s.getAttribute('uv').array as Float32Array, o * 2);
-    o += s.getAttribute('position').count;
-    if (s !== first) s.dispose();
-  }
-  first.setAttribute('position', new BufferAttribute(position, 3));
-  first.setAttribute('uv', new BufferAttribute(uv, 2));
-  return first;
 }

@@ -182,6 +182,15 @@ export interface Paint {
   facet?: number;
   /** 0..1: random brightness per triangle, so large rock faces break up into facets. */
   mottle?: number;
+  /**
+   * Wind: how far a vertex sways, in metres per unit of the piece's scale. A number applies to
+   * the whole piece; a function gets the vertex's height in the piece (0 bottom .. 1 top).
+   */
+  wind?: number | ((t: number) => number);
+  /** Pulse code for the glow shader (see shaders.ts): a number, or a function of the height 0..1. */
+  fx?: number | ((t: number) => number);
+  /** 0..1: darkens the bottom of the piece, as if the ground shaded it. */
+  ao?: number;
 }
 
 const LIGHT = new Vector3(0.35, 0.8, -0.45).normalize();
@@ -212,6 +221,14 @@ export function painted(geo: BufferGeometry, paint: Paint, m?: Matrix4): BufferG
   g.computeVertexNormals();
   const normal = g.getAttribute('normal');
   const colors = new Float32Array(pos.count * 3);
+  const fx = new Float32Array(pos.count * 2);
+  const { wind, fx: code } = paint;
+  const ao = paint.ao ?? 0;
+  for (let i = 0; i < pos.count; i++) {
+    fx[i * 2] = typeof wind === 'function' ? wind(t[i]!) : (wind ?? 0);
+    fx[i * 2 + 1] = typeof code === 'function' ? code(t[i]!) : (code ?? 0);
+  }
+  g.setAttribute('aFx', new BufferAttribute(fx, 2));
   const facet = paint.facet ?? 0;
   const mottle = paint.mottle ?? 0;
   let patch = 1;
@@ -227,6 +244,7 @@ export function painted(geo: BufferGeometry, paint: Paint, m?: Matrix4): BufferG
       n3.fromBufferAttribute(normal, i);
       shade *= 1 - facet + facet * (0.5 + 0.5 * n3.dot(LIGHT)) * 1.25;
     }
+    if (ao > 0) shade *= 1 - ao * (1 - Math.min(1, k * 2.5)) ;
     colors[i * 3] = (a[0] + (b[0] - a[0]) * k) * shade;
     colors[i * 3 + 1] = (a[1] + (b[1] - a[1]) * k) * shade;
     colors[i * 3 + 2] = (a[2] + (b[2] - a[2]) * k) * shade;

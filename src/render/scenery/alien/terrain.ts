@@ -33,13 +33,12 @@ export interface Terrain {
 /** Distance the verge reaches beyond the outer face of the road's wall, metres. */
 export const VERGE_REACH = 9.5;
 const VERGE_START = 0.55;
-const CELL = 6;
 
-function axis(lo: number, hi: number): Float32Array {
+function axis(lo: number, hi: number, size: number): Float32Array {
   const out: number[] = [];
-  for (let v = lo; v <= hi + 0.01; v += CELL) out.push(v);
+  for (let v = lo; v <= hi + 0.01; v += size) out.push(v);
   // beyond the track the cells grow: the far land is only a silhouette in the mist
-  let step = CELL;
+  let step = size;
   for (let k = 0; k < 11; k++) {
     step *= 1.38;
     out.push(out[out.length - 1]! + step);
@@ -48,7 +47,7 @@ function axis(lo: number, hi: number): Float32Array {
   return Float32Array.from(out);
 }
 
-export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | null): Terrain {
+export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | null, CELL = 6): Terrain {
   const { track } = info;
   const noise = makeNoise(seed);
 
@@ -87,8 +86,8 @@ export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | nul
     }
   }
   const count = sx.length;
-  const xs = axis(minX - 42, maxX + 42);
-  const zs = axis(minZ - 42, maxZ + 42);
+  const xs = axis(minX - 42, maxX + 42, CELL);
+  const zs = axis(minZ - 42, maxZ + 42, CELL);
   const nx = xs.length;
   const nz = zs.length;
   const heights = new Float32Array(nx * nz);
@@ -257,7 +256,7 @@ export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | nul
  * sits in the ground instead of standing over a trench. Skipped at open edges, junctions and
  * tunnels, and wherever another road is in the way.
  */
-export function buildVerges(info: RoadInfo, terrain: Terrain): BufferGeometry[] {
+export function buildVerges(info: RoadInfo, terrain: Terrain, every = 2): BufferGeometry[] {
   const { track } = info;
   const out: BufferGeometry[] = [];
   for (const rb of track.ribbons) {
@@ -270,7 +269,7 @@ export function buildVerges(info: RoadInfo, terrain: Terrain): BufferGeometry[] 
         rows = [];
       };
       const last = rb.closed ? rb.n : rb.n - 1;
-      for (let row = 0; row <= last; row += 2) {
+      for (let row = 0; row <= last; row += every) {
         const i = row % rb.n;
         const i3 = i * 3;
         const e = rb.halfWidth[i]! + (side < 0 ? rb.shoulderL[i]! : rb.shoulderR[i]!) + VERGE_START;

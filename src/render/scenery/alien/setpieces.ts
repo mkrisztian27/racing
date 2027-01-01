@@ -74,34 +74,6 @@ export function addCrystal(
 }
 
 /**
- * The cap of a mushroom whose stem is a pillar standing in the road. The renderer draws the
- * pillar to 4.5 m; the stem goes on from there and the cap starts above the clear height.
- */
-export function pillarCap(b: Batches, p: Place, radius: number, hue: number): void {
-  const R = 3.6 + radius * 1.1;
-  b.hazard.add(
-    new CylinderGeometry(radius * 0.5, radius * 0.9, 4.6, 8, 1, true),
-    { c: C.stem, c2: C.stemPale },
-    xf(p, 0, 6.5),
-  );
-  b.glow.add(
-    new SphereGeometry(R, 10, 3, 0, Math.PI * 2, 0, HALF_PI),
-    { c: hue, c2: 0xffffff, gain: 1.25, facet: 0.35 },
-    xf(p, 0, 8.5, 0, 1, 0.55, 1),
-  );
-  b.glow.add(
-    new CircleGeometry(R * 0.97, 10),
-    { c: hue, gain: GLOW },
-    xf(p, 0, 8.52, 0, 1, 1, 1, 0, HALF_PI),
-  );
-  b.glow.add(
-    new TorusGeometry(radius * 0.8, 0.16, 4, 8),
-    { c: 0xffffff, gain: GLOW },
-    xf(p, 0, 7.8, 0, 1, 1, 1, 0, HALF_PI),
-  );
-}
-
-/**
  * A colossal mushroom whose cap hangs over the road: `p` is the centre of the cap's underside
  * (well above the clear height); the stem grows from beside the road on `side`.
  */
@@ -130,13 +102,13 @@ export function giantCanopy(
     { c: C.stem, c2: C.stemPale },
   );
   b.glow.add(
-    new SphereGeometry(R, 14, 4, 0, Math.PI * 2, 0, HALF_PI),
-    { c: C.pink, c2: 0xffffff, gain: 1.2, facet: 0.35 },
+    new SphereGeometry(R, 20, 6, 0, Math.PI * 2, 0, HALF_PI),
+    { c: C.pink, c2: 0xffffff, gain: 1.05, facet: 0.35, fx: 0.5 },
     xf(p, 0, 0.6, 0, 1, 0.5, 1),
   );
   b.glow.add(
-    new CircleGeometry(R * 0.98, 14),
-    { c: C.pink, gain: GLOW * 0.9 },
+    new CircleGeometry(R * 0.98, 20),
+    { c: C.pink, gain: GLOW * 0.55, fx: 1 },
     xf(p, 0, 0.62, 0, 1, 1, 1, 0, HALF_PI),
   );
   // glowing threads hang from the rim, but never into the clear height
@@ -147,10 +119,10 @@ export function giantCanopy(
     const q = offsetPlace(p, Math.cos(a) * R * 0.86, 0.6, Math.sin(a) * R * 0.86);
     b.glow.add(
       new CylinderGeometry(0.06, 0.06, len, 3, 1, true),
-      { c: C.cyan, gain: 1.2 },
+      { c: C.cyan, gain: 1.2, wind: (t) => 0.8 * (1 - t), fx: (t) => 2 + 0.99 * (1 - t) },
       xf(q, 0, -len / 2),
     );
-    b.glow.add(new SphereGeometry(0.3, 5, 3), { c: C.cyan, gain: GLOW }, xf(q, 0, -len));
+    b.glow.add(new SphereGeometry(0.3, 5, 3), { c: C.cyan, gain: GLOW, wind: 0.8, fx: 1 }, xf(q, 0, -len));
   }
 }
 
@@ -163,13 +135,13 @@ export function geyserSide(b: Batches, p: Place, rng: Rng): Place {
     for (let j = 0; j < 3; j++) {
       const r = r0 * (1 - j * 0.27);
       b.lit.add(
-        new CylinderGeometry(r, r * 1.12, 0.6, 9),
-        { c: 0x6a7f96, c2: C.mineral },
+        new CylinderGeometry(r, r * 1.12, 0.6, 12),
+        { c: 0x6a7f96, c2: C.mineral, ao: 0.3 },
         xf(q, j * 0.5, j * 0.55, j * 0.3),
       );
       b.glow.add(
         new CircleGeometry(r * 0.82, 9),
-        { c: C.cyan, gain: 1.15 },
+        { c: C.cyan, gain: 1.05, fx: 3 + ((k * 3 + j) * 0.23) % 0.9 },
         xf(q, j * 0.5, j * 0.55 + 0.32, j * 0.3, 1, 1, 1, 0, -HALF_PI),
       );
     }
@@ -182,7 +154,7 @@ export function geyserSide(b: Batches, p: Place, rng: Rng): Place {
   );
   b.glow.add(
     new CircleGeometry(0.66, 8),
-    { c: C.amber, gain: GLOW },
+    { c: C.amber, gain: GLOW, fx: 3.5 },
     xf(vent, 0, 2.05, 0, 1, 1, 1, 0, -HALF_PI),
   );
   return offsetPlace(vent, 0, 2.2, 0);
@@ -243,7 +215,7 @@ export function finishArch(b: Batches, p: RoadPlace, rng: Rng): void {
       const cy = 10.6 + (rng.int(3) - 1) * 0.6 * (horizontal ? 1 : 0);
       b.glow.add(
         new BoxGeometry(horizontal ? 1.5 : 0.28, horizontal ? 0.28 : 1.6, 0.62),
-        { c: hue, gain: GLOW },
+        { c: hue, gain: GLOW, fx: 1 },
         xf(p, cx, cy),
       );
     }
@@ -300,7 +272,7 @@ export function crystalSpire(b: Batches, p: Place, scale: number, rng: Rng): voi
   addCrystal(b.crystals, p, 0, -3, 0, 4.2 * scale, 0.06, -0.08, C.violet, 1.05);
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + rng.range(-0.3, 0.3);
-    const s = scale * rng.range(1.2, 2.6);
+    const s = scale * rng.range(1.2, 2.2);
     addCrystal(
       b.crystals,
       p,
@@ -308,8 +280,8 @@ export function crystalSpire(b: Batches, p: Place, scale: number, rng: Rng): voi
       -2,
       Math.sin(a) * 2.4 * scale,
       s,
-      Math.sin(a) * 0.28,
-      -Math.cos(a) * 0.28,
+      Math.sin(a) * 0.15,
+      -Math.cos(a) * 0.15,
       rng.pick([C.violet, C.pink, C.cyan]),
       rng.range(0.8, 1),
     );
@@ -394,20 +366,20 @@ export function vineBridge(b: Batches, rb: RibbonRuntime, i0: number, i1: number
         at(i0 + k, d, -drop, pts);
         b.lit.add(
           tubeGeometry(pts, () => 0.09, 3),
-          VINE,
+          { ...VINE, wind: (t) => 0.5 * (1 - t) },
         );
         const bud: number[] = [];
         at(i0 + k, d, -drop, bud);
         b.glow.add(
           new SphereGeometry(0.34, 5, 3),
-          { c: k % 2 === 0 ? C.green : C.cyan, gain: GLOW },
+          { c: k % 2 === 0 ? C.green : C.cyan, gain: GLOW, wind: 0.5, fx: 1 },
           m4.makeTranslation(bud[0]!, bud[1]!, bud[2]!),
         );
         const lamp: number[] = [];
         at(i0 + k, d, h + 0.4, lamp);
         b.glow.add(
           new SphereGeometry(0.28, 5, 3),
-          { c: C.amber, gain: GLOW },
+          { c: C.amber, gain: GLOW, fx: 3 + (k * 0.13) % 0.9 },
           m4.makeTranslation(lamp[0]!, lamp[1]!, lamp[2]!),
         );
       }
@@ -476,8 +448,8 @@ export function samplePlace(rb: RibbonRuntime, i: number): RoadPlace {
 /** A glowing foam ring where falling water lands. */
 export function foam(b: Batches, p: Place, radius: number): void {
   b.glow.add(
-    new CircleGeometry(radius, 10),
-    { c: C.water, gain: 1.3 },
+    new CircleGeometry(radius, 12),
+    { c: C.water, gain: 1.2, fx: 3.3 },
     placeMatrix(p, new Matrix4()).multiply(r4.makeRotationX(-HALF_PI)),
   );
 }

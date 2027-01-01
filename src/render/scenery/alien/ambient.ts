@@ -1,36 +1,30 @@
 /**
- * Sky objects and everything that moves in the air: moons and a ringed planet, fireflies, ground
- * mist, steam, and the scrolling water of the fall and the river.
+ * Sky objects and everything that moves in the air: moons, the ringed planet and a meteor; motes
+ * (fireflies, spores, pollen, seed clouds, halos); vapour (ground fog, steam, light shafts, breath,
+ * a rainbow); and the sheets the water shaders are drawn on. All of it is animated in the shaders.
  */
 import {
-  AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
-  Color,
-  ConeGeometry,
-  DoubleSide,
-  InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   Points,
-  PointsMaterial,
   RingGeometry,
   SphereGeometry,
   Vector3,
-  type DataTexture,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rng } from '@/core/rng';
 import type { TrackRuntime } from '@/core/track';
 import { scatterAlongRoad } from '../common/placement';
-import { Batch, C, GLOW, dataTexture, lin, makeNoise, painted, placeMatrix, type Place } from './kit';
+import { Batch, C, GLOW, lin, type Place } from './kit';
+import { bufferSize, type ShaderKit } from './shaders';
 
 /** Distance of the sky objects from the camera: inside the star dome (900 m) and the far plane. */
 const SKY_R = 820;
 
-/** Two moons and a ringed planet, merged into one mesh that stays centred on the camera. */
-export function buildSkyObjects(): Mesh {
+/** Moons, a ringed planet and a meteor, merged into one mesh that stays centred on the camera. */
+export function buildSkyObjects(kit: ShaderKit, detail: number): Mesh {
   const b = new Batch();
   const at = (azimuth: number, elevation: number): Vector3 =>
     new Vector3(
@@ -38,10 +32,11 @@ export function buildSkyObjects(): Mesh {
       Math.sin(elevation),
       -Math.cos(azimuth) * Math.cos(elevation),
     ).multiplyScalar(SKY_R);
-  const body = (dir: Vector3, radius: number, c: number, c2: number, gain: number): void => {
+  const round = [14, 18, 22][detail]!;
+  const body = (dir: Vector3, radius: number, c: number, c2: number, gain: number, kind = 0): void => {
     b.add(
-      new SphereGeometry(radius, 18, 12),
-      { c, c2, gain, facet: 0.8 },
+      new SphereGeometry(radius, round, Math.round(round * 0.65)),
+      { c, c2, gain, facet: kind === 1 ? 0 : 0.8, wind: kind },
       new Matrix4().makeTranslation(dir.x, dir.y, dir.z).multiply(new Matrix4().makeRotationZ(0.4)),
     );
   };
@@ -61,34 +56,34 @@ export function buildSkyObjects(): Mesh {
     const n = toCamera.clone().addScaledVector(east, dx).addScaledVector(north, dy).normalize();
     const q = moon.clone().addScaledVector(n, 95 - r * 0.72);
     b.add(
-      new SphereGeometry(r, 8, 6),
+      new SphereGeometry(r, detail === 0 ? 6 : 10, detail === 0 ? 4 : 7),
       { c: 0x6fa8a8, c2: 0x8fc8c4, gain: 0.95 },
       new Matrix4().makeTranslation(q.x, q.y, q.z),
     );
   }
-  // a small pink moon in the west, over the bridge and the climb
+  // two small moons: pink in the west over the bridge and the climb, amber high in the east
   body(at(-1.75, 0.3), 36, 0xc060a0, 0xffc8ec, 1.0);
+  body(at(1.1, 0.62), 20, 0xc08a40, 0xffe8b0, 1.0);
   // the ringed planet, low in the south-east over the valley
   const planet = at(2.2, 0.27);
-  body(planet, 130, 0x4a2a90, 0x4fe0d0, 0.85);
+  body(planet, 130, 0x5a3aa8, 0x6ff0e0, 0.9, 1);
+  kit.planet.value.copy(planet);
+  kit.planetRadius.value = 130;
   const tilt = new Matrix4().makeRotationZ(0.45).multiply(new Matrix4().makeRotationX(1.25));
+  const ring = new Matrix4().makeTranslation(planet.x, planet.y, planet.z).multiply(tilt);
+  b.add(new RingGeometry(160, 216, 56, 1), { c: 0xd8a8ff, gain: 0.85, wind: 2 }, ring);
+  b.add(new RingGeometry(224, 264, 56, 1), { c: 0x7fe8d8, gain: 0.6, wind: 2 }, ring);
+  // the meteor: a bright needle high in the north-east; the shader flies it and hides it
+  const start = at(0.9, 0.75);
   b.add(
-    new RingGeometry(165, 215, 40, 1),
-    { c: 0xd8a8ff, gain: 0.8 },
-    new Matrix4().makeTranslation(planet.x, planet.y, planet.z).multiply(tilt),
+    new SphereGeometry(1, 6, 4),
+    { c: 0xffffff, c2: 0xbfffe8, gain: GLOW * 1.3, wind: 3 },
+    new Matrix4()
+      .makeTranslation(start.x, start.y, start.z)
+      .multiply(new Matrix4().lookAt(new Vector3(), new Vector3(-260, -120, 90), new Vector3(0, 1, 0)))
+      .multiply(new Matrix4().makeScale(1.6, 1.6, 34)),
   );
-  b.add(
-    new RingGeometry(225, 262, 40, 1),
-    { c: 0x7fe8d8, gain: 0.55 },
-    new Matrix4().makeTranslation(planet.x, planet.y, planet.z).multiply(tilt),
-  );
-  const material = new MeshBasicMaterial({
-    vertexColors: true,
-    fog: false,
-    toneMapped: false,
-    side: DoubleSide,
-  });
-  const mesh = b.mesh(material, 'skyObjects')!;
+  const mesh = b.mesh(kit.sky, 'skyObjects')!;
   // drawn right after the star dome and before the world, which then covers it where it should
   mesh.renderOrder = -9;
   mesh.frustumCulled = false;
@@ -96,200 +91,184 @@ export function buildSkyObjects(): Mesh {
   return mesh;
 }
 
-export interface Fireflies {
-  points: Points;
-  update(time: number): void;
+export interface MoteSpec {
+  x: number;
+  y: number;
+  z: number;
+  hue: number;
+  /** World size in metres. */
+  size: number;
+  /** 0 wander (firefly, pollen), 1 drift with the wind (spores, seed clouds), 2 still (halo). */
+  kind: number;
+  gain?: number;
 }
 
-/** Drifting motes beside the road: each one wanders around its own spot. */
-export function buildFireflies(
+/**
+ * Every point sprite of the world in one draw call: fireflies close to the road, bigger and
+ * slower lights in the middle distance, spores and seed clouds far out, plus whatever the set
+ * pieces ask for (pollen in light shafts, fireflies round the bridge, halos on Low).
+ */
+export function buildMotes(
   track: TrackRuntime,
   rng: Rng,
   count: number,
   ground: (x: number, z: number) => number,
-): Fireflies {
-  const spots = scatterAlongRoad(track, rng, {
-    spacing: Math.max(1.2, (track.length * 2.2) / count),
-    minOffset: 2.5,
-    maxOffset: 26,
-    margin: 2.5,
-  });
-  const n = Math.min(count, spots.length);
-  const base = new Float32Array(n * 3);
-  const phase = new Float32Array(n * 3);
+  extra: readonly MoteSpec[],
+  kit: ShaderKit,
+): Points {
+  const specs: MoteSpec[] = [];
+  const hues = [C.green, C.green, C.cyan, C.pink, C.amber];
+  const layer = (n: number, minOffset: number, maxOffset: number, lift: [number, number], size: [number, number], kind: number): void => {
+    const spots = scatterAlongRoad(track, rng, {
+      spacing: Math.max(1.2, (track.length * 2.2) / n),
+      minOffset,
+      maxOffset,
+      margin: 2.5,
+    });
+    for (let i = 0; i < Math.min(n, spots.length); i++) {
+      const s = spots[i]!;
+      const up = rng.range(lift[0], lift[1]);
+      const land = ground(s.pos.x, s.pos.z);
+      specs.push({
+        x: s.pos.x + s.up.x * up,
+        y: Math.max(land + 0.8, s.pos.y + s.up.y * up - 1.5),
+        z: s.pos.z + s.up.z * up,
+        hue: rng.pick(hues),
+        size: rng.range(size[0], size[1]),
+        kind,
+        gain: rng.range(0.6, 1),
+      });
+    }
+  };
+  layer(Math.round(count * 0.5), 2.5, 24, [0.8, 9], [0.45, 0.8], 0);
+  layer(Math.round(count * 0.3), 26, 70, [3, 22], [0.9, 1.6], 0);
+  layer(Math.round(count * 0.2), 50, 160, [25, 80], [2.2, 4.5], 1);
+  specs.push(...extra);
+
+  const n = specs.length;
   const position = new Float32Array(n * 3);
   const color = new Float32Array(n * 3);
-  const hues = [C.green, C.green, C.cyan, C.pink, C.amber];
+  const mote = new Float32Array(n * 4);
   const rgb: [number, number, number] = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    const s = spots[i]!;
-    const lift = rng.range(0.8, 9);
-    const land = ground(s.pos.x, s.pos.z);
-    base[i * 3] = s.pos.x + s.up.x * lift;
-    base[i * 3 + 1] = Math.max(land + 0.8, s.pos.y + s.up.y * lift - 1.5);
-    base[i * 3 + 2] = s.pos.z + s.up.z * lift;
-    phase[i * 3] = rng.range(0, 6.28);
-    phase[i * 3 + 1] = rng.range(0, 6.28);
-    phase[i * 3 + 2] = rng.range(0.25, 0.8);
-    lin(rng.pick(hues), GLOW * rng.range(0.6, 1), rgb);
+  specs.forEach((s, i) => {
+    position.set([s.x, s.y, s.z], i * 3);
+    lin(s.hue, GLOW * (s.gain ?? 1), rgb);
     color.set(rgb, i * 3);
-  }
-  position.set(base);
+    mote.set([rng.range(0, 6.28), rng.range(0.25, 0.8), s.size, s.kind], i * 4);
+  });
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(position, 3));
   geometry.setAttribute('color', new BufferAttribute(color, 3));
-  const dot = dataTexture(32, 32, (u, v) => {
-    const r = Math.hypot(u - 0.5, v - 0.5) * 2;
-    const a = Math.max(0, 1 - r);
-    return [1, 1, 1, a * a];
-  });
-  const material = new PointsMaterial({
-    size: 0.7,
-    map: dot,
-    vertexColors: true,
-    transparent: true,
-    blending: AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-    sizeAttenuation: true,
-  });
-  const points = new Points(geometry, material);
+  geometry.setAttribute('aMote', new BufferAttribute(mote, 4));
+  const points = new Points(geometry, kit.motes);
   points.name = 'fireflies';
   points.frustumCulled = false;
-  const attr = geometry.getAttribute('position') as BufferAttribute;
-  return {
-    points,
-    update(time) {
-      for (let i = 0; i < n; i++) {
-        const i3 = i * 3;
-        const f = phase[i3 + 2]!;
-        position[i3] = base[i3]! + Math.sin(time * f + phase[i3]!) * 1.4;
-        position[i3 + 1] = base[i3 + 1]! + Math.sin(time * f * 1.7 + phase[i3 + 1]!) * 0.7;
-        position[i3 + 2] = base[i3 + 2]! + Math.cos(time * f * 0.8 + phase[i3 + 1]!) * 1.4;
-      }
-      attr.needsUpdate = true;
-    },
+  points.matrixAutoUpdate = false;
+  // sprites are sized in metres: the shader needs the height of the picture in pixels
+  points.onBeforeRender = (renderer) => {
+    kit.pixels.value = renderer.getDrawingBufferSize(bufferSize).y * 0.5;
   };
+  return points;
 }
 
-/** Additive, unlit, vertex-coloured: black is invisible, so shapes fade out through their colours. */
-export function vapourMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    blending: AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-    side: DoubleSide,
-    fog: false,
-  });
-}
+/** Vapour is merged into one mesh: soft additive cards and cones that never write depth. */
+export class Vapour {
+  private parts: BufferGeometry[] = [];
+  /** Layers requested so far, for the budget of see-through surfaces. */
+  count = 0;
 
-/** Low mist: soft discs lying just above the ground, bright in the middle and gone at the rim. */
-export function buildMist(
-  places: ReadonlyArray<{ place: Place; radius: number; hue: number }>,
-  material: MeshBasicMaterial,
-): InstancedMesh | null {
-  if (places.length === 0) return null;
-  const g = new CircleGeometry(1, 14);
-  g.rotateX(-Math.PI / 2);
-  g.deleteAttribute('uv');
-  const pos = g.getAttribute('position');
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const r = Math.hypot(pos.getX(i), pos.getZ(i));
-    const v = r < 0.5 ? 0.16 : 0;
-    colors.set([v, v, v], i * 3);
-  }
-  g.setAttribute('color', new BufferAttribute(colors, 3));
-  const mesh = new InstancedMesh(g, material, places.length);
-  mesh.name = 'mist';
-  mesh.frustumCulled = false;
-  const m = new Matrix4();
-  const s = new Matrix4();
-  places.forEach((p, i) => {
-    placeMatrix(p.place, m).multiply(s.makeScale(p.radius, 1, p.radius));
-    mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, new Color(p.hue));
-  });
-  return mesh;
-}
-
-export interface Steam {
-  mesh: InstancedMesh;
-  update(time: number): void;
-}
-
-/** Wisps of steam: each rises from its vent, widens and fades, over and over. */
-export function buildSteam(
-  vents: ReadonlyArray<{ place: Place; size: number; period: number; phase: number }>,
-  material: MeshBasicMaterial,
-): Steam | null {
-  if (vents.length === 0) return null;
-  const PER = 3;
-  // a cone standing on its point, bright at the bottom and fading to nothing at the top
-  const g = painted(
-    new ConeGeometry(1, 1, 7, 2, true),
-    { c: 0xffffff, c2: 0x000000, gain: 0.5 },
-    new Matrix4().makeRotationX(Math.PI).setPosition(0, 0.5, 0),
-  );
-  const pos = g.getAttribute('position');
-  const col = g.getAttribute('color') as BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const v = 0.13 * (1 - pos.getY(i)) * Math.min(1, pos.getY(i) * 4);
-    col.setXYZ(i, v, v, v);
-  }
-  const mesh = new InstancedMesh(g, material, vents.length * PER);
-  mesh.name = 'steam';
-  mesh.frustumCulled = false;
-  const base = vents.map((v) => placeMatrix(v.place, new Matrix4()));
-  const m = new Matrix4();
-  const local = new Matrix4();
-  const tint = new Color();
-  const hue = new Color(C.water);
-  const update = (time: number): void => {
-    for (let v = 0; v < vents.length; v++) {
-      const vent = vents[v]!;
-      for (let j = 0; j < PER; j++) {
-        const t = (((time / vent.period + vent.phase + j / PER) % 1) + 1) % 1;
-        const w = vent.size * (0.35 + 0.9 * t);
-        local.makeScale(w, vent.size * (2 + 6 * t), w);
-        local.elements[13] = vent.size * 5 * t;
-        local.elements[12] = Math.sin(time * 0.6 + v + j * 2.1) * 0.5 * t * vent.size;
-        m.multiplyMatrices(base[v]!, local);
-        mesh.setMatrixAt(v * PER + j, m);
-        const fade = Math.sin(Math.PI * t);
-        mesh.setColorAt(v * PER + j, tint.copy(hue).multiplyScalar(fade * 0.9));
-      }
+  private push(g: BufferGeometry, hue: number, strength: number, volume: number, phase: number): void {
+    const n = g.getAttribute('position').count;
+    const rgb = lin(hue, strength);
+    const col = new Float32Array(n * 3);
+    const fx = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      col.set(rgb, i * 3);
+      fx[i * 2] = volume;
+      fx[i * 2 + 1] = phase;
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  };
-  update(0);
-  return { mesh, update };
+    g.setAttribute('color', new BufferAttribute(col, 3));
+    g.setAttribute('aFx', new BufferAttribute(fx, 2));
+    g.computeVertexNormals();
+    this.parts.push(g);
+    this.count++;
+  }
+
+  /** A flat card lying in the place's ground plane (or standing, with `upright`), soft at the rim. */
+  card(p: Place, width: number, length: number, hue: number, strength: number, upright = false): void {
+    const g = new BufferGeometry();
+    const P = (u: number, v: number): number[] => {
+      const d = (u - 0.5) * width;
+      const a = upright ? 0 : (v - 0.5) * length;
+      const h = upright ? v * length : 0;
+      return [
+        p.pos.x + p.right.x * d + p.fwd.x * a + p.up.x * h,
+        p.pos.y + p.right.y * d + p.fwd.y * a + p.up.y * h,
+        p.pos.z + p.right.z * d + p.fwd.z * a + p.up.z * h,
+      ];
+    };
+    const quad: Array<[number, number]> = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+      [1, 1],
+      [0, 1],
+    ];
+    g.setAttribute('position', new BufferAttribute(Float32Array.from(quad.flatMap(([u, v]) => P(u, v))), 3));
+    // v runs 0.2..0.6 so the mask is whole across the card and fades to both ends
+    g.setAttribute('uv', new BufferAttribute(Float32Array.from(quad.flatMap(([u, v]) => [u, v])), 2));
+    this.push(g, hue, strength, 0, (p.pos.x + p.pos.z) * 0.13);
+  }
+
+  /** A cone of light or steam from `p` along its up axis: seen through its sides, soft at the edges. */
+  cone(p: Place, r0: number, r1: number, height: number, hue: number, strength: number, sides = 8): void {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const ring = (k: number, r: number, h: number): number[] => {
+      const a = (k / sides) * Math.PI * 2;
+      const d = Math.cos(a) * r;
+      const f = Math.sin(a) * r;
+      return [
+        p.pos.x + p.right.x * d + p.fwd.x * f + p.up.x * h,
+        p.pos.y + p.right.y * d + p.fwd.y * f + p.up.y * h,
+        p.pos.z + p.right.z * d + p.fwd.z * f + p.up.z * h,
+      ];
+    };
+    for (let k = 0; k < sides; k++) {
+      const a = ring(k, r0, 0);
+      const b = ring(k + 1, r0, 0);
+      const c = ring(k + 1, r1, height);
+      const d = ring(k, r1, height);
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      uv.push(0.5, 0, 0.5, 0, 0.5, 1, 0.5, 0, 0.5, 1, 0.5, 1);
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3));
+    g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
+    this.push(g, hue, strength, 1, (p.pos.x - p.pos.z) * 0.21);
+  }
+
+  mesh(kit: ShaderKit): Mesh | null {
+    if (this.parts.length === 0) return null;
+    const merged = mergeGeometries(this.parts, false)!;
+    for (const part of this.parts) part.dispose();
+    this.parts = [];
+    const mesh = new Mesh(merged, kit.vapour);
+    mesh.name = 'vapour';
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    // light, not matter: it is driven through
+    mesh.userData.ignoreRoadCheck = true;
+    mesh.renderOrder = 5;
+    return mesh;
+  }
 }
 
-/** Streaks for falling and flowing water, tiling in both directions. */
-export function waterTexture(seed: number, deep = false): DataTexture {
-  const noise = makeNoise(seed);
-  return dataTexture(
-    64,
-    128,
-    (u, v) => {
-      // tall streaks: noise stretched along v, wrapped so the tile repeats without a seam
-      const a = noise(u * 12, v * 1.5) * (1 - v) + noise(u * 12, (v - 1) * 1.5) * v;
-      const b = noise(u * 27 + 9, v * 5) * (1 - v) + noise(u * 27 + 9, (v - 1) * 5) * v;
-      const k = Math.min(1, Math.max(0, a * 0.8 + b * 0.6 - 0.45) * 2.2);
-      // teal water with white threads; never fully clear, so the sheet holds together
-      // a river seen from the bridge is mostly dark water with glowing currents
-      if (deep) return [0.02 + 0.5 * k * k, 0.22 + 0.78 * k, 0.26 + 0.7 * k, 1];
-      return [0.25 + 0.75 * k, 0.75 + 0.25 * k, 0.8 + 0.2 * k, 0.5 + 0.5 * k];
-    },
-    true,
-  );
-}
-
-/** A flat sheet with uvs in metres / `tile`, in a place's frame: falls (d × h) or rivers (d × a). */
+/**
+ * A sheet for the water shaders in a place's frame. Upright (a fall): uv = metres across and up,
+ * colour = (height along the fall 0..1, opacity). Flat (a river): uv = metres across and along.
+ */
 export function sheet(
   place: Place,
   d0: number,
@@ -297,39 +276,82 @@ export function sheet(
   v0: number,
   v1: number,
   upright: boolean,
-  tile: number,
+  opacity = 1,
 ): BufferGeometry {
-  const g = new BufferGeometry();
-  const P = (d: number, v: number): number[] => {
+  const rows = upright ? 4 : 1;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+  const P = (d: number, v: number): void => {
     const h = upright ? v : 0;
     const a = upright ? 0 : v;
-    return [
+    pos.push(
       place.pos.x + place.right.x * d + place.up.x * h + place.fwd.x * a,
       place.pos.y + place.right.y * d + place.up.y * h + place.fwd.y * a,
       place.pos.z + place.right.z * d + place.up.z * h + place.fwd.z * a,
-    ];
+    );
+    uv.push(d, v);
+    col.push((v - v0) / (v1 - v0), opacity, 0);
   };
-  g.setAttribute(
-    'position',
-    new BufferAttribute(
-      Float32Array.from([...P(d0, v0), ...P(d1, v0), ...P(d1, v1), ...P(d0, v0), ...P(d1, v1), ...P(d0, v1)]),
-      3,
-    ),
-  );
-  const uv = (d: number, v: number): number[] => [d / tile, v / (tile * 2)];
-  g.setAttribute(
-    'uv',
-    new BufferAttribute(
-      Float32Array.from([
-        ...uv(d0, v0),
-        ...uv(d1, v0),
-        ...uv(d1, v1),
-        ...uv(d0, v0),
-        ...uv(d1, v1),
-        ...uv(d0, v1),
-      ]),
-      2,
-    ),
-  );
+  for (let r = 0; r < rows; r++) {
+    const a = v0 + ((v1 - v0) * r) / rows;
+    const b = v0 + ((v1 - v0) * (r + 1)) / rows;
+    P(d0, a);
+    P(d1, a);
+    P(d1, b);
+    P(d0, a);
+    P(d1, b);
+    P(d0, b);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
+  g.setAttribute('color', new BufferAttribute(Float32Array.from(col), 3));
+  g.computeVertexNormals();
   return g;
+}
+
+/** Joins sheets into one geometry (one material, one draw call). Consumes them. */
+export function mergeSheets(sheets: BufferGeometry[]): BufferGeometry {
+  if (sheets.length === 1) return sheets[0]!;
+  const merged = mergeGeometries(sheets, false)!;
+  for (const s of sheets) s.dispose();
+  return merged;
+}
+
+/** A pale wash of colour in the spray: three thin arcs standing in the mist. */
+export function rainbow(v: Vapour, p: Place, radius: number): void {
+  const bands: ReadonlyArray<readonly [number, number]> = [
+    [0xff6a8a, 0],
+    [0xffe07a, 1],
+    [0x7affc0, 2],
+    [0x8a9aff, 3],
+  ];
+  for (const [hue, k] of bands) {
+    const r = radius * (1 - k * 0.045);
+    for (let j = 0; j < 6; j++) {
+      const a0 = 0.5 + (j / 6) * 2.1;
+      const q: Place = {
+        pos: {
+          x: p.pos.x + p.right.x * Math.cos(a0 + 0.175) * r + p.up.x * Math.sin(a0 + 0.175) * r,
+          y: p.pos.y + p.right.y * Math.cos(a0 + 0.175) * r + p.up.y * Math.sin(a0 + 0.175) * r,
+          z: p.pos.z + p.right.z * Math.cos(a0 + 0.175) * r + p.up.z * Math.sin(a0 + 0.175) * r,
+        },
+        // the card's width runs along the radius, its length along the arc
+        right: {
+          x: p.right.x * Math.cos(a0 + 0.175) + p.up.x * Math.sin(a0 + 0.175),
+          y: p.right.y * Math.cos(a0 + 0.175) + p.up.y * Math.sin(a0 + 0.175),
+          z: p.right.z * Math.cos(a0 + 0.175) + p.up.z * Math.sin(a0 + 0.175),
+        },
+        fwd: {
+          x: -p.right.x * Math.sin(a0 + 0.175) + p.up.x * Math.cos(a0 + 0.175),
+          y: -p.right.y * Math.sin(a0 + 0.175) + p.up.y * Math.cos(a0 + 0.175),
+          z: -p.right.z * Math.sin(a0 + 0.175) + p.up.z * Math.cos(a0 + 0.175),
+        },
+        up: p.fwd,
+      };
+      v.card(q, radius * 0.09, r * 0.62, hue, 0.11);
+    }
+  }
+  v.count -= bands.length * 6 - 1;
 }

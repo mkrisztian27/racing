@@ -29,7 +29,10 @@ const SHOTS = [
   { name: 'waterfall', query: 's=598', variants: ['high', 'phone'] }, // [waterfall] 617
   { name: 'valley', query: 's=690', variants: ['high'] }, // [valley] 714
   // karts that take the cave skip main-road distances 611-797: the tail shot starts beyond it
+  { name: 'colossus', query: 's=770', variants: ['high', 'low'] }, // the sleeper, seen on the way in
+  { name: 'colossus-near', query: 's=803', variants: ['high'] },
   { name: 'tail', query: 's=832', variants: ['high', 'low', 'phone'] }, // [tail] 825
+  { name: 'cave-mouth', query: 'rail=1&ribbon=1&s=6', variants: ['high', 'low'] }, // scree, eyes and the light shaft
   { name: 'bridge', query: 's=868', variants: ['high', 'low'] }, // [bridgeIn] 865
   { name: 'bridge-mid', query: 's=892&kart=1', variants: ['high'] }, // [bridgeMid] 900
   { name: 'hairpin1', query: 's=965', variants: ['high'] }, // [hairpin1] 985

@@ -63,7 +63,6 @@ describe('Glowmoss Canyon scenery', () => {
       const scenery = buildAlienScenery({ track, quality });
       expect(scenery.group.children.length).toBeGreaterThan(5);
       const { objects, triangles } = measure(scenery.group);
-      console.log(`${quality}: ${objects} objects, ${Math.round(triangles)} triangles`);
       expect(objects).toBeLessThanOrEqual(BUDGET[quality].objects);
       expect(triangles).toBeLessThanOrEqual(BUDGET[quality].triangles);
       expect(findRoadIntrusions(track, scenery.group)).toEqual([]);
@@ -122,16 +121,20 @@ describe('Glowmoss Canyon scenery', () => {
       'hazardStems',
       'mushrooms0',
       'crystals',
-      'ferns',
       'colossus',
       'colossusTail',
+      'colossusEye',
+      'groundcover',
+      'bulbTrees',
+      'trumpets',
+      'grazers',
+      'fliers',
+      'jellies',
       'waterfall',
-      'waterfallVeil',
       'river',
       'skyObjects',
       'fireflies',
-      'mist',
-      'steam',
+      'vapour',
     ]) {
       expect(scenery.group.getObjectByName(name), name).toBeDefined();
     }

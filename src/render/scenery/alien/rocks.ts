@@ -41,7 +41,8 @@ export function buildCliffs(
   lit: Batch,
   crystals: Instances,
   density: number,
-): void {
+): CliffAnchor[] {
+  const anchors: CliffAnchor[] = [];
   const { track } = info;
   const rb = track.main;
   const noise = makeNoise(seed ^ 0x51f3);
@@ -91,6 +92,20 @@ export function buildCliffs(
         point(rb, i, side * (edge + off + lean * Math.max(0, h)), h, pts);
       }
       rows.push(Float32Array.from(pts));
+      if (inside < 0.3 && H > 8 && row % 4 === 0) {
+        // the brow of the cliff (third point of the profile): where vines, ledges and ropes hang from
+        const i3 = i * 3;
+        anchors.push({
+          sample: i,
+          side,
+          height: H * 0.86,
+          brow: { x: pts[6]!, y: pts[7]!, z: pts[8]! },
+          face: { x: (pts[3]! + pts[6]!) / 2, y: (pts[4]! + pts[7]!) / 2, z: (pts[5]! + pts[8]!) / 2 },
+          fwd: { x: rb.tan[i3]!, y: rb.tan[i3 + 1]!, z: rb.tan[i3 + 2]! },
+          up: { x: rb.up[i3]!, y: rb.up[i3 + 1]!, z: rb.up[i3 + 2]! },
+          right: { x: rb.right[i3]!, y: rb.right[i3 + 1]!, z: rb.right[i3 + 2]! },
+        });
+      }
 
       if (inside < 0.3 && H > 7 && rng.chance(0.25 * density + 0.1)) {
         // shards in the face itself, at eye level: short, and based far enough back that even
@@ -145,6 +160,21 @@ export function buildCliffs(
     }
     flush();
   }
+  return anchors;
+}
+
+/** A point on the brow of a canyon wall, with the road's frame there. */
+export interface CliffAnchor {
+  sample: number;
+  side: -1 | 1;
+  /** Height of the brow above the road, metres. */
+  height: number;
+  brow: { x: number; y: number; z: number };
+  /** Half-way up the face below the brow. */
+  face: { x: number; y: number; z: number };
+  fwd: { x: number; y: number; z: number };
+  up: { x: number; y: number; z: number };
+  right: { x: number; y: number; z: number };
 }
 
 export interface Crag {

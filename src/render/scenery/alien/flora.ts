@@ -2,17 +2,32 @@
  * Roadside scatter: giant mushrooms (three shapes), crystal clusters, ferns, tentacle plants and
  * boulders. Each kind is one InstancedMesh; hue varies per instance.
  */
-import { Color, InstancedMesh, Matrix4, type BufferGeometry, type Material } from 'three';
+import {
+  Color,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  type BufferGeometry,
+  type Material,
+} from 'three';
 import type { Rng } from '@/core/rng';
 import { SURF_TUNNEL } from '@/core/track';
 import { roadClearance, scatterAlongRoad, type RoadsidePlace } from '../common/placement';
 import {
   MUSHROOM_SHAPES,
+  bulbTreeGeometry,
   crystalGeometry,
   fernGeometry,
+  flierGeometry,
+  grazerGeometry,
+  jellyGeometry,
+  puffballGeometry,
   rockGeometry,
   tentacleGeometry,
+  trumpetGeometry,
+  tuftGeometry,
 } from './floraShapes';
+import type { ShaderKit } from './shaders';
 import { C, placeMatrix } from './kit';
 import { ZONES, type RoadInfo, type ZoneId } from './roadinfo';
 import { groundBeside, type Terrain } from './terrain';
@@ -39,10 +54,12 @@ const CRYSTAL_HUES: Record<ZoneId, readonly number[]> = {
 interface Instances {
   matrices: Matrix4[];
   colors: Color[];
+  /** Per instance (mode, phase, amplitude, speed) for the creature material. */
+  anim: number[];
 }
 
 function bucket(): Instances {
-  return { matrices: [], colors: [] };
+  return { matrices: [], colors: [], anim: [] };
 }
 
 function toMesh(
@@ -57,6 +74,9 @@ function toMesh(
   }
   const mesh = new InstancedMesh(geo, material, list.matrices.length);
   mesh.name = name;
+  if (list.anim.length === list.matrices.length * 4)
+    geo.setAttribute('aAnim', new InstancedBufferAttribute(Float32Array.from(list.anim), 4));
+  mesh.matrixAutoUpdate = false;
   for (let i = 0; i < list.matrices.length; i++) {
     mesh.setMatrixAt(i, list.matrices[i]!);
     mesh.setColorAt(i, list.colors[i]!);
@@ -101,19 +121,19 @@ export interface FloraOptions {
   rng: Rng;
   /** 0.4 / 0.7 / 1 */
   density: number;
-  glow: Material;
-  lit: Material;
-  /** One material per mushroom shape, so each shape can pulse on its own. */
-  mushroomMaterials: Material[];
+  /** 0 Low, 1 Medium, 2 High: roundness of the unit shapes and how many kinds of thing there are. */
+  detail: number;
+  kit: ShaderKit;
+  /** Spots the set pieces have taken: nothing is scattered within `r` metres of them. */
+  keepOut?: ReadonlyArray<{ x: number; z: number; r: number }>;
   /** Added to every crystal cluster's list: set-piece crystals share the same instanced mesh. */
   extraCrystals?: Instances;
 }
 
 export interface Flora {
   meshes: InstancedMesh[];
-  /** Tentacle plants sway: their rest matrices, for update(). */
-  tentacles: InstancedMesh | null;
-  tentacleRest: Matrix4[];
+  /** Where puffballs stand (world x, y, z of the chimney), for the spores that rise from them. */
+  puffs: number[];
 }
 
 export function newInstances(): Instances {
@@ -122,8 +142,9 @@ export function newInstances(): Instances {
 export type { Instances };
 
 export function buildFlora(o: FloraOptions): Flora {
-  const { info, terrain, rng, density } = o;
+  const { info, terrain, rng, density, detail, kit } = o;
   const { track } = info;
+  const keepOut = o.keepOut ?? [];
   const open = (_r: number, _s: number, _side: -1 | 1, surface: number): boolean =>
     (surface & SURF_TUNNEL) === 0;
   const sampleOf = (spot: RoadsidePlace): number =>
@@ -146,8 +167,11 @@ export function buildFlora(o: FloraOptions): Flora {
    * the land it may stand under another road (a higher leg of the climb): check the whole height
    * of the thing against every road.
    */
-  const fits = (spot: RoadsidePlace, y: number, tall: number, reach: number): boolean =>
-    roadClearance(track, spot.pos.x, y, spot.pos.z, 8, tall + 2) >= Math.min(spot.offset - 0.3, reach);
+  const fits = (spot: RoadsidePlace, y: number, tall: number, reach: number): boolean => {
+    for (const k of keepOut)
+      if (Math.hypot(spot.pos.x - k.x, spot.pos.z - k.z) < k.r + Math.min(reach, 3)) return false;
+    return roadClearance(track, spot.pos.x, y, spot.pos.z, 8, tall + 2) >= Math.min(spot.offset - 0.3, reach);
+  };
 
   // ---- mushrooms ---------------------------------------------------------------------------
   const shrooms = MUSHROOM_SHAPES.map(() => bucket());
@@ -159,7 +183,9 @@ export function buildFlora(o: FloraOptions): Flora {
     // giants stand back from the road; near it the forest is human-sized
     let size = rng.range(0.55, 1.1) * (1 + spot.offset / 18);
     if (rng.chance(0.12)) size *= 1.6;
-    size = Math.min(size, 3.2);
+    // a few stand over the road like buildings, well back from it
+    if (spot.offset > 24 && rng.chance(0.16)) size *= 2.4;
+    size = Math.min(size, spot.offset > 24 ? 6.5 : 3.2);
     const inside = insideOf(spot);
     if (inside > 0.3 && spot.offset < 18) size = Math.min(size, 0.5);
     // a cap below the clear height must not reach over the road
@@ -228,7 +254,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].crystals * density)) continue;
+    if (!rng.chance(ZONES[zone].crystals * density * (detail === 0 ? 0.55 : 1))) continue;
     const inside = insideOf(spot);
     // side shards lean out of the cluster: keep even their tips well short of the road
     const big = Math.min(
@@ -273,7 +299,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].ferns * density * 0.8)) continue;
+    if (!rng.chance(ZONES[zone].ferns * density * [0.8, 0.62, 0.55][detail]!)) continue;
     // fronds spread about 1.8 m per unit of size: they stop short of the wall
     const s = Math.min(rng.range(0.7, 1.5), (spot.offset - 1.3) / 1.8);
     if (s < 0.5 || !fits(spot, ground(spot), 3, 1.8 * s + 1.2)) continue;
@@ -342,18 +368,216 @@ export function buildFlora(o: FloraOptions): Flora {
     );
   }
 
+  // ---- ground cover: tufts of glowing grass right up to the wall, so the ground is never bare ----
+  const tufts = bucket();
+  const maxTufts = [290, 400, 600][detail]!;
+  for (const spot of scatterAlongRoad(track, rng, {
+    spacing: detail === 0 ? 5.6 : detail === 1 ? 4.2 : 2.7,
+    minOffset: 0.9,
+    maxOffset: 20,
+    margin: 0.8,
+    filter: open,
+  })) {
+    if (tufts.matrices.length >= maxTufts) break;
+    const zone = zoneOf(spot);
+    if (zone === 'bridge') continue;
+    const near = rng.chance(0.55);
+    const off = near ? spot.offset * 0.3 + 0.9 : spot.offset;
+    const moved = near
+      ? {
+          ...spot,
+          offset: off,
+          pos: {
+            x: spot.pos.x - spot.right.x * spot.side * (spot.offset - off),
+            y: spot.pos.y - spot.right.y * spot.side * (spot.offset - off),
+            z: spot.pos.z - spot.right.z * spot.side * (spot.offset - off),
+          },
+        }
+      : spot;
+    const s = Math.min(rng.range(0.8, 1.9), 0.8 + moved.offset * 0.5);
+    const y = ground(moved);
+    if (roadClearance(track, moved.pos.x, y, moved.pos.z, 8, 4) < 0.8) continue;
+    stand(
+      tufts,
+      moved,
+      y - 0.05,
+      rng,
+      s,
+      s * rng.range(0.8, 1.4),
+      0.15,
+      rng.chance(0.6) ? C.green : rng.pick(HUES[zone]),
+      rng.range(0.6, 1),
+    );
+  }
+
+  // ---- bulb trees: the mid ring, standing back from the road ---------------------------------
+  const bulbs = bucket();
+  for (const spot of scatterAlongRoad(track, rng, {
+    spacing: 15,
+    minOffset: 9,
+    maxOffset: 46,
+    margin: 7,
+    filter: open,
+  })) {
+    const zone = zoneOf(spot);
+    if (zone === 'bridge' || zone === 'canyon' || !rng.chance(0.12 + 0.3 * density)) continue;
+    if (insideOf(spot) > 0.3 && spot.offset < 20) continue;
+    const s = rng.range(1, 1.7) * (1 + spot.offset / 40);
+    const y = ground(spot);
+    if (!fits(spot, y, 9 * s, 3 * s + 2)) continue;
+    stand(bulbs, spot, y - 0.4, rng, s, s * rng.range(0.9, 1.25), 0.08, rng.pick([C.amber, C.pink, C.cyan, C.amber]), rng.range(0.85, 1.05));
+  }
+
+  // ---- trumpet flowers: they open as the camera comes by -------------------------------------
+  const trumpets = bucket();
+  const puffballs = bucket();
+  const puffs: number[] = [];
+  for (const spot of scatterAlongRoad(track, rng, {
+    spacing: 12,
+    minOffset: 2.6,
+    maxOffset: 9,
+    margin: 2.4,
+    ribbons: 'main',
+    filter: open,
+  })) {
+    const zone = zoneOf(spot);
+    if (zone === 'bridge' || zone === 'canyon' || insideOf(spot) > 0.3) continue;
+    const y = ground(spot);
+    if (rng.chance(detail === 0 ? 0.45 : 0.55)) {
+      const s = Math.min(rng.range(0.9, 1.5), (spot.offset - 0.6) / 1.4);
+      if (!fits(spot, y, 4.5 * s, 1.4 * s + 1)) continue;
+      const n = detail === 2 ? 1 + rng.int(2) : 1;
+      for (let j = 0; j < n; j++) {
+        const q = { ...spot, pos: { x: spot.pos.x + rng.range(-1, 1) * j, y: spot.pos.y, z: spot.pos.z + rng.range(-1, 1) * j } };
+        stand(trumpets, q, y - 0.1, rng, s * (1 - j * 0.2), s * (1 - j * 0.15), 0.3, rng.pick([C.pink, C.amber, C.violet]), 1);
+        trumpets.anim.push(3, rng.range(0, 6.28), 0, 0);
+      }
+    } else if (detail > 0 || rng.chance(0.5)) {
+      const s = Math.min(rng.range(0.7, 1.5), (spot.offset - 0.8) / 1.1);
+      if (s < 0.5 || !fits(spot, y, 2 * s, 1.1 * s + 1)) continue;
+      stand(puffballs, spot, y - 0.1, rng, s, s, 0.12, rng.pick([C.amber, C.green, C.cyan]), rng.range(0.8, 1));
+      puffs.push(spot.pos.x, y + 1.5 * s, spot.pos.z);
+    }
+  }
+
+  // ---- grazers: small round animals in little herds, which hop away when the karts come ------
+  const grazers = bucket();
+  for (const spot of scatterAlongRoad(track, rng, {
+    spacing: 60,
+    minOffset: 6,
+    maxOffset: 13,
+    margin: 5,
+    ribbons: 'main',
+    filter: open,
+  })) {
+    const zone = zoneOf(spot);
+    if (zone === 'bridge' || zone === 'canyon' || zone === 'geysers' || insideOf(spot) > 0.3) continue;
+    const herd = detail === 2 ? 4 + rng.int(2) : 3;
+    for (let j = 0; j < herd; j++) {
+      const a = rng.range(0, 6.28);
+      const d = rng.range(0, 4.5);
+      const x = spot.pos.x + Math.cos(a) * d;
+      const z = spot.pos.z + Math.sin(a) * d;
+      const y = terrain.heightAt(x, z);
+      const q = { ...spot, pos: { x, y, z } };
+      if (roadClearance(track, x, Math.max(y, spot.pos.y - 3), z, 12, 12) < 4) continue;
+      if (Math.abs(y - spot.pos.y) > 5) continue;
+      // local +X away from the road, so the shader knows which way to flee
+      const m = placeMatrix({
+        pos: q.pos,
+        fwd: { x: spot.fwd.x * spot.side, y: 0, z: spot.fwd.z * spot.side },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: spot.right.x * spot.side, y: 0, z: spot.right.z * spot.side },
+      });
+      const s = rng.range(0.8, 1.5);
+      m.multiply(scale.makeScale(s, s, s));
+      grazers.matrices.push(m);
+      grazers.colors.push(new Color(rng.pick([0xffffff, 0xffd8f0, 0xd8f0ff])).multiplyScalar(rng.range(0.85, 1.05)));
+      grazers.anim.push(0, rng.range(0, 6.28), rng.range(0.5, 0.9), rng.range(2.2, 3.4));
+    }
+  }
+
+  // ---- fliers in loose flocks, and jelly balloons rising out of the low places ---------------
+  const fliers = bucket();
+  const jellies = bucket();
+  for (const spot of scatterAlongRoad(track, rng, {
+    spacing: detail === 0 ? 130 : 75,
+    minOffset: 10,
+    maxOffset: 34,
+    margin: 8,
+    ribbons: 'main',
+  })) {
+    const zone = zoneOf(spot);
+    const land = terrain.heightAt(spot.pos.x, spot.pos.z);
+    if (zone === 'canyon' || zone === 'bridge' || zone === 'geysers' ? rng.chance(0.75) : rng.chance(0.25)) {
+      // jellies: columns of them over the chasm, the canyon and the vents
+      const n = detail === 2 ? 4 : detail === 1 ? 3 : 2;
+      for (let j = 0; j < n; j++) {
+        const s = rng.range(0.9, 2.2);
+        const x = spot.pos.x + rng.range(-6, 6);
+        const z = spot.pos.z + rng.range(-6, 6);
+        const y = Math.min(land, spot.pos.y) - 2;
+        // they climb a long way: no road at any height may be near their column
+        if (roadClearance(track, x, y + 20, z, 80, 80) < 4.5) continue;
+        const m = new Matrix4().makeTranslation(x, y, z);
+        m.multiply(scale.makeScale(s, s, s));
+        jellies.matrices.push(m);
+        jellies.colors.push(new Color(rng.pick([C.cyan, C.pink, C.violet, C.amber])).multiplyScalar(0.9));
+        jellies.anim.push(2, rng.range(0, 1), rng.range(34, 52), rng.range(0.02, 0.04));
+      }
+      continue;
+    }
+    const n = detail === 0 ? 4 : 7;
+    const radius = rng.range(7, 13);
+    const height = Math.max(land, spot.pos.y) + rng.range(9, 16);
+    const speed = rng.range(0.5, 0.8) * (rng.chance(0.5) ? 1 : -1);
+    const hue = rng.pick([C.cyan, C.amber, C.pink]);
+    // the flock circles at this height: keep the whole circle clear of any road near that level
+    if (roadClearance(track, spot.pos.x, height, spot.pos.z, 8, 6) < radius * 1.2 + 5) continue;
+    for (let j = 0; j < n; j++) {
+      const s = rng.range(0.7, 1.2);
+      const m = new Matrix4().makeTranslation(
+        spot.pos.x + rng.range(-3, 3),
+        height + rng.range(-2.5, 2.5),
+        spot.pos.z + rng.range(-3, 3),
+      );
+      m.multiply(scale.makeScale(s, s, s));
+      fliers.matrices.push(m);
+      fliers.colors.push(new Color(hue).multiplyScalar(rng.range(0.8, 1.05)));
+      fliers.anim.push(1, rng.range(0, 6.28), radius * rng.range(0.8, 1.2), speed);
+    }
+  }
+
   const meshes: InstancedMesh[] = [];
   MUSHROOM_SHAPES.forEach((shape, k) => {
-    const mesh = toMesh(shape.make(), o.mushroomMaterials[k]!, shrooms[k]!, `mushrooms${k}`);
+    const mesh = toMesh(shape.make(detail), kit.glow, shrooms[k]!, `mushrooms${k}`);
     if (mesh) meshes.push(mesh);
   });
-  const crystalMesh = toMesh(crystalGeometry(), o.glow, crystals, 'crystals');
-  if (crystalMesh) meshes.push(crystalMesh);
-  const fernMesh = toMesh(fernGeometry(), o.glow, ferns, 'ferns');
-  if (fernMesh) meshes.push(fernMesh);
-  const rockMesh = toMesh(rockGeometry(), o.lit, rocks, 'boulders');
-  if (rockMesh) meshes.push(rockMesh);
-  const tentacleMesh = toMesh(tentacleGeometry(), o.glow, tentacles, 'tentacles');
-  if (tentacleMesh) meshes.push(tentacleMesh);
-  return { meshes, tentacles: tentacleMesh, tentacleRest: tentacles.matrices };
+  const put = (geo: BufferGeometry, material: Material, list: Instances, name: string): void => {
+    const mesh = toMesh(geo, material, list, name);
+    if (mesh) meshes.push(mesh);
+  };
+  put(crystalGeometry(detail), kit.crystal, crystals, 'crystals');
+  // on Low the ferns and the tufts are one kind of thing: one draw call for all the ground cover
+  if (detail === 0) {
+    // a fern drawn as a tuft is a big tuft: keep every third, at one and a half times the size
+    ferns.matrices.forEach((m, i) => {
+      if (i % 3 !== 0) return;
+      tufts.matrices.push(m.multiply(scale.makeScale(1.5, 1.5, 1.5)));
+      tufts.colors.push(ferns.colors[i]!);
+    });
+    put(tuftGeometry(0), kit.glow, tufts, 'groundcover');
+  } else {
+    put(fernGeometry(detail), kit.glow, ferns, 'ferns');
+    put(tuftGeometry(detail), kit.glow, tufts, 'groundcover');
+  }
+  put(rockGeometry(detail), kit.solid, rocks, 'boulders');
+  put(tentacleGeometry(detail), kit.glow, tentacles, 'tentacles');
+  put(bulbTreeGeometry(detail), kit.glow, bulbs, 'bulbTrees');
+  put(trumpetGeometry(detail), kit.creature, trumpets, 'trumpets');
+  if (detail > 0) put(puffballGeometry(detail), kit.glow, puffballs, 'puffballs');
+  put(grazerGeometry(detail), kit.creature, grazers, 'grazers');
+  put(flierGeometry(), kit.creature, fliers, 'fliers');
+  put(jellyGeometry(detail), kit.creature, jellies, 'jellies');
+  return { meshes, puffs: detail > 0 ? puffs : [] };
 }
