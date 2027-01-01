@@ -7,7 +7,7 @@ import { clamp } from '@/core/math';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { MusicDef } from '@/core/track';
 import type { AudioEngine, UiSound } from '@/core/view';
-import { createSilentTrack, type SilentTrack } from './device';
+import { createSilentTrack, isLightDevice, type SilentTrack } from './device';
 import { RaceLoops } from './loops';
 import { createMixer, type Mixer } from './mixer';
 import { MusicPlayer } from './music/player';
@@ -152,8 +152,10 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   function build(): void {
     if (ctx || broken) return;
     try {
-      ctx = new ContextClass({ latencyHint: 'interactive' });
-      mixer = createMixer(ctx);
+      const light = isLightDevice();
+      // The smallest buffer is the first thing to crackle on a busy phone; "balanced" is still quick.
+      ctx = new ContextClass({ latencyHint: light ? 'balanced' : 'interactive' });
+      mixer = createMixer(ctx, light);
       mixer.setVolumes(musicVolume, sfxVolume);
       sfx = new SfxPlayer(mixer);
       loops = new RaceLoops(mixer, sfx);

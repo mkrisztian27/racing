@@ -47,6 +47,15 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
   (`VOICE_BUDGET` = 24). A drum that is struck again stops ringing, which caps the score's percussion.
   Effects such as wall scrapes have a minimum gap so a kart grinding along a wall is one sound.
 
+## On phones
+
+- `isLightDevice()` (`device.ts`: a coarse main pointer, or four cores or fewer) picks a lighter mix: a hall of
+  1.4 s instead of 2.8 s, at the same loudness, and the "balanced" output buffer instead of the smallest.
+- The drum hits and the hall are rendered in the background from page load, one piece at a time (`prepare.ts`).
+  The first tap renders only what is still missing, and the hall opens 60 ms after it.
+- iOS before 16.4 has no `navigator.audioSession`; there a silent looping track keeps the silent switch from
+  muting the game. It pauses with the page.
+
 ## Layout
 
 | File | What |
@@ -55,6 +64,7 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
 | `music/palette.ts`, `music/synth.ts` | The instruments: fixed oscillators per layer, drum buffers per hit. |
 | `music/player.ts` | Look-ahead scheduler on the audio clock; jumps for GO and the final lap. |
 | `samples.ts` | Drum hits, noise and the reverb impulse response, computed as plain arrays. |
+| `device.ts`, `prepare.ts` | What a phone needs: the light mix, the silent track, sounds rendered ahead. |
 | `mixer.ts` | Buses, hall reverb, compressor, limiter and a ceiling the output cannot pass. |
 | `sfx/` | `kit.ts` building blocks and the 8-slot pool, `recipes.ts` every effect, `events.ts` which event plays what. |
 | `loops.ts`, `spatial.ts` | Continuous race sounds; distance and left/right from the local kart's own frame. |
