@@ -214,7 +214,7 @@ export function createSessions(shell: Shell): Sessions {
   async function connectToRoom(my: number, code: string): Promise<void> {
     try {
       const transport = shell.net.createTransport(flags.transport);
-      const s = await shell.net.createGuestSession(transport, code, shell.profile());
+      const s = await shell.net.createGuestSession(transport, code, shell.profile(), shell.sessionOptions());
       if (my !== shell.attempt) {
         s.leave();
         return;
