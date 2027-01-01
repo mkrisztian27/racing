@@ -100,3 +100,19 @@ export class Feed {
     this.lines.length = 0;
   }
 }
+
+/** From here down the "Race ends in" clock is emphasised. */
+export const ENDS_SOON_SECONDS = 10;
+
+/** Whole seconds left on the "Race ends in" clock (a second counts until it has run out); -1 for no clock. */
+export function endsInSeconds(endsIn: number | null | undefined): number {
+  if (typeof endsIn !== 'number' || !Number.isFinite(endsIn)) return -1;
+  return Math.max(0, Math.ceil(endsIn - 1e-6));
+}
+
+/** "Race ends in 0:27". */
+export function endsInText(endsIn: number): string {
+  const seconds = Math.max(0, endsInSeconds(endsIn));
+  const secs = seconds % 60;
+  return `Race ends in ${Math.floor(seconds / 60)}:${secs < 10 ? '0' : ''}${secs}`;
+}

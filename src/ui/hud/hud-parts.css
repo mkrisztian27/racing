@@ -276,6 +276,32 @@
   animation: nd-hud-banner 2.8s ease-out both;
 }
 
+/* The clock that ends the race for those still driving: a small pill in the sky, loud for the last seconds. */
+.nd-hud-endsin {
+  display: none;
+  padding: 4px 14px;
+  border-radius: 10px;
+  font-size: 1.15em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: var(--glass);
+  border: 2px solid rgba(255, 225, 77, 0.75);
+}
+
+.nd-hud.is-ending .nd-hud-endsin {
+  display: block;
+}
+
+.nd-hud.is-ending-soon .nd-hud-endsin {
+  font-size: 1.45em;
+  color: #1a1030;
+  background: #ffe14d;
+  border-color: #fff;
+  box-shadow: 0 0 16px rgba(255, 225, 77, 0.8);
+  animation: nd-hud-blink 1s ease-in-out infinite;
+}
+
 /* ---- countdown ---- */
 
 .nd-hud-countdown {

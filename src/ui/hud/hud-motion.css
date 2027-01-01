@@ -179,6 +179,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .nd-hud-wrongway,
+  .nd-hud.is-ending-soon .nd-hud-endsin,
   .nd-hud-warning,
   .nd-hud-host,
   .nd-hud.is-rolling .nd-hud-item,

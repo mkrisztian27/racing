@@ -170,6 +170,12 @@ export interface HudFrame {
   finished: boolean;
   spectating: boolean;
   hostSilent: boolean;
+  /**
+   * Optional. Seconds until the race ends for this kart although it has not finished: the time the
+   * others get after the first person finishes, or the last seconds before a race nobody is
+   * driving is called off (design §6.4). Null or absent when no such clock is running.
+   */
+  endsIn?: number | null;
   /** Optional. The track being raced: the HUD draws its minimap outline from it, so the dots and the outline can never be of different tracks. */
   track?: import('./track').TrackRuntime | null;
   dots: MinimapDot[];

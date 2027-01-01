@@ -10,7 +10,7 @@ import type { IWorld, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { AudioEngine, CameraMode, GameRenderer, InputManager, UiHandle } from '@/core/view';
 import { COUNTDOWN, DT } from '@/sim/tuning';
-import { buildHudFrame, makeHudFrame, ThreatTracker, type Threat } from './hud';
+import { buildHudFrame, EndClock, makeHudFrame, ThreatTracker, type Threat } from './hud';
 import { messagesFor } from './messages';
 import { interpolationAlpha, MAX_STEPS_PER_FRAME, planSteps, raceTimeAt } from './stepper';
 
@@ -67,6 +67,7 @@ export class RaceRunner {
   private finalLap = false;
   private readonly threats = new ThreatTracker();
   private readonly threat: Threat = { warning: 'none', level: 0 };
+  private readonly endClock = new EndClock();
   private readonly input: InputState = neutralInput();
 
   constructor(
@@ -258,6 +259,8 @@ export class RaceRunner {
       intro: this.inIntro,
       threat: this.threat,
       hostSilent: deps.session.status.hostSilent,
+      // Once the results are in, the world is a backdrop: its clocks mean nothing.
+      endsIn: this.ended ? null : this.endClock.read(world),
     });
     deps.ui()?.updateHud(hud);
     deps.input.setTouchHud({ item: hud.item, itemCount: hud.itemCount, rolling: hud.rolling, driftTier: hud.driftTier });

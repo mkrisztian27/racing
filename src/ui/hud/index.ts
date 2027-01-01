@@ -10,6 +10,9 @@ import { Item, ROLLABLE_ITEMS, type ItemId } from '@/core/types';
 import { buildHud } from './dom';
 import {
   Feed,
+  ENDS_SOON_SECONDS,
+  endsInSeconds,
+  endsInText,
   formatTime,
   isNewBest,
   lapText,
@@ -82,6 +85,8 @@ export function createHud(root: HTMLElement): Hud {
   let tier = -1;
   let countdown: number | null = null;
   let finalLap = false;
+  /** Whole seconds on the "Race ends in" clock; -1 while it is off. */
+  let endsIn = -1;
   let finalLapUntil = 0;
   let warning: HudFrame['warning'] = 'none';
   let warningLevel = -1;
@@ -298,6 +303,14 @@ export function createHud(root: HTMLElement): Hud {
       }
 
       flag('is-wrongway', frame.wrongWay && !frame.finished);
+
+      const ends = frame.finished ? -1 : endsInSeconds(frame.endsIn);
+      if (ends !== endsIn) {
+        endsIn = ends;
+        if (ends >= 0) dom.endsIn.textContent = endsInText(ends);
+        flag('is-ending', ends >= 0);
+        flag('is-ending-soon', ends >= 0 && ends <= ENDS_SOON_SECONDS);
+      }
 
       const kind = frame.finished ? 'none' : frame.warning;
       if (kind !== warning) {

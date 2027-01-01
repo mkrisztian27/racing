@@ -136,7 +136,7 @@ They drive the same kart physics through the same inputs as a human (steer, acce
 
 - Grid of 8 in two staggered columns; humans are placed in random order among the first rows for a single race, and in reverse standings order from the second cup race on.
 - 3 laps (tracks may override). A lap counts only when the kart has actually travelled the loop (progress is measured along the track, not by crossing a line).
-- The race ends when every human has finished, or 40 s after the first human finishes, whichever comes first. Anyone still driving is ranked by distance covered. Computer drivers who have not finished are ranked after all finishers by distance.
+- The race ends when every human has finished, or 40 s after the first human finishes, whichever comes first. Anyone still driving is ranked by distance covered. Computer drivers who have not finished are ranked after all finishers by distance. From the first human's finish, everyone still racing sees the time left on the HUD ("Race ends in 0:27"). A race nobody is driving any more also ends: once every computer driver is home and no human still racing has reached new ground for 90 s, it is called off with everyone ranked by distance, and the HUD counts down its last 20 s the same way.
 - Cup points: 15, 12, 10, 8, 6, 4, 2, 1. Ties broken by best single-race finish.
 - Best lap and best race time per track are remembered on the device.
 
