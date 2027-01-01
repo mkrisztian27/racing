@@ -5,10 +5,12 @@
  *
  * Everything is instanced: one draw call per sweeper shape, one for all warning lamps, one for
  * all gate doors and one for the force fields in their frames, two for all geysers, however many
- * of each a track has. The shapes and their placement are decided here; their surfaces come from
+ * of each a track has. A lamp is a glass dome in a housing, so it is a lamp when it is dark too;
+ * a door is a slab with a frame, a window and a status bar, and says from far off whether its
+ * half of the road is shut (red), open (green, and lifted clear) or about to change (amber). The shapes and their placement are decided here; their surfaces come from
  * the surface shaders (surface/hazards.ts).
  */
-import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type Material, type Texture } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, SphereGeometry, Vector3, type Material } from 'three';
 import { GEYSER_ERUPT_TIME, gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { damp } from '@/core/math';
 import { makeFrame, type GateRuntime, type GeyserRuntime, type SweeperRuntime, type TrackRuntime } from '@/core/track';
@@ -16,7 +18,7 @@ import type { SurfaceContext } from '../surface/context';
 import { WARN_TIME, createHazardMaterial, lampLit, ventLevel } from '../surface/hazards';
 import { frameBasis } from '../surface/itemBoxes';
 import { GATE_DOOR_LIFT, GATE_HEIGHT, GATE_TOP } from './featureGeometry';
-import { buildSweeperModel, stripeTile, sweeperLook, type SweeperLook } from './looks';
+import { buildSweeperModel, sweeperLook, type SweeperLook } from './looks';
 import { WALL_HEIGHT } from './ribbonGeometry';
 import { toGeometry } from './trackMesh';
 
@@ -30,6 +32,39 @@ function fract(x: number): number {
   return x - Math.floor(x);
 }
 
+/** How deep a gate's door is along the track, and the force field that stands just proud of it. */
+const DOOR_DEPTH = 0.6;
+const FIELD_DEPTH = 0.72;
+
+/**
+ * A warning lamp: a glass dome in a socket with a cap on top. The housing is marked for the lamp
+ * shader by texture coordinates outside 0..1 (2, 2), so one mesh carries both.
+ */
+export function createLampGeometry(): BufferGeometry {
+  const parts: [BufferGeometry, boolean][] = [
+    [new SphereGeometry(0.3, 10, 8), false],
+    [new CylinderGeometry(0.33, 0.4, 0.26, 10, 1).translate(0, -0.34, 0), true],
+    [new CylinderGeometry(0.16, 0.24, 0.08, 10, 1).translate(0, 0.31, 0), true],
+  ];
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  for (const [part, housing] of parts) {
+    const flat = part.index ? part.toNonIndexed() : part;
+    position.push(...(flat.getAttribute('position').array as Float32Array));
+    normal.push(...(flat.getAttribute('normal').array as Float32Array));
+    const uvs = flat.getAttribute('uv').array as Float32Array;
+    for (let i = 0; i < uvs.length; i++) uv.push(housing ? 2 : uvs[i]!);
+    if (flat !== part) flat.dispose();
+    part.dispose();
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  return g;
+}
+
 export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): HazardVisuals {
   const group = new Group();
   group.name = 'hazards';
@@ -37,7 +72,6 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
   const reduced = (): boolean => ctx.motion.value < 0.5;
   const geometries: BufferGeometry[] = [];
   const materials: Material[] = [];
-  const textures: Texture[] = [];
   const meshes: InstancedMesh[] = [];
   const geo = <T extends BufferGeometry>(g: T): T => (geometries.push(g), g);
   const mat = <T extends Material>(m: T): T => (materials.push(m), m);
@@ -91,10 +125,11 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
 
   // ---- warning lamps: one instanced mesh, coloured per instance -------------------------------
   const lampCount = (sweepers.length + gates.length) * 2;
-  const lamps = lampCount > 0 ? instanced(geo(new SphereGeometry(0.32, 10, 8)), mat(createHazardMaterial(ctx, 'lamp')), lampCount) : null;
+  const lamps = lampCount > 0 ? instanced(geo(createLampGeometry()), mat(createHazardMaterial(ctx, 'lamp')), lampCount) : null;
   // a lit lamp is a glow core: its brightest channel lands between 1.3 and 2.5 after the bulb shading
-  const lampOff = new Color(0x2a2a3a);
   const lampWarn = new Color(pal.hazard).multiplyScalar(1.8);
+  // unlit, the glass keeps a dim tint of its warning colour (the shader adds the dome's highlight)
+  const lampOff = new Color(pal.hazard).multiplyScalar(0.13).add(new Color(0x10131c));
   const lampGo = new Color(0x5dff8a).multiplyScalar(1.6);
   let nextLamp = 0;
 
@@ -137,17 +172,9 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
 
   // ---- gates: a striped door per half that drops shut and lifts clear ---------------------------
   if (gates.length > 0) {
-    const tile = new DataTexture(stripeTile(64, [1, 0.78, 0.1], [0.07, 0.07, 0.1]), 64, 64);
-    tile.colorSpace = SRGBColorSpace;
-    tile.wrapS = tile.wrapT = RepeatWrapping;
-    // smooth close up (a door fills the screen when you reach it) and calm far away
-    tile.magFilter = LinearFilter;
-    tile.minFilter = LinearMipmapLinearFilter;
-    tile.generateMipmaps = true;
-    tile.repeat.set(6, 2);
-    tile.needsUpdate = true;
-    textures.push(tile);
-    const doors = instanced(geo(new BoxGeometry(1, 1, 1)), mat(new MeshBasicMaterial({ map: tile, toneMapped: false })), gates.length * 2);
+    const doorGeometry = geo(new BoxGeometry(1, 1, 1));
+    const doorState = stateOf(doorGeometry, gates.length * 2);
+    const doors = instanced(doorGeometry, mat(createHazardMaterial(ctx, 'door')), gates.length * 2);
     // A force field fills each half of the frame while its door is down: the glowing, humming
     // skin that says "shut" from far off, and it goes out cell by cell as the door lifts.
     // only the two faces you drive towards: the field has no sides
@@ -168,21 +195,29 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
         const side = i === 0 ? -1 : 1;
         lamps!.setMatrixAt(lampIndex + i, at(f.ribbon, f.s, (side * half) / 2, GATE_TOP - 0.1, -0.75, 1.8, 1.8, 1.8));
         // just proud of the door on both faces, and fixed in the frame: the door moves, the field fades
-        fields.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, GATE_HEIGHT / 2, 0, half - 0.17, GATE_HEIGHT + 0.08, 1.16));
+        fields.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, GATE_HEIGHT / 2, 0, half - 0.17, GATE_HEIGHT + 0.08, FIELD_DEPTH));
         fieldState.set([0, half - 0.17, GATE_HEIGHT + 0.08, g * 2 + i], (g * 2 + i) * 4);
       }
       updaters.push((time, dt) => {
         const blocked = gateBlockedSide(f, time);
         // about to swap: both lamps blink; with reduced motion they simply go dark until it has swapped
-        const dark = gateTimeToSwap(f, time) < WARN_TIME && (reduced() || !lampLit(true, time, 14, false));
+        const swapping = gateTimeToSwap(f, time) < WARN_TIME;
+        const dark = swapping && (reduced() || !lampLit(true, time, 14, false));
+        // ... and the doors' status bars turn amber (steady with reduced motion, else in step with the lamps)
+        const amber = swapping ? (dark && !reduced() ? 0.35 : 1) : 0;
         for (let i = 0; i < 2; i++) {
           const side = i === 0 ? -1 : 1;
           const isBlocked = side === blocked;
           shut[i] = damp(shut[i]!, isBlocked ? 1 : 0, 14, dt > 0 ? dt : 1);
           // an open door waits overhead, clear of karts and of the camera behind them
           const lift = GATE_DOOR_LIFT * (1 - shut[i]!);
-          doors.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, lift + GATE_HEIGHT / 2, 0, half - 0.25, GATE_HEIGHT, 1));
-          fieldState[(g * 2 + i) * 4] = shut[i]!;
+          doors.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, lift + GATE_HEIGHT / 2, 0, half - 0.25, GATE_HEIGHT, DOOR_DEPTH));
+          const o = (g * 2 + i) * 4;
+          doorState[o] = shut[i]!;
+          doorState[o + 1] = half - 0.25;
+          doorState[o + 2] = GATE_HEIGHT;
+          doorState[o + 3] = amber;
+          fieldState[o] = shut[i]!;
           lamps!.setColorAt(lampIndex + i, dark ? lampOff : isBlocked ? lampWarn : lampGo);
         }
       });
@@ -241,7 +276,6 @@ export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): H
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
-      for (const t of textures) t.dispose();
       for (const mesh of meshes) mesh.dispose();
     },
   };

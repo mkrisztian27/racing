@@ -10,11 +10,13 @@ import { GLSL_COMMON } from './glsl';
 const PAD_VERTEX = /* glsl */ `
 attribute vec4 aRoad;
 varying vec4 vPad;
+varying float vDist;
 #include <common>
 #include <fog_pars_vertex>
 void main() {
   vPad = aRoad;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
@@ -25,6 +27,7 @@ uniform highp float uTime;
 uniform float uMotion;
 uniform sampler2D uNoise;
 varying vec4 vPad;
+varying float vDist;
 #include <common>
 #include <fog_pars_fragment>
 ${GLSL_COMMON}
@@ -53,9 +56,12 @@ void main() {
   energy = (smoothstep(0.62, 0.9, p2) * (1.0 - smoothstep(0.9, 1.0, p2)) * 0.22 + smoothstep(0.5, 0.8, sh) * 0.2) * nearBy;
 #endif
   float pulse = mix(1.0, 0.86 + 0.14 * sin(TAU * uTime * 1.1), uMotion);
+  // A pad has to be found from 80 m and must not wash the picture out when it is under the
+  // camera: its light is held back as it comes close, down to the frame and the chevron edges.
+  float close = 1.0 - smoothstep(7.0, 30.0, vDist);
   vec3 col = mix(vec3(0.01, 0.012, 0.04), uBoost, 0.05 + 0.10 * inner);
-  col += uBoost * (glowK + energy * (1.0 - chev) + frame * 1.35) * pulse;
-  col += vec3(1.0) * lead * lead * chev * 0.22;
+  col += uBoost * (glowK * (1.0 - 0.72 * close) + energy * (1.0 - chev) * (1.0 - 0.6 * close) + frame * (1.35 - 0.7 * close)) * pulse;
+  col += vec3(1.0) * lead * lead * chev * 0.22 * (1.0 - 0.7 * close);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>

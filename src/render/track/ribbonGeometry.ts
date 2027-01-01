@@ -25,6 +25,8 @@ export const TUNNEL_HEIGHT = 6.5;
 /** The tunnel shell's vertex colour is the palette's tunnel colour times this (the wall shader recognises it). */
 export const TUNNEL_SHADE = 1.5;
 const GLASS_HEIGHT = 6.2;
+/** A rib of the glass tube, metres along the track. */
+const RIB_WIDTH = 0.12;
 /**
  * How far a tunnel portal stands out above and beside the opening, and how deep it is. The sides
  * stay within the footprint of the wall: a shortcut's mouth can be right beside the main road.
@@ -33,6 +35,8 @@ const PORTAL_RIM = 1.5;
 const PORTAL_SIDE = 0.7;
 const PORTAL_DEPTH = 1.2;
 const GLASS_FACETS = 8;
+/** Half the width of a ceiling light strip in a tunnel, metres (the ceiling shader's recess is cut to it). */
+export const STRIP_HALF = 0.24;
 /** Neon is drawn unlit and brighter than 1 so it clips to a saturated colour and feeds the bloom. */
 export const NEON_GAIN = 1.7;
 
@@ -68,10 +72,27 @@ export function neg3(a: V3): [number, number, number] {
  * higher, this station higher): u runs the way you race and v runs up the face, and the materials
  * rely on that (light that flows forward, glow at the top of a wall on the ring as on the flat).
  */
-export function facing(b: MeshBuilder, p0: V3, p1: V3, p2: V3, p3: V3, n: V3, color: V3): void {
-  if (dot3(cross3(sub3(p1, p0), sub3(p2, p0)), n) >= 0) b.quad(p0, p1, p2, p3, n, color);
-  else b.quad(p3, p2, p1, p0, n, color, true);
+export function facing(b: MeshBuilder, p0: V3, p1: V3, p2: V3, p3: V3, n: V3, color: V3, tag?: readonly number[]): void {
+  if (dot3(cross3(sub3(p1, p0), sub3(p2, p0)), n) >= 0) b.quad(p0, p1, p2, p3, n, color, false, tag);
+  else b.quad(p3, p2, p1, p0, n, color, true, tag);
 }
+
+/**
+ * What a lit quad is part of: the first number of its tag (aQuad.z), so the wall shader can
+ * build each thing from its own parts instead of painting every face alike. The second number:
+ *
+ *   barrier        where the span sits in its 8 m segment, 0..0.75 (joints and feet stand at the segment ends)
+ *   tunnelWall     metres from the foot of the face to its top, negative on the left of the road
+ *   tunnelCeiling  metres from wall to wall
+ *
+ * On the shell of a tunnel u does not restart at every quad: it counts spans and wraps every
+ * SHELL_CYCLE of them, so rock strata and seams can wander over many spans without a break.
+ */
+export const QUAD = { plain: 0, barrier: 1, tunnelWall: 2, tunnelCeiling: 3 } as const;
+/** Spans to a barrier segment. */
+export const BARRIER_SEGMENT = 4;
+/** Spans after which u wraps on a tunnel's shell. */
+export const SHELL_CYCLE = 8;
 
 /** Per-sample flags the track builder adds on top of the ribbon's own codes. */
 export interface RibbonMarks {
@@ -272,6 +293,8 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
   const kerbA = linear(pal.kerb, NEON_GAIN);
   // just under the bloom threshold: the coloured stripes glow, the white ones only mark
   const kerbB = linear(pal.line, 0.95);
+  // the landing strip: the warning colour at a third of its strength, well under the bloom threshold
+  const landing = linear(pal.kerb, 0.34);
   for (let k = 0; k < r.spans; k++) {
     if (r.isGap(k)) continue;
     const next = k + 1;
@@ -298,11 +321,12 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
         // camera and turns far-away stretches of track into bright ribbons.
         const lipIn = H - 0.22;
         const lipOut = H - (low ? 0.22 : 0.32);
-        facing(out.body, r.point(k, e0, 0), r.point(next, e1, 0), r.point(next, e1, lipIn), r.point(k, e0, lipIn), inward, wall);
+        const seg: [number, number] = [QUAD.barrier, (Math.floor(r.x(k)) % BARRIER_SEGMENT) / BARRIER_SEGMENT];
+        facing(out.body, r.point(k, e0, 0), r.point(next, e1, 0), r.point(next, e1, lipIn), r.point(k, e0, lipIn), inward, wall, seg);
         facing(out.neon, r.point(k, e0, lipIn), r.point(next, e1, lipIn), r.point(next, e1, H), r.point(k, e0, H), inward, glow);
         facing(out.neon, r.point(k, e0, H), r.point(next, e1, H), r.point(next, o1, H), r.point(k, o0, H), up0, glow);
         facing(out.neon, r.point(k, o0, lipOut), r.point(next, o1, lipOut), r.point(next, o1, H), r.point(k, o0, H), outward, glow);
-        facing(out.body, r.point(k, o0, -SLAB), r.point(next, o1, -SLAB), r.point(next, o1, lipOut), r.point(k, o0, lipOut), outward, wall);
+        facing(out.body, r.point(k, o0, -SLAB), r.point(next, o1, -SLAB), r.point(next, o1, lipOut), r.point(k, o0, lipOut), outward, wall, seg);
         // close the wall where it starts, stops or steps down, so it never shows a hollow end
         if (r.wallHeight(k - 1, side) < H) facing(out.body, r.point(k, e0, 0), r.point(k, o0, 0), r.point(k, o0, H), r.point(k, e0, H), neg3(r.vec(rb.tan, k)), wall);
         if (r.wallHeight(next, side) < H) facing(out.body, r.point(next, e1, 0), r.point(next, o1, 0), r.point(next, o1, H), r.point(next, e1, H), r.vec(rb.tan, next), wall);
@@ -332,8 +356,14 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
       const l = -r.edge(q, -1) - (r.edgeKind(k, -1) === EDGE_WALL ? WALL_THICKNESS : 0);
       const rr = r.edge(q, 1) + (r.edgeKind(k, 1) === EDGE_WALL ? WALL_THICKNESS : 0);
       facing(out.body, r.point(q, l, -SLAB), r.point(q, rr, -SLAB), r.point(q, rr, 0), r.point(q, l, 0), sign < 0 ? neg3(t) : t, body);
-      // a bright line across the very edge of the road
-      facing(out.neon, r.point(q, l, 0.02, -sign * 0.45), r.point(q, rr, 0.02, -sign * 0.45), r.point(q, rr, 0.02), r.point(q, l, 0.02), up0, kerbA);
+      if (sign > 0) {
+        // the lip you take off from: one thin bright line across the very edge of the road
+        facing(out.neon, r.point(q, l, 0.02, -0.28), r.point(q, rr, 0.02, -0.28), r.point(q, rr, 0.02), r.point(q, l, 0.02), up0, kerbA);
+      } else {
+        // where you come down: a calm strip that marks the zone without lighting it, and a thin line at the edge
+        facing(out.neon, r.point(q, l, 0.02, 0.5), r.point(q, rr, 0.02, 0.5), r.point(q, rr, 0.02, 1.9), r.point(q, l, 0.02, 1.9), up0, landing);
+        facing(out.neon, r.point(q, l, 0.02), r.point(q, rr, 0.02), r.point(q, rr, 0.02, 0.22), r.point(q, l, 0.02, 0.22), up0, kerbB);
+      }
     }
   }
 }
@@ -383,7 +413,8 @@ function addPortal(r: RibbonReader, k: number, into: 1 | -1, pal: ThemePalette, 
 function addTunnel(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void {
   const { rb } = r;
   const shell = linear(pal.tunnel, TUNNEL_SHADE);
-  const rib = linear(pal.line, 1.2);
+  // the ribs are structure, not light: the light comes from the strips and the band in the walls
+  const rib = linear(pal.body, 2.1);
   for (let k = 0; k < r.spans; k++) {
     if (!r.isTunnel(k)) continue;
     const next = k + 1;
@@ -397,23 +428,27 @@ function addTunnel(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): voi
     const H = TUNNEL_HEIGHT;
     const baseL = r.wallHeight(k, -1);
     const baseR = r.wallHeight(k, 1);
-    facing(out.body, r.point(k, l0, baseL), r.point(next, l1, baseL), r.point(next, l1, H), r.point(k, l0, H), right0, shell);
-    facing(out.body, r.point(k, r0, baseR), r.point(next, r1, baseR), r.point(next, r1, H), r.point(k, r0, H), neg3(right0), shell);
-    facing(out.body, r.point(k, l0, H), r.point(next, l1, H), r.point(next, r1, H), r.point(k, r0, H), down, shell);
-    // two light strips along the ceiling
-    const hw0 = r.halfWidth(k) * 0.5;
-    const hw1 = r.halfWidth(next) * 0.5;
+    const u0 = r.x(k) % SHELL_CYCLE;
+    const u1 = u0 + r.x(next) - r.x(k);
+    facing(out.body, r.point(k, l0, baseL), r.point(next, l1, baseL), r.point(next, l1, H), r.point(k, l0, H), right0, shell, [QUAD.tunnelWall, -(H - baseL), u0, u1]);
+    facing(out.body, r.point(k, r0, baseR), r.point(next, r1, baseR), r.point(next, r1, H), r.point(k, r0, H), neg3(right0), shell, [QUAD.tunnelWall, H - baseR, u0, u1]);
+    facing(out.body, r.point(k, l0, H), r.point(next, l1, H), r.point(next, r1, H), r.point(k, r0, H), down, shell, [QUAD.tunnelCeiling, r0 - l0, u0, u1]);
+    // Two light strips along the ceiling, at its quarter points: the ceiling shader cuts a recess
+    // round each, so they sit in troughs instead of lying on a flat lid.
     for (const side of [-1, 1] as const) {
       const c = neon(side < 0 ? pal.glowL : pal.glowR);
-      facing(out.neon, r.point(k, side * hw0 - 0.3, H - 0.06), r.point(next, side * hw1 - 0.3, H - 0.06), r.point(next, side * hw1 + 0.3, H - 0.06), r.point(k, side * hw0 + 0.3, H - 0.06), down, c);
+      const f = side < 0 ? 0.25 : 0.75;
+      const d0 = l0 + (r0 - l0) * f;
+      const d1 = l1 + (r1 - l1) * f;
+      facing(out.neon, r.point(k, d0 - STRIP_HALF, H - 0.05), r.point(next, d1 - STRIP_HALF, H - 0.05), r.point(next, d1 + STRIP_HALF, H - 0.05), r.point(k, d0 + STRIP_HALF, H - 0.05), down, c);
     }
-    // a glowing rib every 8 m
+    // a slim rib of dark metal every 8 m
     if (r.onBeat(k, 4)) {
-      const w = 0.4;
-      const inset = 0.08;
-      facing(out.neon, r.point(k, l0 + inset, 0), r.point(k, l0 + inset, 0, w), r.point(k, l0 + inset, H - inset, w), r.point(k, l0 + inset, H - inset), right0, rib);
-      facing(out.neon, r.point(k, r0 - inset, 0), r.point(k, r0 - inset, 0, w), r.point(k, r0 - inset, H - inset, w), r.point(k, r0 - inset, H - inset), neg3(right0), rib);
-      facing(out.neon, r.point(k, l0 + inset, H - inset), r.point(k, l0 + inset, H - inset, w), r.point(k, r0 - inset, H - inset, w), r.point(k, r0 - inset, H - inset), down, rib);
+      const w = 0.22;
+      const inset = 0.07;
+      facing(out.body, r.point(k, l0 + inset, baseL), r.point(k, l0 + inset, baseL, w), r.point(k, l0 + inset, H - inset, w), r.point(k, l0 + inset, H - inset), right0, rib);
+      facing(out.body, r.point(k, r0 - inset, baseR), r.point(k, r0 - inset, baseR, w), r.point(k, r0 - inset, H - inset, w), r.point(k, r0 - inset, H - inset), neg3(right0), rib);
+      facing(out.body, r.point(k, l0 + inset, H - inset), r.point(k, l0 + inset, H - inset, w), r.point(k, r0 - inset, H - inset, w), r.point(k, r0 - inset, H - inset), down, rib);
     }
     if (!r.isTunnel(k - 1)) addPortal(r, k, 1, pal, out);
     if (!r.isTunnel(next)) addPortal(r, next, -1, pal, out);
@@ -425,6 +460,8 @@ function addGlass(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
   const tint = linear(pal.glass);
   const hoop = linear(pal.glass, NEON_GAIN);
   const collar = linear(pal.body, 1.7);
+  const ribMetal = linear(pal.body, 2.2);
+  const clampMetal = linear(pal.wall, 0.9);
   const arch = (k: number, f: number, scale: number, along = 0): [number, number, number] => {
     const phi = (f / GLASS_FACETS) * Math.PI;
     const l = -(r.edge(k, -1) + WALL_THICKNESS);
@@ -457,13 +494,34 @@ function addGlass(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
       const n: V3 = [right0[0] * c + up0[0] * s, right0[1] * c + up0[1] * s, right0[2] * c + up0[2] * s];
       facing(out.glass, arch(k, f, 1), arch(next, f, 1), arch(next, f + 1, 1), arch(k, f + 1, 1), n, tint);
     }
-    if (r.onBeat(k, 5)) band(out.neon, k, 0.985, 0.3, hoop);
+    if (r.onBeat(k, 5)) {
+      // A rib: a slim T-section of metal (a flange on the glass, a web standing in from it),
+      // clamped at the crown and the shoulders and standing on a foot on each wall.
+      band(out.body, k, 0.992, RIB_WIDTH, ribMetal);
+      const up = r.vec(rb.up, k);
+      const right = r.vec(rb.right, k);
+      const tan = r.vec(rb.tan, k);
+      for (let f = 0; f < GLASS_FACETS; f++) {
+        facing(out.body, arch(k, f, 0.992, RIB_WIDTH / 2), arch(k, f + 1, 0.992, RIB_WIDTH / 2), arch(k, f + 1, 0.955, RIB_WIDTH / 2), arch(k, f, 0.955, RIB_WIDTH / 2), neg3(tan), ribMetal);
+      }
+      for (const f of [2, 4, 6]) {
+        const phi = (f / GLASS_FACETS) * Math.PI;
+        const c = -Math.cos(phi);
+        const sn = Math.sin(phi);
+        const n: V3 = [-(right[0] * c + up[0] * sn), -(right[1] * c + up[1] * sn), -(right[2] * c + up[2] * sn)];
+        facing(out.body, arch(k, f - 0.22, 0.948, -0.16), arch(k, f - 0.22, 0.948, RIB_WIDTH + 0.16), arch(k, f + 0.22, 0.948, RIB_WIDTH + 0.16), arch(k, f + 0.22, 0.948, -0.16), n, clampMetal);
+      }
+      for (const side of [-1, 1] as const) {
+        const e = side * r.edge(k, side);
+        stationBox(out.body, r, k, e - side * 0.12, e + side * (WALL_THICKNESS + 0.14), WALL_HEIGHT * 0.5 - 0.1, WALL_HEIGHT + 0.42, -0.22, RIB_WIDTH + 0.22, clampMetal);
+      }
+    }
     // end collars: a solid ring with a bright rim where the tube begins and ends
     for (const [q, into, open] of [[k, 1, !r.isGlass(k - 1)], [next, -1, !r.isGlass(next)]] as const) {
       if (!open) continue;
       band(out.body, q, 1.03, 1.0 * into, collar);
-      band(out.neon, q, 1.045, 0.35 * into, hoop);
-      band(out.neon, q, 0.97, 0.35 * into, hoop);
+      band(out.neon, q, 1.045, 0.14 * into, hoop);
+      band(out.neon, q, 0.97, 0.14 * into, hoop);
     }
   }
 }

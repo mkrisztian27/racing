@@ -42,7 +42,7 @@ void main() {
   float burst = aBox.w;
   // returning: swell past full size and settle; taken: blow up, then shrink to the ghost that
   // marks the empty place
-  float scale = mix(shown * (1.0 + 0.45 * sin(shown * PI)), 0.8 + 0.2 * shown + 0.9 * sin((1.0 - shown) * PI), burst);
+  float scale = mix(shown * (1.0 + 0.45 * sin(shown * PI)), 0.8 + 0.2 * shown + 0.45 * sin((1.0 - shown) * PI), burst);
   float ang = TAU * fract(uTime * 0.25 + aBox.x);
   float bob = uHover + 0.14 * sin(TAU * (uTime * 0.35 + aBox.x));
   vec4 mvPosition;
@@ -99,7 +99,7 @@ void main() {
     tint = 0.5 + 0.5 * cos(TAU * (vHue + fres * 0.5 + vUv.y * 0.2 + vec3(0.0, 0.33, 0.67)));
     k = (k + fres * fres * 0.9) * (0.76 + 0.24 * sin(gl_FragCoord.y * 1.3 - TAU * uTime * 1.2));
 #endif
-    col = tint * k * 1.1 + vec3(edge * edge * 0.5);
+    col = tint * k * 1.1 + vec3(edge * edge * 0.3);
     alpha = 0.42 + 0.45 * edge;
     // a taken box leaves a faint outline where it will return
     ghost = edge * 0.3;
@@ -120,9 +120,10 @@ void main() {
     alpha = core * 0.9 + halo * 0.25;
   }
   float fade = mix(smoothstep(0.0, 0.3, vState.x), max(vState.x * vState.x, ghost), vState.y);
-  // a box about to be driven through must not white out the screen
-  fade *= 0.4 + 0.6 * smoothstep(1.5, 7.0, -vViewPos.z);
-  col *= fade * (1.0 + 2.0 * vState.y * sin((1.0 - vState.x) * PI));
+  // A box has to be found from 80 m, and must be a coloured prism, not a white blob, at 10 m: its
+  // light is held back as it comes close, and a box about to be driven through fades further.
+  fade *= (0.4 + 0.6 * smoothstep(1.5, 7.0, -vViewPos.z)) * (0.62 + 0.38 * smoothstep(9.0, 34.0, -vViewPos.z));
+  col *= fade * (1.0 + 0.9 * vState.y * sin((1.0 - vState.x) * PI));
   gl_FragColor = vec4(col, alpha * fade);
   #include <colorspace_fragment>
   #include <fog_fragment>

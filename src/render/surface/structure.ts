@@ -10,7 +10,7 @@
  */
 import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { linear } from '../core/palette';
-import { TUNNEL_SHADE } from '../track/ribbonGeometry';
+import { STRIP_HALF } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
 
@@ -37,14 +37,14 @@ uniform vec3 uHemiSky;
 uniform vec3 uHemiGround;
 uniform vec3 uSun;
 uniform vec3 uSunView;
-uniform vec3 uWall;
-uniform vec3 uTunnel;
 uniform vec3 uGlowL;
 uniform vec3 uGlowR;
+uniform vec3 uMoss;
 uniform float uHemiK;
 uniform float uSunK;
 uniform highp float uTime;
 uniform float uMotion;
+uniform sampler2D uNoise;
 varying vec3 vCol;
 varying vec4 vQuad;
 varying vec3 vViewPos;
@@ -53,6 +53,9 @@ varying vec3 vNormalV;
 #include <fog_pars_fragment>
 ${GLSL_COMMON}
 
+// What the quad is part of travels in vQuad.z (QUAD in track/ribbonGeometry.ts), one more number
+// about it in vQuad.w. Every part is drawn in the quad's own coordinates (u the way you race, v up
+// the face or across the ceiling), so it is the same on the flat and inside the ring.
 void main() {
   vec3 N = normalize(vNormalV);
   if (!gl_FrontFacing) N = -N;
@@ -62,39 +65,136 @@ void main() {
   vec3 emit = vec3(0.0);
   vec2 q = vQuad.xy;
   vec2 qw = fwidth(q) + 0.0005;
-  vec2 qe = 0.5 - abs(q - 0.5);
+  // (u counts on from quad to quad along a tunnel's shell: the joints sit at whole numbers)
+  vec2 qe = 0.5 - abs(vec2(fract(q.x), q.y) - 0.5);
   float hasQuad = step(0.001, qw.x + qw.y);
   float detail = (1.0 - smoothstep(0.1, 0.45, max(qw.x, qw.y))) * hasQuad;
-  float isWall = 1.0 - step(0.02, distance(vCol, uWall));
-  float isTunnel = 1.0 - step(0.02, distance(vCol, uTunnel));
-  // up the face: the builder writes v from the foot of a wall to its top (ribbonGeometry.ts, facing),
-  // so this holds on a wall seen from any side, the far side of the ring included
+  float kind = vQuad.z;
+  float isWall = step(0.5, kind) * (1.0 - step(1.5, kind));
+  float isShell = step(1.5, kind);
+  float isCeiling = step(2.5, kind);
+  float isShellWall = isShell - isCeiling;
   float vv = q.y;
   vec3 glow = mix(uGlowL, uGlowR, 0.5);
+  // shadow gathered in corners: it scales the light, never what glows
+  float ao = 1.0;
 
-  // every quad is a panel: a dark joint at both ends
-  float joint = line(qe.x, 0.018 + 0.03 * isTunnel, qw.x);
-  base *= 1.0 - 0.55 * joint * detail;
-#if SURF_TIER >= 1
-  // an inset plate with a lighter frame
-  float plate = smoothstep(0.05, 0.05 + qw.x, qe.x) * smoothstep(0.12, 0.12 + qw.y, qe.y);
-  base *= mix(1.0, 0.72 + 0.28 * (1.0 - plate) + 0.10 * plate * vv, detail * (isWall + isTunnel));
-  // the neon cap lights the top of the wall
-  emit += glow * isWall * vv * vv * 0.22 * hasQuad;
-  // a light slit along the wall, and light strips along the tunnel that streak past
-  float slit = line(abs(vv - 0.42), 0.035, qw.y) * isWall + line(abs(vv - 0.5), 0.02, qw.y) * isTunnel;
-  float run = 0.55;
-  #if SURF_TIER >= 2
-    run = 0.3 + 1.1 * tail(fract(q.x - uTime * 1.5)) * mix(0.4, 1.0, uMotion);
+  // every quad is a panel: a dark joint at both ends (faint on the barrier, whose real joints
+  // come every few spans, and absent in the shell, which has its own tiles)
+  float joint = line(qe.x, 0.018, qw.x);
+  base *= 1.0 - (0.55 - 0.3 * isWall) * joint * detail * (1.0 - isShell);
+
+  // ---- barrier: segments with a joint and a coupling between them, a cap under the neon, feet --
+  float segU = vQuad.w + q.x * 0.25;
+  float segE = (0.5 - abs(segU - 0.5)) * 8.0;
+  float sw = qw.x * 2.0;
+  float gap = 1.0 - smoothstep(0.035, 0.035 + sw, segE);
+  float coupling = 1.0 - smoothstep(0.26, 0.26 + sw, segE);
+  float footAt = max(1.0 - smoothstep(0.62, 0.62 + sw, segE), 1.0 - smoothstep(0.4, 0.4 + sw, abs(segU - 0.5) * 8.0));
+  float foot = footAt * (1.0 - smoothstep(0.2, 0.2 + qw.y, vv));
+  float footTop = footAt * line(abs(vv - 0.2), 0.022, qw.y);
+  float cap = smoothstep(0.84 - qw.y, 0.84, vv);
+  float capShade = line(abs(vv - 0.8), 0.03, qw.y);
+  float nearK = 1.0 - smoothstep(0.02, 0.2, sw);
+  vec3 barrier = base * (1.0 + 0.2 * coupling * nearK) * (1.0 - 0.8 * gap * nearK);
+  barrier = mix(barrier, base * 0.5, foot * nearK);
+  barrier *= 1.0 + 0.5 * footTop * nearK + 0.32 * cap - 0.45 * capShade * (1.0 - cap);
+  // (a skirt of shadow where the barrier meets the road)
+  barrier *= 0.72 + 0.28 * smoothstep(0.0, 0.14, vv);
+  base = mix(base, barrier, isWall);
+
+  // ---- tunnel shell ---------------------------------------------------------------------------
+  float span = abs(vQuad.w);
+  float sideR = mix(step(0.0, vQuad.w), step(0.5, vv), isCeiling);
+  vec3 sideGlow = mix(uGlowL, uGlowR, sideR);
+  // walls: metres above the foot of the face; ceiling: metres to the nearer wall
+  float hM = vv * span;
+  float hW = qw.y * span;
+  float toWall = min(vv, 1.0 - vv) * span;
+  // ceiling: metres to the centre line of the nearer light strip (they hang at the quarter points)
+  float ds = abs(abs(vv - 0.5) - 0.25) * span;
+#if SURF_THEME == 2
+  // living rock: bedding planes that wander, an undercut under each ledge, cracks, moss at the
+  // foot and on the ledges, and a broken seam of light running through the wall
+  float along = q.x * 0.7853981634;
+  float across = mix(hM, vv * span, isCeiling);
+  #if SURF_TIER >= 1
+    vec4 rn = texture(uNoise, vec2(q.x * 0.25, across * 0.12));
+  #else
+    vec4 rn = vec4(0.5 + 0.4 * sin(along * 3.0 + across * 1.9), 0.5, 0.5 + 0.4 * sin(along * 5.0 - across * 4.0), 0.5 + 0.4 * sin(along * 2.0 + across * 2.7));
   #endif
-  emit += glow * slit * run * detail * smoothstep(0.04, 0.10, qe.x);
+  float bed = across + 0.7 * (rn.r - 0.5) + 0.3 * sin(along) + 0.12 * sin(along * 3.0 + 1.3);
+  float strata = 0.5 + 0.5 * sin(bed * 4.4);
+  float ledge = smoothstep(0.72, 0.96, fract(bed * 0.7));
+  vec3 rock = vCol * (0.55 + 0.6 * strata * strata) * (1.0 - 0.5 * ledge) * (0.75 + 0.5 * rn.a);
+  vec3 roof = vCol * (0.45 + 0.8 * rn.a) * (0.8 + 0.3 * rn.r);
+  rock = mix(rock, roof, isCeiling);
+  rock *= 1.0 - 0.6 * (1.0 - smoothstep(0.015, 0.06, rn.g)) * detail;
+  float moss = max(1.0 - smoothstep(0.2, 1.2, hM + 1.1 * (rn.r - 0.5)), smoothstep(0.45, 0.7, fract(bed * 0.7)) * (1.0 - ledge) * smoothstep(0.42, 0.58, rn.r));
+  moss = mix(moss, smoothstep(0.52, 0.68, rn.r), isCeiling);
+  rock = mix(rock, uMoss * (0.5 + 0.9 * rn.b), moss * 0.75);
+  float seamAt = span * 0.5 + (0.16 * span + 0.5 * isCeiling) * (sin(along) + 0.45 * sin(along * 3.0 + 1.3)) + 0.9 * (rn.r - 0.5);
+  float seamD = abs(across - seamAt);
+  float breathe = mix(0.8, 0.62 + 0.38 * sin(TAU * (uTime * 0.2 + q.x * 0.125)), uMotion);
+  float broken = smoothstep(0.22, 0.42, rn.a);
+  vec3 seamCol = mix(sideGlow, mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(along)), isCeiling);
+  emit += seamCol * (line(seamD, 0.035, hW) * 0.8 * broken + exp(-seamD * 2.4) * 0.13) * breathe * isShell * hasQuad;
+  base = mix(base, rock, isShell);
+  ao *= mix(1.0, (0.5 + 0.5 * smoothstep(0.0, 1.6, mix(span - hM, toWall, isCeiling))) * (0.8 + 0.2 * smoothstep(0.0, 0.5, mix(hM, 1.0, isCeiling))), isShell);
+#else
+  // a built tunnel: tiled walls over a dark skirting, a band of light in the wall at kart height,
+  // and a lid whose light strips sit in recesses
+  vec2 tc = vec2(q.x * TILE_ALONG, max(hM - 0.86, 0.0) / TILE_UP);
+  vec2 tf = 0.5 - abs(fract(tc) - 0.5);
+  vec2 tw = vec2(qw.x * TILE_ALONG, hW / TILE_UP);
+  float grout = max(line(tf.x, 0.03, tw.x), line(tf.y, 0.04, tw.y));
+  float tone = mod(floor(tc.x) + floor(tc.y), 2.0);
+  float glaze = smoothstep(0.1, 0.5, fract(tc.y)) * (1.0 - smoothstep(0.15, 0.6, max(tw.x, tw.y)));
+  vec3 tiles = vCol * (0.8 + 0.16 * tone + 0.12 * glaze) * (1.0 - 0.55 * grout * detail);
+  float skirt = 1.0 - smoothstep(0.5, 0.5 + hW, hM);
+  float bead = line(abs(hM - 0.86), 0.03, hW);
+  float lightBand = band(0.58, 0.78, hM, hW);
+  vec3 shellWall = mix(tiles, vCol * 0.36, max(skirt, 1.0 - smoothstep(0.86, 0.86 + hW, hM)));
+  shellWall *= 1.0 + 0.35 * bead;
+  float run = 0.78;
+  #if SURF_TIER >= 2
+    run = 0.62 + 0.4 * tail(fract(q.x - uTime * 1.5)) * uMotion;
+  #endif
+  // the lid: a recess round each strip, dark at its rim and lit from inside, and panels between
+  float recess = 1.0 - smoothstep(RECESS, RECESS + hW, ds);
+  float rim = line(abs(ds - RECESS - 0.07), 0.05, hW);
+  float seam = line(abs(vv - 0.5) * span, 0.03, hW) + line(qe.x, 0.01, qw.x);
+  vec3 lid = vCol * (0.78 - 0.5 * recess + 0.22 * rim) * (1.0 - 0.5 * min(seam, 1.0) * detail * (1.0 - recess));
+  base = mix(base, mix(shellWall, lid, isCeiling), isShell);
+  emit += sideGlow * lightBand * run * isShellWall * hasQuad;
+  // light spilt up the wall from the band, and along the lid from each recess
+  emit += sideGlow * isShellWall * 0.09 * exp(-max(hM - 0.78, 0.0) * 0.9) * step(0.78, hM) * hasQuad;
+  emit += sideGlow * isCeiling * (0.2 * recess + 0.16 * (1.0 - recess) * exp(-max(ds - RECESS, 0.0) * 1.3)) * hasQuad;
+  // shadow in the corners where lid and walls meet, and under the skirting
+  float corner = mix(span - hM, toWall, isCeiling);
+  ao *= mix(1.0, (0.42 + 0.58 * smoothstep(0.0, 1.5, corner)) * (0.75 + 0.25 * smoothstep(0.0, 0.4, mix(hM, 1.0, isCeiling))), isShell);
+#endif
+
+#if SURF_TIER >= 1
+  // an inset plate with a lighter frame on the barrier
+  float plate = smoothstep(0.05, 0.05 + qw.x, qe.x) * smoothstep(0.24, 0.24 + qw.y, vv) * (1.0 - smoothstep(0.74, 0.74 + qw.y, vv));
+  base *= mix(1.0, 0.8 + 0.2 * (1.0 - plate) + 0.08 * plate * vv, detail * isWall);
+  // the neon cap lights the top of the barrier
+  emit += glow * isWall * vv * vv * 0.22 * hasQuad;
+  // a light slit along it
+  float slit = line(abs(vv - 0.5), 0.03, qw.y) * isWall;
+  float flow = 0.5;
+  #if SURF_TIER >= 2
+    flow = 0.3 + 1.0 * tail(fract(q.x - uTime * 1.5)) * mix(0.4, 1.0, uMotion);
+  #endif
+  emit += glow * slit * flow * detail * smoothstep(0.04, 0.10, qe.x) * (1.0 - coupling);
   // a sheen at grazing angles so pillars and gantries read as solid, polished things
-  float rim = 1.0 - abs(dot(N, normalize(-vViewPos)));
-  emit += uHemiSky * rim * rim * rim * 0.10;
+  float sheen = 1.0 - abs(dot(N, normalize(-vViewPos)));
+  emit += uHemiSky * sheen * sheen * sheen * 0.10 * (1.0 - isShell);
 #endif
 
   // the lit surface stays under the bloom threshold; only the light on it may pass
-  gl_FragColor = vec4(min(min(base * light * RECIPROCAL_PI, vec3(0.95)) + emit, vec3(2.5)), 1.0);
+  gl_FragColor = vec4(min(min(base * light * ao * RECIPROCAL_PI, vec3(0.95)) + emit, vec3(2.5)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -142,20 +242,23 @@ varying vec3 vViewPos;
 ${GLSL_COMMON}
 
 void main() {
-  // (flat: exactly as faint as the plain additive glass this replaces)
-  float a = uOpacity * 0.6;
+  // Clear glass: what is behind it (the stars, the ring) is the picture. The glass itself shows
+  // only as the fine seams between its panes, as a tint where a pane is seen edge-on, and as the
+  // highlights that slide over it.
+  vec2 q = vQuad.xy;
+  float hasQuad = step(0.00001, fwidth(q.x) + fwidth(q.y));
+  float seam = line(0.5 - abs(q.y - 0.5), 0.012, fwidth(q.y) + 0.0005) * hasQuad;
+  float a = uOpacity + 0.05 * seam;
 #if SURF_TIER >= 1
   vec3 V = normalize(-vViewPos);
   vec3 N = normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
   float fres = 1.0 - abs(dot(N, V));
-  // a highlight that slides over the panes as the camera moves, and one that sweeps by itself
+  fres *= fres;
+  fres *= fres;
   vec3 dl = reflect(-V, N) - uSunView;
-  float spec = exp(-(dl.x * dl.x * 22.0 + dl.y * dl.y * 22.0));
-  vec2 q = vQuad.xy;
-  float hasQuad = step(0.00001, fwidth(q.x) + fwidth(q.y));
+  float spec = exp(-(dl.x * dl.x * 30.0 + dl.y * dl.y * 30.0));
   float sweep = tail(fract(q.x * 0.5 + q.y * 0.5 - uTime * 0.35)) * hasQuad;
-  float frame = line(0.5 - abs(q.y - 0.5), 0.03, fwidth(q.y) + 0.0005) * hasQuad;
-  a = uOpacity * 0.6 + 0.08 * fres * fres + 0.10 * spec + 0.03 * sweep + 0.07 * frame;
+  a += 0.085 * fres + 0.10 * spec + 0.012 * sweep;
 #endif
   gl_FragColor = vec4(vCol * a * 1.7, 1.0);
   #include <colorspace_fragment>
@@ -208,16 +311,17 @@ export function createStructureMaterials(ctx: SurfaceContext): StructureMaterial
         uHemiGround: ctx.color(pal.hemiGround),
         uSun: ctx.color(pal.sun),
         uSunView: ctx.sunView,
-        uWall: lin(pal.wall),
-        uTunnel: lin(pal.tunnel, TUNNEL_SHADE),
         uGlowL: ctx.color(pal.glowL),
         uGlowR: ctx.color(pal.glowR),
+        uMoss: ctx.color(pal.shoulder),
         uHemiK: { value: pal.hemiIntensity },
         uSunK: { value: pal.sunIntensity },
         uTime: ctx.time,
         uMotion: ctx.motion,
+        uNoise: ctx.noise,
       },
-      defines,
+      // megacity: glazed tiles a metre long; the station: plates the length of a span
+      defines: { ...defines, TILE_ALONG: ctx.theme === 'megacity' ? '2.0' : '1.0', TILE_UP: ctx.theme === 'megacity' ? '0.8' : '1.3', RECESS: (STRIP_HALF + 0.3).toFixed(2) },
       vertexShader: STRUCT_VERTEX,
       fragmentShader: BODY_FRAGMENT,
       vertexColors: true,
@@ -241,7 +345,7 @@ export function createStructureMaterials(ctx: SurfaceContext): StructureMaterial
   const glass = withQuadDefault(
     new ShaderMaterial({
       name: 'surface-glass',
-      uniforms: { ...fog(), uSunView: ctx.sunView, uTime: ctx.time, uOpacity: { value: 0.09 } },
+      uniforms: { ...fog(), uSunView: ctx.sunView, uTime: ctx.time, uOpacity: { value: 0.012 } },
       defines,
       vertexShader: STRUCT_VERTEX,
       fragmentShader: GLASS_FRAGMENT,

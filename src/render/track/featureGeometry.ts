@@ -58,7 +58,8 @@ function paint(b: MeshBuilder, f: Frame, d0: number, d1: number, a0: number, a1:
 
 function addStart(track: TrackRuntime, pal: ThemePalette, out: FeatureBuilders): void {
   const f = track.frameAt(0, track.startS, makeFrame());
-  const white = linear(pal.line, 1.15);
+  // (paint, not light: the chequers stay under the bloom threshold)
+  const white = linear(pal.line, 0.9);
   const hw = f.halfWidth;
   const cols = Math.max(2, Math.round(hw * 2));
   const size = (hw * 2) / cols;
@@ -67,19 +68,16 @@ function addStart(track: TrackRuntime, pal: ThemePalette, out: FeatureBuilders):
       if ((c + row) % 2 === 0) paint(out.decal, f, -hw + c * size, -hw + (c + 1) * size, row * size - size, row * size, white);
     }
   }
-  // gantry: two posts and a beam with a neon face on both sides
+  // No gantry: every world's scenery spans the start with its own (the signal gantry, the hangar
+  // mouth, the arch), and a second frame inside it only clutters the grid. What is left is a low
+  // marker post at each end of the line, in that side's colour, so the line reads from the side.
   const body = linear(pal.body, 1.6);
-  const eL = hw + f.shoulderL + 1.2;
-  const eR = hw + f.shoulderR + 1.2;
-  addBox(out.body, f, -eL - 0.7, -eL, -0.5, 8.4, -0.35, 0.35, body);
-  addBox(out.body, f, eR, eR + 0.7, -0.5, 8.4, -0.35, 0.35, body);
-  addBox(out.body, f, -eL - 0.7, eR + 0.7, 7.2, 8.4, -0.5, 0.5, body);
-  const glowL = neon(pal.glowL);
-  const glowR = neon(pal.glowR);
-  addBox(out.neon, f, -eL, 0, 7.0, 7.2, -0.6, 0.6, glowL);
-  addBox(out.neon, f, 0, eR, 7.0, 7.2, -0.6, 0.6, glowR);
-  addBox(out.neon, f, -eL - 0.85, -eL - 0.7, 0, 7.2, -0.12, 0.12, glowL);
-  addBox(out.neon, f, eR + 0.7, eR + 0.85, 0, 7.2, -0.12, 0.12, glowR);
+  const eL = hw + f.shoulderL + 0.75;
+  const eR = hw + f.shoulderR + 0.75;
+  addBox(out.body, f, -eL - 0.3, -eL, -0.5, 1.5, -0.15, 0.15, body);
+  addBox(out.body, f, eR, eR + 0.3, -0.5, 1.5, -0.15, 0.15, body);
+  addBox(out.neon, f, -eL - 0.34, -eL + 0.04, 1.5, 1.72, -0.19, 0.19, neon(pal.glowL));
+  addBox(out.neon, f, eR - 0.04, eR + 0.34, 1.5, 1.72, -0.19, 0.19, neon(pal.glowR));
 
   // grid boxes: an open bracket in front of each starting place
   const g = makeFrame();

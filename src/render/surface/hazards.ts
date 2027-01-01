@@ -2,7 +2,10 @@
  * Shaders for the moving hazards. The shapes, the instancing and the placement belong to the
  * track renderer (track/hazards.ts); this file gives them their surfaces:
  *
- *   lamp    a bulb, brightest where it faces the viewer; colour and level come per instance
+ *   lamp    a glass dome in a housing, brightest where it faces the viewer; colour and level come
+ *           per instance, and an unlit dome still shows its tint, its rim and a highlight
+ *   door    a gate's door: a framed slab with warning stripes round its edge only, a window and
+ *           a status bar that is red when shut, green when open and amber before it changes
  *   model   the sweeper shapes: their baked vertex colours, with the glowing parts breathing
  *   field   a force field of hexagon cells in a gate's frame: solid when shut, and the cells
  *           switch off one by one as it opens
@@ -27,6 +30,7 @@ const VERTEX = /* glsl */ `
 attribute vec4 aState;
 varying vec2 vUv;
 varying vec3 vNormalV;
+varying vec3 vNormalO;
 varying vec3 vViewPos;
 varying vec3 vCol;
 varying vec4 vState;
@@ -35,6 +39,7 @@ varying vec4 vState;
 void main() {
   vUv = uv;
   vState = aState;
+  vNormalO = normal;
   vCol = vec3(1.0);
 #ifdef USE_COLOR
   vCol = color;
@@ -61,6 +66,7 @@ uniform float uMotion;
 uniform sampler2D uNoise;
 varying vec2 vUv;
 varying vec3 vNormalV;
+varying vec3 vNormalO;
 varying vec3 vViewPos;
 varying vec3 vCol;
 varying vec4 vState;
@@ -74,15 +80,71 @@ const TAIL = /* glsl */ `
   #include <fog_fragment>
 }`;
 
-// A lamp: the instance colour is the light (dark when off).
+// A lamp: the instance colour is the light (a dim tint when off). Texture coordinates beyond 1
+// mark the housing (track/hazards.ts, createLampGeometry).
 const LAMP_FRAGMENT = /* glsl */ `${HEAD}
 void main() {
-  vec3 col = vCol;
+  vec3 N = normalize(vNormalV);
+  float ndv = abs(dot(N, normalize(-vViewPos)));
+  float housing = step(1.5, vUv.x);
+  float lit = smoothstep(0.4, 1.1, max(vCol.r, max(vCol.g, vCol.b)));
+  vec3 glass = vCol;
+  // the dome: a rim and a highlight that are there whether it is lit or not
+  float rim = 1.0 - ndv;
+  vec3 hl = N - normalize(vec3(-0.4, 0.62, 0.68));
+  float spec = exp(-dot(hl, hl) * 9.0);
 #if SURF_TIER >= 1
-  float ndv = abs(dot(normalize(vNormalV), normalize(-vViewPos)));
-  col *= 0.6 + 0.7 * ndv * ndv;
+  glass *= 0.6 + 0.7 * ndv * ndv;
 #endif
-  gl_FragColor = vec4(col, 1.0);
+  glass += vec3(0.42, 0.5, 0.62) * (rim * rim * 0.4 + spec * 0.85) * (1.0 - 0.8 * lit);
+  // the housing: dark metal lit from the camera's above, catching the lamp's own light
+  vec3 metal = vec3(0.1, 0.115, 0.15) * (0.45 + 0.9 * max(N.y, 0.0) + 0.35 * ndv) + vCol * 0.1 * lit;
+  gl_FragColor = vec4(mix(glass, metal, housing), 1.0);
+${TAIL}`;
+
+// A gate's door. aState = (shut 0..1, width, height in metres, amber: about to change 0..1).
+const DOOR_FRAGMENT = /* glsl */ `${HEAD}
+void main() {
+  float shut = vState.x;
+  vec2 size = vState.yz;
+  float face = step(0.5, abs(vNormalO.z));
+  vec3 N = normalize(vNormalV);
+  float ndv = abs(dot(N, normalize(-vViewPos)));
+  vec2 p = (vUv - 0.5) * mix(vec2(1.0), size, face);
+  vec2 w = fwidth(p) + 0.0005;
+  float we = max(w.x, w.y);
+  vec2 e = mix(vec2(0.5), size * 0.5, face) - abs(p);
+  float ed = min(e.x, e.y);
+  // red when shut, green when open, amber when it is about to change
+  vec3 status = mix(vec3(0.16, 1.0, 0.35), uColor, smoothstep(0.3, 0.7, shut));
+  status = mix(status, vec3(1.0, 0.62, 0.06), vState.w);
+  // the slab: dark metal, lighter towards the top, with a bevelled frame
+  vec3 metal = vec3(0.13, 0.15, 0.21) * (0.7 + 0.5 * vUv.y + 0.3 * ndv + 0.6 * max(N.y, 0.0));
+  float frame = 1.0 - smoothstep(0.1, 0.1 + we, ed);
+  float bevel = line(abs(ed - 0.1), 0.02, we);
+  // warning stripes round the edge only
+  float zone = (1.0 - smoothstep(0.36, 0.36 + we, ed)) * (1.0 - frame);
+  float sp = fract((p.x + p.y) * 1.9);
+  float sw = we * 1.9;
+  float stripe = smoothstep(0.5 - sw, 0.5 + sw, sp) * (1.0 - smoothstep(1.0 - sw, 1.0, sp));
+  stripe = mix(stripe, 0.5, smoothstep(0.15, 0.45, sw));
+  vec3 col = metal * (1.0 + 0.5 * frame + 0.6 * bevel);
+  col = mix(col, mix(vec3(0.03, 0.03, 0.045), vec3(0.92, 0.66, 0.07), stripe), zone * face);
+  // the plate inside the stripes: two panels either side of a seam
+  float inner = smoothstep(0.42, 0.42 + we, ed) * face;
+  col *= 1.0 - 0.5 * line(abs(p.x), 0.025, w.x) * inner;
+  // a window high in the door and a status bar low in it
+  vec2 wp = abs(p - vec2(0.0, size.y * 0.16)) - vec2(size.x * 0.27, 0.24);
+  float wd = max(wp.x, wp.y);
+  float window = (1.0 - smoothstep(0.0, we, wd)) * face;
+  float surround = (1.0 - smoothstep(0.07, 0.07 + we, wd)) * face - window;
+  vec2 sb = abs(p - vec2(0.0, -size.y * 0.24)) - vec2(size.x * 0.33, 0.13);
+  float bar = (1.0 - smoothstep(0.0, we, max(sb.x, sb.y))) * face;
+  float glint = smoothstep(0.35, 0.5, fract((p.x - p.y) * 0.7)) * 0.25;
+  col = mix(col, metal * 1.9, surround);
+  col = mix(col, status * (0.5 + glint) + vec3(0.02, 0.03, 0.05), window);
+  col = mix(col, status * 1.55, bar);
+  gl_FragColor = vec4(min(col, vec3(2.5)), 1.0);
 ${TAIL}`;
 
 // A sweeper: shading is baked into the vertex colours; whatever was written brighter than 1
@@ -118,8 +180,9 @@ void main() {
   vec2 bd = (0.5 - abs(vUv - 0.5)) * size;
   float border = (1.0 - smoothstep(0.0, 0.2, min(bd.x, bd.y))) * smoothstep(0.0, 0.3, level);
   float hum = mix(1.0, 0.8 + 0.2 * sin(TAU * (uTime * 2.0 + p.y * 0.8)), uMotion);
-  vec3 col = uColor * ((wire * 1.3 + 0.35 + glowCell * 0.75) * alive + border * 2.0 * hum);
-  float alpha = max((0.62 + 0.3 * wire) * alive, border);
+  // (a skin over the door, not a wall in front of it: the door and its status show through)
+  vec3 col = uColor * ((wire * 1.2 + 0.2 + glowCell * 0.55) * alive + border * 1.7 * hum);
+  float alpha = max((0.16 + 0.55 * wire) * alive, border);
   gl_FragColor = vec4(min(col, vec3(2.5)), alpha);
 ${TAIL}`;
 
@@ -181,9 +244,9 @@ export function ventLevel(f: GeyserRuntime, time: number): number {
   return Math.min(1, Math.max(0, (t - (f.period - GEYSER_ERUPT_TIME - f.warn)) / f.warn));
 }
 
-export type HazardSurface = 'lamp' | 'model' | 'field' | 'vent' | 'column';
+export type HazardSurface = 'lamp' | 'door' | 'model' | 'field' | 'vent' | 'column';
 
-const FRAGMENTS: Record<HazardSurface, string> = { lamp: LAMP_FRAGMENT, model: MODEL_FRAGMENT, field: FIELD_FRAGMENT, vent: VENT_FRAGMENT, column: COLUMN_FRAGMENT };
+const FRAGMENTS: Record<HazardSurface, string> = { lamp: LAMP_FRAGMENT, door: DOOR_FRAGMENT, model: MODEL_FRAGMENT, field: FIELD_FRAGMENT, vent: VENT_FRAGMENT, column: COLUMN_FRAGMENT };
 
 /**
  * One material for a kind of hazard surface, to be drawn instanced. They read the clock that
