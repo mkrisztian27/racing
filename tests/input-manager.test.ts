@@ -386,3 +386,68 @@ describe('tilt steering in the input manager', () => {
     expect(settle(input, 1).steer).toBe(0);
   });
 });
+
+describe('quick taps', () => {
+  it('does not lose a key that goes down and up between two frames', () => {
+    const page = fakePage({ touch: false });
+    input = createInput(page.root as unknown as HTMLElement);
+    const out = neutralInput();
+    input.read(out, FRAME);
+    page.key('keydown', 'KeyE');
+    page.key('keyup', 'KeyE');
+    page.key('keydown', 'Space');
+    page.key('keyup', 'Space');
+    // Held for the next frames (a frame on a fast screen may run no simulation tick at all) …
+    expect(input.read(out, 1 / 120)).toMatchObject({ item: true, drift: true });
+    expect(input.read(out, 1 / 120)).toMatchObject({ item: true, drift: true });
+    // … and let go again a moment later.
+    for (let i = 0; i < 12; i++) input.read(out, 1 / 120);
+    expect(out).toMatchObject({ item: false, drift: false });
+  });
+
+  it('reports a quick tap for at least one frame however slow the frame rate', () => {
+    const page = fakePage({ touch: false });
+    input = createInput(page.root as unknown as HTMLElement);
+    const out = neutralInput();
+    page.key('keydown', 'Enter');
+    page.key('keyup', 'Enter');
+    expect(input.read(out, 0.2).item).toBe(true);
+    expect(input.read(out, 0.2).item).toBe(false);
+  });
+
+  it('does not stretch steering, throttle or brake taps, and forgets a tap on blur', () => {
+    const page = fakePage({ touch: false });
+    input = createInput(page.root as unknown as HTMLElement);
+    const out = neutralInput();
+    for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft']) {
+      page.key('keydown', code);
+      page.key('keyup', code);
+    }
+    expect(input.read(out, FRAME)).toEqual(neutralInput());
+    page.key('keydown', 'KeyE');
+    page.key('keyup', 'KeyE');
+    page.window.fire('blur');
+    expect(input.read(out, FRAME).item).toBe(false);
+  });
+
+  it('does not lose a finger that taps Item or Drift between two frames', () => {
+    const page = fakePage({ touch: true });
+    input = createInput(page.root as unknown as HTMLElement);
+    input.setRaceControlsVisible(true);
+    const out = neutralInput();
+    input.read(out, FRAME);
+    const item = page.root.find('nd-tbtn-item')!;
+    item.fire('pointerdown', { pointerId: 3, pointerType: 'touch', button: 0 });
+    item.fire('pointerup', { pointerId: 3 });
+    expect(item.classList.contains('is-down')).toBe(false);
+    expect(input.read(out, FRAME).item).toBe(true);
+    for (let i = 0; i < 6; i++) input.read(out, FRAME);
+    expect(out.item).toBe(false);
+    // Hiding the controls drops a pending tap with everything else.
+    const drift = page.root.find('nd-tbtn-drift')!;
+    drift.fire('pointerdown', { pointerId: 4, pointerType: 'touch', button: 0 });
+    drift.fire('pointerup', { pointerId: 4 });
+    input.setRaceControlsVisible(false);
+    expect(input.read(out, FRAME).drift).toBe(false);
+  });
+});

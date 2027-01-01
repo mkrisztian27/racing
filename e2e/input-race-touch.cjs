@@ -155,8 +155,8 @@ async function drive(page, context, view, scheme) {
   const held = await state();
   const item = await centre(page, '.nd-tbtn-item');
   assert.equal(await page.locator('.nd-tbtn-item.is-empty').count(), 0, `${where}: the Item button shows the item`);
+  // A quick tap, down and up with no frame guaranteed in between: it must not be lost.
   await touch.press(4, item.x, item.y);
-  await wait('item button held', (s) => s.down.includes('Use item'));
   await touch.lift(4);
   await wait('item used', (s) => !s.hasItem || s.itemCount !== held.itemCount, 5000);
 

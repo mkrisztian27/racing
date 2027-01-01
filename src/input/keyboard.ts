@@ -3,6 +3,7 @@
  * releases (`event.code`, `event.key`) and reads the result once per frame.
  */
 import type { InputState } from '@/core/input';
+import { PressLatch } from './latch';
 
 export type KeyAction = 'left' | 'right' | 'accel' | 'brake' | 'drift' | 'item' | 'lookBack' | 'pause';
 
@@ -66,12 +67,18 @@ function keyId(code: string, key: string): string {
 
 export class KeyboardState {
   private readonly held = new Map<string, KeyAction>();
+  /** Item and Drift act on the press itself, so a tap shorter than a frame must still be seen. */
+  private readonly taps = new PressLatch<KeyAction>();
   private steer = 0;
 
   /** Records a key going down. Returns its action, or null if the key is not bound. */
   press(code: string, key: string): KeyAction | null {
     const action = keyAction(code, key);
-    if (action) this.held.set(keyId(code, key), action);
+    if (!action) return null;
+    const id = keyId(code, key);
+    // Key repeat sends more key-downs for a key that is already held: those are not new presses.
+    if ((action === 'item' || action === 'drift') && !this.held.has(id)) this.taps.press(action);
+    this.held.set(id, action);
     return action;
   }
 
@@ -82,6 +89,7 @@ export class KeyboardState {
   /** Lets go of everything: the window lost focus, so the key-up events will never arrive. */
   clear(): void {
     this.held.clear();
+    this.taps.clear();
     this.steer = 0;
   }
 
@@ -104,9 +112,10 @@ export class KeyboardState {
     out.steer = this.steer;
     out.throttle = this.isHeld('accel') ? 1 : 0;
     out.brake = this.isHeld('brake') ? 1 : 0;
-    out.drift = this.isHeld('drift');
-    out.item = this.isHeld('item');
+    out.drift = this.isHeld('drift') || this.taps.active('drift');
+    out.item = this.isHeld('item') || this.taps.active('item');
     out.lookBack = this.isHeld('lookBack');
+    this.taps.advance(dt);
     return out;
   }
 }

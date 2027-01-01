@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { neutralInput } from '@/core/input';
 import { GamepadSource, PAD, readPad, neutralPad, shapeStick, type PadLike } from '@/input/gamepad';
 import { KeyboardState, STEER_RAMP_S, keyAction } from '@/input/keyboard';
+import { MIN_PRESS_S, PressLatch } from '@/input/latch';
 import { applyAutoAccel, strongest } from '@/input/merge';
 
 function pad(buttons: Partial<Record<number, number>> = {}, axes: number[] = [0, 0, 0, 0]): PadLike {
@@ -226,5 +227,25 @@ describe('merging', () => {
     state.brake = 0;
     state.throttle = 0;
     expect(applyAutoAccel(state, false).throttle).toBe(0);
+  });
+});
+
+describe('press latch', () => {
+  it('keeps a press alive for a minimum time, and for at least one read', () => {
+    const latch = new PressLatch<'item' | 'drift'>();
+    expect(latch.active('item')).toBe(false);
+    latch.press('item');
+    expect(latch.active('item')).toBe(true);
+    expect(latch.active('drift')).toBe(false);
+    latch.advance(MIN_PRESS_S / 2);
+    expect(latch.active('item')).toBe(true);
+    latch.advance(MIN_PRESS_S / 2 + 1e-9);
+    expect(latch.active('item')).toBe(false);
+    latch.press('drift');
+    latch.advance(10);
+    expect(latch.active('drift')).toBe(false);
+    latch.press('item');
+    latch.clear();
+    expect(latch.active('item')).toBe(false);
   });
 });
