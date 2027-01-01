@@ -9,6 +9,7 @@
   /* The racer on the deck behind stands between the title and its card: that row takes the spare
      height, up to a size where the racer does not grow any more. */
   grid-template-rows: auto minmax(0, 46vh) auto auto auto;
+  grid-template-rows: auto minmax(0, 46dvh) auto auto auto;
   grid-template-areas: 'head' 'hero' 'profile' 'play' 'foot';
   align-content: center;
   /* Smaller than anything supported: scroll from the top instead of losing the title above it. */

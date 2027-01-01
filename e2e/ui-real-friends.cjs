@@ -296,14 +296,21 @@ async function troubleJourney(browser, url, size, faults) {
       return players.length === 2 && players.every((p) => p.connected);
     });
 
-    // The host leaves: the guest is told why the room is gone, for long enough to read it.
+    // The host leaves: the room goes on under the guest, who is told so and gets the Start button.
+    const nowHosting = (page) =>
+      page.waitForFunction(
+        () => {
+          const node = document.querySelector('.nd-toast');
+          return !node.hidden && /You are hosting now/.test(node.textContent);
+        },
+        undefined,
+        { timeout: 40_000 },
+      );
     await L.press(host, '.nd-lobby button:has-text("Leave")');
-    await L.waitForScreen(guest, 'home');
-    await guest.waitForSelector('.nd-toast--alert:not([hidden])');
-    assert.match(await guest.textContent('.nd-toast'), /host/i);
+    await nowHosting(guest);
+    await L.waitForScreen(guest, 'lobby');
     await L.look(guest, size, 'friends-21-host-left', faults);
-    await guest.waitForTimeout(4000);
-    assert.ok(await guest.locator('.nd-toast').isVisible(), 'the message is still up four seconds later');
+    assert.ok(await guest.locator('.nd-lobby button:has-text("Start")').isVisible(), 'the new host can start');
 
     // The host's page simply goes away (tab closed, phone locked).
     await L.press(host, 'text=Race with friends');
@@ -312,9 +319,8 @@ async function troubleJourney(browser, url, size, faults) {
     const other = await joinByLink(context, url, again, {}, problems, 'other');
     await L.waitForScreen(other, 'lobby');
     await host.close();
-    await L.waitForScreen(other, 'home', 40_000);
-    await other.waitForSelector('.nd-toast--alert:not([hidden])');
-    assert.match(await other.textContent('.nd-toast'), /host/i);
+    await nowHosting(other);
+    await L.waitForScreen(other, 'lobby');
 
     assert.deepEqual(problems, [], `${size}: the pages reported problems`);
   } finally {
