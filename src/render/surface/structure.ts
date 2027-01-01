@@ -122,7 +122,8 @@ void main() {
   // a hot core down the middle of every strip, and a current running along it
   float core = 1.0 - abs(q.y * 2.0 - 1.0);
   float flow = tail(fract(q.x - uTime * 1.5));
-  c *= mix(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion), hasQuad * (1.0 - isKerb));
+  // (never brighter than the colour the builder wrote: that one is held at the neon luma limit)
+  c *= mix(1.0, min(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion)), hasQuad * (1.0 - isKerb));
 #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
