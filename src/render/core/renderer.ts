@@ -94,6 +94,8 @@ export class NebulaRenderer implements GameRenderer {
   private height = 1;
   private pixelRatio = 1;
   private contextLost = false;
+  /** How often the graphics were lost so far. */
+  private contextsLost = 0;
   private disposed = false;
   private fps = 60;
   private busyMs = 0;
@@ -154,6 +156,7 @@ export class NebulaRenderer implements GameRenderer {
 
   async loadRace(track: TrackRuntime, world: IWorld, localKart: number): Promise<void> {
     const ticket = ++this.sceneTicket;
+    const lost = this.contextsLost;
     // The world is built a part at a time with a breath between the parts: in one piece it holds
     // the page still for seconds on a phone, and the other players' devices take that silence
     // for a lost connection. The scene on screen stays as it is until the new one is whole.
@@ -169,6 +172,8 @@ export class NebulaRenderer implements GameRenderer {
     content.rig?.setMode(this.mode);
     this.race = { world, localKart };
     this.setContent(content);
+    // Graphics lost and back while the scene was being built: what it painted only once (the sky) is gone.
+    if (this.contextsLost !== lost && !this.contextLost) content.restore?.();
     this.setTheme(track.def.theme);
     if (!this.contextLost) {
       // Compile every shader now so the first racing frame does not hitch. Materials have one
@@ -421,6 +426,7 @@ export class NebulaRenderer implements GameRenderer {
     // preventDefault tells the browser we want the context back
     event.preventDefault();
     this.contextLost = true;
+    this.contextsLost++;
   };
 
   private readonly onContextRestored = (): void => {
