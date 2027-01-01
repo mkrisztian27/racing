@@ -49,6 +49,19 @@ function hitMessage(world: IWorld, me: number, ev: Extract<SimEvent, { type: 'hi
   return ev.attacker === me && victim ? `You hit ${victim} with a ${weapon}!` : null;
 }
 
+/** A kart driven on another device is shown up to this much late, in seconds. */
+const NEWS_DELAY = 0.4;
+
+/** True when a kart driven elsewhere may have crossed the line first: this device has just not heard yet. */
+function tooCloseToCall(world: IWorld, me: number): boolean {
+  const mine = world.karts[me];
+  if (!mine) return false;
+  return world.karts.some(
+    (k) =>
+      k.control === 'remote' && !k.finished && mine.progress - k.progress < Math.max(0, k.speed) * NEWS_DELAY,
+  );
+}
+
 /**
  * Feed lines for this frame's events, as seen by the driver of kart `me` (-1 for a spectator,
  * who only hears about finishes).
@@ -73,7 +86,8 @@ export function messagesFor(events: readonly SimEvent[], world: IWorld, me: numb
         break;
       case 'finish': {
         const name = nameOf(world, ev.kart);
-        if (ev.kart === me) out.push(`You finished ${ordinal(ev.rank)}!`);
+        if (ev.kart === me)
+          out.push(tooCloseToCall(world, me) ? 'Photo finish!' : `You finished ${ordinal(ev.rank)}!`);
         else if (name && world.karts[ev.kart]!.setup.human) out.push(`${name} finished ${ordinal(ev.rank)}`);
         break;
       }

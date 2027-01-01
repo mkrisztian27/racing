@@ -414,6 +414,26 @@ describe('messages', () => {
     ).toEqual(['Lap 1: 0:31.50', 'Lap 2: 0:30.25 - your best!', 'Final lap!', 'You finished 2nd!', 'Blip finished 3rd']);
   });
 
+  it('names no place while a kart from another device is close enough to have crossed first', () => {
+    const close = makeWorld();
+    const finish: SimEvent[] = [{ type: 'finish', kart: 0, time: 95, rank: 1 }];
+    const [me, other] = [close.karts[0]!, close.karts[1]!];
+    me.progress = 3000;
+    other.speed = 30;
+    other.control = 'remote';
+    other.progress = 2992;
+    expect(messagesFor(finish, close, 0)).toEqual(['Photo finish!']);
+    // Clearly beaten, or finished already (then its time is known), or driven by this very device.
+    other.progress = 2980;
+    expect(messagesFor(finish, close, 0)).toEqual(['You finished 1st!']);
+    other.progress = 2992;
+    other.finished = true;
+    expect(messagesFor(finish, close, 0)).toEqual(['You finished 1st!']);
+    other.finished = false;
+    other.control = 'ai';
+    expect(messagesFor(finish, close, 0)).toEqual(['You finished 1st!']);
+  });
+
   it('comments on the start', () => {
     expect(lines([{ type: 'stall', kart: 0 }, { type: 'boost', kart: 0, kind: 'start', tier: 0 }])).toEqual(['Too early!', 'Perfect start!']);
   });
