@@ -102,6 +102,11 @@ export interface InputManager {
   read(out: InputState, dt: number): InputState;
   /** Pause requested (Esc / Start button / on-screen pause). */
   onPause: (() => void) | null;
+  /**
+   * Optional. `isTouch` has changed: a finger on a device that was taken for a laptop (true), or a
+   * driving key pressed on that device afterwards (false).
+   */
+  onTouchChange?: ((isTouch: boolean) => void) | null;
   dispose(): void;
 }
 

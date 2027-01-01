@@ -8,7 +8,13 @@ import type { NetSession, NetStatus, RaceSettings } from '@/core/net';
 import type { TrackRuntime } from '@/core/track';
 import type { TrackId } from '@/core/types';
 import type { AudioEngine, GameRenderer, InputManager, UiHandle, UiSound } from '@/core/view';
-import { createGuestSession, createHostSession, createSoloSession, createTransport, type SessionOptions } from '@/net';
+import {
+  createGuestSession,
+  createHostSession,
+  createSoloSession,
+  createTransport,
+  type SessionOptions,
+} from '@/net';
 import { buildTrack } from '@/sim/track/build';
 import { COUNTDOWN } from '@/sim/tuning';
 import { getTrackDef } from '@/tracks';
@@ -353,6 +359,12 @@ export function createShell(deps: AppDeps): Shell {
         ...patch,
       });
     },
+  };
+  // A phone that passes for a laptop gives itself away with the first finger: the menus, the
+  // settings on offer and "goes by itself" follow at once.
+  input.onTouchChange = (isTouch) => {
+    store.update({ isTouch });
+    shell.applySettings(store.get().settings);
   };
   return shell;
 }
