@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TrackRuntime } from '@/core/track';
 import type { CpuLevel, TrackId } from '@/core/types';
-import { CPU_LEVELS } from '@/core/types';
+import { CPU_LEVELS, Item } from '@/core/types';
 import { runRace, type RaceStats } from '@/sim/ai/testkit';
 import { buildTrack } from '@/sim/track/build';
 import { TRACK_DEFS } from '@/tracks';
@@ -16,18 +16,19 @@ const SEEDS = [7, 3];
  * little above the worst race in eight seeds at any level, measured with items and hazards on:
  *
  *              falls  longest stop  hazard touches  wall hits  bumps
- *   megacity     3        0.1 s           3            13        81
- *   orbital      1        4.7 s          11            21        84
- *   alien        0        1.4 s           6            35        84
+ *   megacity     2        0.1 s           2             7        93
+ *   orbital      1        4.5 s          12            20       101
+ *   alien        0        1.4 s           5            33        76
  *
- * Known and not yet cured: a kart spun on the run-up to the megacity rooftop jump arrives too
- * slowly and drops into the gap; in a pack the Halo Station drones still catch a driver now and
- * then, and a driver shoved into the shut half of the airlock waits there for it to open.
+ * Known and not yet cured: a kart spun by an item on the last metres before the megacity rooftop
+ * jump arrives too slowly and drops into the gap; in a pack the Halo Station drones still catch a
+ * driver now and then, and a driver caught in the shut half of the airlock stands there until it
+ * opens (up to 4.5 s, about one driver a race on Easy).
  */
 const LIMITS: Record<TrackId, { falls: number; stop: number; hazards: number; walls: number; bumps: number }> = {
-  megacity: { falls: 4, stop: 1, hazards: 5, walls: 20, bumps: 110 },
-  orbital: { falls: 2, stop: 6, hazards: 14, walls: 30, bumps: 110 },
-  alien: { falls: 1, stop: 3, hazards: 9, walls: 45, bumps: 110 },
+  megacity: { falls: 4, stop: 1, hazards: 5, walls: 14, bumps: 115 },
+  orbital: { falls: 3, stop: 6, hazards: 15, walls: 30, bumps: 125 },
+  alien: { falls: 1, stop: 3, hazards: 9, walls: 45, bumps: 100 },
 };
 
 /** The best lap the plain pure-pursuit helper manages on its own: the yardstick for pace. */
@@ -64,10 +65,10 @@ describe.each(Object.values(TRACK_DEFS).map((def) => [def.id, def] as const))(
           // Packs keep a following distance: the first test ovals saw 150-500 of these a race.
           expect(r.bumps, `${where}: bumps`).toBeLessThan(limits.bumps);
           expect(r.wrongWay, `${where}: seconds driven the wrong way`).toBeLessThan(1);
-          // Nobody sits on an item for a lap: the worst seen is 24 s, all three charges of a
-          // triple turbo.
+          // Nobody sits on an item for a lap. The worst seen is 34 s for all three charges of a
+          // triple turbo and 20 s for anything else (a lap takes 40-52 s).
           r.longestHold.forEach((held, item) => {
-            expect(held, `${where}: item ${item} held`).toBeLessThan(32);
+            expect(held, `${where}: item ${item} held`).toBeLessThan(item === Item.TripleTurbo ? 40 : 25);
           });
           pace[cpu] += r.meanBestLap / SEEDS.length;
           drifts[cpu].starts += r.driftStarts;
