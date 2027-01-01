@@ -301,8 +301,18 @@ export class Batch {
       const out: V3 = [b.r[0] * mx + b.f[0] * mz, b.r[1] * mx + b.f[1] * mz, b.r[2] * mx + b.f[2] * mz];
       this.quad(lo(k), lo(k + 1), hi(k + 1), hi(k), color, neon, out, undefined, neon ? undefined : g);
     }
-    const lid = (at0: (k: number) => V3, h: number, k: number, up: V3): void => {
-      const centre = at(b, 0, h, 0);
+    const lid = (at0: (k: number) => V3, _h: number, k: number, up: V3): void => {
+      // the fan starts at the middle of the outline itself, which need not be the basis origin
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (let i = 0; i < n; i++) {
+        const q = at0(i);
+        cx += q[0] / n;
+        cy += q[1] / n;
+        cz += q[2] / n;
+      }
+      const centre: V3 = [cx, cy, cz];
       const g4: readonly [number, number, number, number] = [k, k, k, k];
       for (let i = 0; i < n; i += 2)
         this.quad(centre, at0(i), at0(i + 1), at0(i + 2), color, neon, up, undefined, neon ? undefined : g4);

@@ -185,7 +185,8 @@ void main() {
       vec2 f = fract(vWorld.xz * 0.9) - 0.5;
       float h = hash21(cell);
       float age = fract(uTime * (0.7 + h) + h * 9.0);
-      float ring = 1.0 - smoothstep(0.0, 0.05, abs(length(f) - age * 0.42));
+      // only some cells are being rained on at any moment, so the rings never line up in a grid
+      float ring = (1.0 - smoothstep(0.0, 0.05, abs(length(f + (h - 0.5) * 0.5) - age * 0.3))) * step(0.45, hash21(cell + floor(uTime * (0.7 + h) + h * 9.0)));
       c += top * nearby * ring * (1.0 - age) * vec3(0.3, 0.45, 0.7) * 0.32 * (1.0 - uCalm * 0.6);
     }
   }
@@ -540,7 +541,7 @@ void main() {
   float flick = 1.0 - 0.5 * step(0.95, hash11(floor(uTime * 9.0))) * (1.0 - uCalm);
   float sweep = smoothstep(0.96, 1.0, sin(vLocal.x * 0.12 - uTime * TURN * 190.0));
   // both sides of the body add up, and it feeds the bloom: keep every term small
-  vec3 c = vColor * (0.03 + 0.16 * scan + 0.3 * rim * (0.35 + 0.65 * scan) + 0.22 * sweep) * flick;
+  vec3 c = vColor * (0.04 + 0.2 * scan + 0.36 * rim * (0.35 + 0.65 * scan) + 0.25 * sweep) * flick;
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }

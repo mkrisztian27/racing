@@ -301,8 +301,9 @@ export function buildKoi(city: City, mats: CityMaterials): Animated | null {
   mesh.name = 'megacity-koi';
   mesh.frustumCulled = false;
   mesh.userData.ignoreRoadCheck = true;
-  const radius = 27;
-  const y = hero.y + 24;
+  mesh.scale.setScalar(1.3);
+  const radius = 30;
+  const y = hero.y + 26;
   const swim = (time: number): void => {
     const a = time * 0.16;
     mesh.position.set(hero.x + Math.cos(a) * radius, y + Math.sin(time * 0.5) * 2.5, hero.z + Math.sin(a) * radius);
