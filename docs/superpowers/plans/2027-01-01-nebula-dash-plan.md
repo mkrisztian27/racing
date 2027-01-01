@@ -91,43 +91,50 @@ earlier sections). Research: `docs/research/*.md`.
 
 Each task ends with its own tests green and one commit on its worktree branch.
 
-- [ ] **S2 Kart physics + race** — real `stepKart`/`collideKarts` per spec §8.3 + §18.3; tests:
+- [x] **S2 Kart physics + race** — real `stepKart`/`collideKarts` per spec §8.3 + §18.3; tests:
       lap a bot on each placeholder track without wall-riding, drift charges and boosts, walls
       scrub by angle, open edge → fall → rescue, no NaN after 10 simulated minutes of random input.
-- [ ] **S1 Track tools + T1 Neon Heights** — validator (min radius, width, self-intersection
+- [x] **S1 Track tools + T1 Neon Heights** — validator (min radius, width, self-intersection
       clearance, junction sanity, feature placement) and the first real layout.
-- [ ] **R1 Render core** — track mesh from ribbons (road, edges, walls, glow strips), sky, lights,
+- [x] **R1 Render core** — track mesh from ribbons (road, edges, walls, glow strips), sky, lights,
       chase camera obeying the local-frame rule, quality tiers, dynamic resolution.
-- [ ] **R2 Karts + pilots** — eight original low-poly pilots and karts, seat colours, animation
+- [x] **R2 Karts + pilots** — eight original low-poly pilots and karts, seat colours, animation
       hooks (lean, drift sparks anchors, boost flame anchors).
-- [ ] **N1 Transport** — PeerJS transport + in-memory and same-browser loopbacks behind `Transport`.
-- [ ] **N2 Sessions** — solo/host/guest `NetSession`, wire protocol, clock sync, snapshot
+- [x] **N1 Transport** — PeerJS transport + in-memory and same-browser loopbacks behind `Transport`.
+- [x] **N2 Sessions** — solo/host/guest `NetSession`, wire protocol, clock sync, snapshot
       extrapolation, heartbeat, rejoin tokens.
-- [ ] **N3 Room rules** — `RoomAuthority`: lobby, seats, settings, cup points, upgrade draft.
-- [ ] **U1 UI screens** — home, join, setup, lobby, loading, results, draft, podium, settings,
+- [x] **N3 Room rules** — `RoomAuthority`: lobby, seats, settings, cup points, upgrade draft.
+- [x] **U1 UI screens** — home, join, setup, lobby, loading, results, draft, podium, settings,
       how-to; share link; neon cartoon styling.
-- [ ] **U2 HUD + touch + input** — race HUD, minimap, touch controls (three schemes), keyboard,
+- [x] **U2 HUD + touch + input** — race HUD, minimap, touch controls (three schemes), keyboard,
       gamepad, tilt.
-- [ ] **A1 Audio** — generated cinematic score per track with final-lap lift, engine and effects.
-- [ ] **G1 Game glue** — app store + actions, main loop (rAF + worker fallback), race lifecycle,
+- [x] **A1 Audio** — generated cinematic score per track with final-lap lift, engine and effects.
+- [x] **G1 Game glue** — app store + actions, main loop (rAF + worker fallback), race lifecycle,
       HUD frames, settings persistence, test hooks, e2e smoke of a solo race.
 
 ### Wave 2 — the rest of the game
 
-- [ ] **S3 Computer drivers** — racing line + speed profile, drifting, items, mistakes, rubber band.
-- [ ] **S4 Items + hazards** — nine items, entities, hits, item boxes, boost pads, pillars,
+- [x] **S3 Computer drivers** — racing line + speed profile, drifting, items, mistakes, rubber band.
+- [x] **S4 Items + hazards** — nine items, entities, hits, item boxes, boost pads, pillars,
       sweepers, gates, geysers, replicated events.
-- [ ] **T2 Halo Station, T3 Glowmoss Canyon** — the medium and hard layouts.
-- [ ] **R3 Effects; R4–R6 scenery** per theme.
-- [ ] **Integration** — all modules behind the real game loop; solo race on each track.
+- [x] **T2 Halo Station, T3 Glowmoss Canyon** — the medium and hard layouts.
+- [x] **R3 Effects; R4–R6 scenery** per theme.
+- [x] **Integration** — all modules behind the real game loop; solo race on each track.
 
 ### Wave 3 — multiplayer proof, polish, hardening
 
-- [ ] Two- and four-browser races over the loopback and PeerJS transports; rejoin; host loss.
-- [ ] Phone viewports upright and sideways; touch controls; screenshots reviewed.
-- [ ] Balance: 8-bot races per track and difficulty; tune numbers; difficulty ramp check.
-- [ ] Adversarial code review (correctness, netcode, mobile, performance) and fixes.
-- [ ] Host handover if time allows.
+- [x] Two-browser races over the loopback and PeerJS transports, against the live site too.
+- [x] Phone viewports upright and sideways; touch controls; screenshots reviewed.
+- [x] Balance: 8-driver races per track and level (72 races, every kart finishes); difficulty ramp check.
+- [x] Play-tests in the real game, each fixing what it found: tracks and jumps, track rendering,
+      HUD and controls, menus and lobby, sound, computer drivers, game flow and cup.
+- [x] Art passes judged from pictures by an independent art director: scenery per world, karts
+      and pilots, items and effects.
+- [x] Shader libraries: screen-effects chain, painted skies, road and wall surfaces.
+- [ ] Shaders switched on in the game; scenery effects per world; whole-picture art pass.
+- [ ] Host handover; rejoin, late join, eight players; adversarial review of the network, game,
+      menu and input code through five lenses, every finding checked.
+- [ ] Driving hardening: soft-lock spots, fair computer drivers on every track, beginner play-test.
 - [ ] Final verification against spec §15 and a written status for Krisztian.
 
 ## Status log
@@ -136,3 +143,18 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - 01:13 UTC — First push deployed by GitHub Actions; the live link serves the placeholder page.
 - 01:20 UTC — Wave 1 launched: 13 streams in worktrees (`wt/s1`…`wt/g1`), tracks queued behind the track tools.
 - 01:25 UTC — Computer drivers (S3) and effects (R3) started early alongside Wave 1.
+- 01:35–01:57 UTC — Wave 1 merged stream by stream: hazards, room rules, driving model, items,
+  transports, sessions, karts, renderer, effects, HUD and input, game shell, menus, the three
+  track layouts, soundtrack.
+- 02:08 UTC — Computer drivers merged. Solo races run in the browser on all three tracks.
+- 02:32–02:52 UTC — Review fixes merged (sessions on the real driving physics, items and hazards,
+  driving and race rules). A two-player race by link passes on the live site
+  (`node e2e/multiplayer.cjs peer --url=…`).
+- 02:56–03:14 UTC — Final scenery for the three worlds, then the play-tests in the real game, each
+  fixing what it found: tracks and jumps, track rendering, HUD and controls, menus and lobby,
+  sound, computer drivers, game flow and cup. 1008 unit tests.
+- 03:24 UTC — Shader libraries merged (screen effects, road surfaces, painted skies), not yet
+  switched on.
+- 03:38–03:51 UTC — Item and effect models, then karts and pilots, rebuilt after an art
+  director's critique. 1103 unit tests. Running: shader switch-on, scenery effects, host handover
+  with a five-lens review, driving hardening.

@@ -4,10 +4,16 @@
  * Query parameters:
  *   scene=<name>   a scripted scenario (see SCENES); default "idle"
  *   t=<seconds>    run the scenario to this time with a fixed step, draw one frame and stop
- *   cam=chase|side|high|front     camera preset (placed in the track frame)
+ *   cam=chase|side|high|front|close|rear     camera preset (placed in the track frame)
  *   focus=<kart>   which kart the camera looks at (default 0, the local kart)
+ *   look=<n>       look at the n-th item entity instead (close = from ahead, rear = from behind)
+ *   lookUp, lookBack=<m>   move the look-at point along the road's normal / back along the road
+ *   dist=<x>       close and rear: camera distance multiplier
+ *   world=city|space|jungle   the backdrop: dark neon, black space with a white deck, green
  *   tilt=<deg>     turns the whole road about the start straight; 180 = upside-down
  *   quality=low|medium|high   reduced=1   ui=0 (hide the buttons)   speed=<m/s>
+ *   karts=real|box   the game's kart models (default) or plain boxes
+ *   lookBox=1      look at the item box the "pickup" scene uses (close, rear)
  *
  * From the console or a test: __fx.fire(name), __fx.shot({scene, t, cam, ...}), __fx.info().
  */
@@ -17,9 +23,10 @@ import type { Quality } from '@/core/types';
 import { createEffects, type Effects, type EffectsStats } from '@/render/fx';
 import { seedFx } from '@/render/fx/random';
 import { createActions, SCENES } from './script';
-import { DT, Stage } from './stage';
+import { BACKDROPS, DT, Stage, type Backdrop } from './stage';
 
-type Cam = 'chase' | 'side' | 'high' | 'front';
+type Cam = 'chase' | 'side' | 'high' | 'front' | 'close' | 'rear';
+const CAMS: readonly string[] = ['chase', 'side', 'high', 'front', 'close', 'rear'];
 
 interface Options {
   scene: string;
@@ -30,6 +37,13 @@ interface Options {
   quality: Quality;
   reduced: boolean;
   speed: number;
+  look: number;
+  lookUp: number;
+  lookBack: number;
+  dist: number;
+  world: Backdrop;
+  karts: 'real' | 'box';
+  lookBox: boolean;
 }
 
 interface Info extends EffectsStats {
@@ -38,7 +52,9 @@ interface Info extends EffectsStats {
   /** renderer.info for the last frame: every draw call, and the part that is not effects. */
   calls: number;
   baseCalls: number;
+  /** Every triangle drawn, and the part of it that is effects. */
   triangles: number;
+  fxTriangles: number;
   ringNormal: [number, number, number] | null;
   /** The frame just drawn, shrunk to a 32 × 18 grid of brightness 0..1 (only from shot()). */
   thumb?: number[];
@@ -65,9 +81,20 @@ function build(next: Options): void {
   if (stage) stage.dispose();
   options = next;
   scene = new Scene();
-  scene.background = new Color(0x070a1a);
-  stage = new Stage(next.tilt, next.speed);
+  scene.background = new Color(BACKDROPS[next.world].sky);
+  stage = new Stage(next.tilt, next.speed, next.world, next.quality, next.karts !== 'box');
   scene.add(stage.group);
+  if (next.scene === 'pickup') {
+    // Line the karts up on an item box: the local kart 15 m short of it and dead in line.
+    const box = stage.box;
+    const first = stage.drivers[0]!.s;
+    stage.drivers.forEach((drv, i) => {
+      drv.s = (box.s - 15 + (drv.s - first) + stage.track.length) % stage.track.length;
+      if (i === 0) drv.d = box.d;
+    });
+    stage.step(0);
+    stage.step(0);
+  }
   if (next.scene === 'geyser') {
     // The oval's one geyser is on the far straight: start the karts just short of it.
     const g = stage.track.features.find((f) => f.type === 'geyser');
@@ -99,18 +126,27 @@ function step(dt: number): void {
     }
   }
   stage.step(dt);
+  stage.animate(dt);
   time += dt;
   fx.handleEvents(stage.drainEvents(), stage.world, 0);
 }
 
 function aim(): void {
   const k = stage.kart(options.focus) ?? stage.kart(0);
-  const f = stage.track.frameAt(k.at.ribbon, k.at.s, frame);
+  const e = options.look >= 0 ? stage.world.entities[options.look] : undefined;
+  const box = options.lookBox ? stage.box : null;
+  const where = box ? { ribbon: 0, s: box.s } : e ? e.at : k.at;
+  const f = stage.track.frameAt(where.ribbon, where.s, frame);
+  const o = box ? stage.track.toWorld(0, box.s, box.d, 0, { x: 0, y: 0, z: 0 }) : e ? e.pos : k.pos;
+  const ox = o.x + f.n.x * options.lookUp - f.t.x * options.lookBack;
+  const oy = o.y + f.n.y * options.lookUp - f.t.y * options.lookBack;
+  const oz = o.z + f.n.z * options.lookUp - f.t.z * options.lookBack;
   const at = (t: number, r: number, n: number): [number, number, number] => [
-    k.pos.x + f.t.x * t + f.r.x * r + f.n.x * n,
-    k.pos.y + f.t.y * t + f.r.y * r + f.n.y * n,
-    k.pos.z + f.t.z * t + f.r.z * r + f.n.z * n,
+    ox + f.t.x * t + f.r.x * r + f.n.x * n,
+    oy + f.t.y * t + f.r.y * r + f.n.y * n,
+    oz + f.t.z * t + f.r.z * r + f.n.z * n,
   ];
+  const d = options.dist;
   const [eye, look] =
     options.cam === 'side'
       ? [at(4, 13, 4), at(6, 0, 1)]
@@ -118,7 +154,11 @@ function aim(): void {
         ? [at(-16, 0, 15), at(10, 0, 0)]
         : options.cam === 'front'
           ? [at(16, 2, 3.5), at(0, 0, 1)]
-          : [at(-7.5, 0, 3.4), at(7, 0, 1)];
+          : options.cam === 'close'
+            ? [at(3.1 * d, 2.0 * d, 1.0 + 1.1 * d), at(0, 0, 1.0)]
+            : options.cam === 'rear'
+              ? [at(-3.3 * d, -1.5 * d, 1.0 + 1.3 * d), at(0, 0, 1.0)]
+              : [at(-7.5, 0, 3.4), at(7, 0, 1)];
   // The camera's up is the road's normal: on an upside-down road the picture is the right way up.
   camera.up.set(f.n.x, f.n.y, f.n.z);
   camera.position.set(...eye);
@@ -136,7 +176,7 @@ function draw(alpha: number, dt: number): void {
   fx.update(stage.world, 0, alpha, dt, camera);
   renderer.render(scene, camera);
   const i = info();
-  readout.textContent = `${i.scene} t=${i.time.toFixed(2)}\ndraw calls ${i.calls} (effects ${i.drawCalls})\nparticles ${i.particles}  sprites ${i.sprites}  rings ${i.rings}`;
+  readout.textContent = `${i.scene} t=${i.time.toFixed(2)}\ndraw calls ${i.calls} (effects ${i.drawCalls}, ${i.fxTriangles} tris)\nparticles ${i.particles}  sprites ${i.sprites}  rings ${i.rings}`;
 }
 
 function info(): Info {
@@ -149,6 +189,7 @@ function info(): Info {
     calls: renderer.info.render.calls,
     baseCalls: renderer.info.render.calls - stats.drawCalls,
     triangles: renderer.info.render.triangles,
+    fxTriangles: stats.triangles,
     ringNormal: ring ? ring.normal : null,
   };
 }
@@ -216,15 +257,23 @@ const num = (key: string, fallback: number): number => {
 };
 const quality = query.get('quality');
 const cam = query.get('cam');
+const worldName = query.get('world');
 const initial: Options = {
   scene: query.get('scene') ?? 'idle',
   t: num('t', 0),
-  cam: cam === 'side' || cam === 'high' || cam === 'front' ? cam : 'chase',
+  cam: cam && CAMS.includes(cam) ? (cam as Cam) : 'chase',
   focus: num('focus', 0),
   tilt: num('tilt', 0),
   quality: quality === 'low' || quality === 'medium' ? quality : 'high',
   reduced: query.get('reduced') === '1',
   speed: num('speed', 30),
+  look: num('look', -1),
+  lookUp: num('lookUp', 0),
+  lookBack: num('lookBack', 0),
+  dist: num('dist', 1),
+  world: worldName === 'space' || worldName === 'jungle' ? worldName : 'city',
+  karts: query.get('karts') === 'box' ? 'box' : 'real',
+  lookBox: query.get('lookBox') === '1',
 };
 
 if (query.get('ui') === '0') {
