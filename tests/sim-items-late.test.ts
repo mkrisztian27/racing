@@ -132,3 +132,42 @@ describe('a bolt whose spawn arrives late', () => {
     expect(pair.b.entities).toHaveLength(0);
   });
 });
+
+describe('a Shock Pulse whose event arrives late', () => {
+  it('still sweeps once on the other device, however much of its life is already over', () => {
+    for (const latency of [0, 12, 24, 26, 30, 45]) {
+      const { pair, pins } = standing(80, 86, latency);
+      give(pair.b, 1, Item.Turbo);
+      give(pair.a, 0, Item.Pulse);
+      fire(pair, pins);
+      runPair(pair, latency + seconds(ITEMS.pulseTime) + 4, pins);
+      expect(of(pair.eventsB, 'pulse'), `${latency} ticks`).toMatchObject([{ kart: 0 }]);
+      expect(of(pair.eventsB, 'hit'), `${latency} ticks`).toEqual([
+        { type: 'hit', kart: 1, by: 'pulse', attacker: 0 },
+      ]);
+      expect(pair.b.karts[1]!.item).toBe(Item.None);
+      expect(pair.a.entities).toHaveLength(0);
+      expect(pair.b.entities).toHaveLength(0);
+    }
+  });
+
+  it('is dropped once it is too old to mean anything', () => {
+    const { pair } = standing(80, 86, 0);
+    const b = pair.b;
+    const stale: NetEvent = {
+      e: 'spawn',
+      id: 77,
+      kind: 'pulse',
+      owner: 0,
+      at: { ribbon: 0, s: 80, d: 0, h: 0 },
+      vs: 0,
+      vd: 0,
+      target: -1,
+      time: b.time - ITEMS.pulseLateMax - 0.1,
+    };
+    b.applyRemoteEvent(stale);
+    expect(b.entities).toHaveLength(0);
+    b.applyRemoteEvent({ ...stale, id: 78, time: b.time - ITEMS.pulseLateMax + 0.1 });
+    expect(b.entities).toMatchObject([{ kind: 'pulse', owner: 0 }]);
+  });
+});

@@ -29,6 +29,8 @@ export const ITEMS = {
   mineDropBehind: 3,
   pulseRadius: 20,
   pulseTime: 0.45,
+  /** A pulse whose event is later than this is dropped; up to here it still sweeps where it arrives. */
+  pulseLateMax: 2,
   /**
    * The marker chases the point the leader will reach at impact for `cometTrack` s, then locks for
    * `cometLock` s. Lock and radius go together: in the lock a hard brake takes a kart 15 m off its

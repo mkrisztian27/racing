@@ -2,6 +2,7 @@
 import type { EntityKind, NetEvent } from '@/core/sim';
 import { makeTrackPos, type TrackPos } from '@/core/track';
 import { ITEMS } from '../tuning-items';
+import { DT } from '../tuning';
 import type { World } from '../world';
 import { createEntity, findEntity, removeEntity, ttlOf } from './entities';
 import { touchInPassing } from './hits';
@@ -36,7 +37,10 @@ function spawnRemote(
   if (!Number.isInteger(id) || !world.karts[owner] || !Number.isFinite(time)) return;
   const goneAt = itemsState(world).gone.get(id);
   if (goneAt !== undefined && goneAt >= time) return;
-  const late = Math.max(0, world.time - time);
+  let late = Math.max(0, world.time - time);
+  // All a pulse does to a kart is decided here, on the kart's own device, so a pulse that is
+  // already over where it was fired still gets one sweep at full size instead of none at all.
+  if (kind === 'pulse' && late < ITEMS.pulseLateMax) late = Math.min(late, ttlOf(kind) - DT);
   if (late >= ttlOf(kind)) return;
   const e = createEntity(world, kind, id, owner, at, vs, vd, target);
   if (!e) return;
