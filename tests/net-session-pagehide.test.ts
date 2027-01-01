@@ -4,7 +4,7 @@
  * said before the cut. Here: real links over pretend wires, and a pretend transport that does on
  * `pagehide` exactly what the PeerJS transport does.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostPort, Link, NetSession, Transport, WireData } from '@/core/net';
 import { createGuestSession, createHostSession } from '@/net';
 import { PeerLink, type Wire } from '@/net/transport/peer-link';
@@ -66,6 +66,8 @@ function network() {
   };
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 50; i++) await Promise.resolve();
 };
@@ -116,5 +118,91 @@ describe('a page that goes away, over connections the transport cuts first', () 
     expect(said()).toBe(false);
     net.guestLinks[0]!.abort('pagehide');
     expect(said()).toBe(true);
+  });
+
+  /** The page's own events, sent by hand. */
+  function withPage(): (type: string, event?: object) => void {
+    const listeners: Record<string, ((event: object) => void)[]> = {};
+    vi.stubGlobal('addEventListener', (type: string, fn: () => void) => (listeners[type] ??= []).push(fn));
+    vi.stubGlobal('removeEventListener', (type: string, fn: () => void) => {
+      listeners[type] = (listeners[type] ?? []).filter((x) => x !== fn);
+    });
+    return (type, event = {}) => {
+      for (const fn of [...(listeners[type] ?? [])]) fn({ type, ...event });
+    };
+  }
+
+  it('a host whose page comes back from the back-forward cache is told that the room is closed', async () => {
+    const page = withPage();
+    const { host } = await room();
+    const closed: string[] = [];
+    host.handlers = { closed: (reason, message) => closed.push(`${reason}: ${message}`) };
+    page('pageshow', { persisted: false }); // the ordinary first showing
+    page('pagehide');
+    await settle();
+    expect(closed).toEqual([]);
+    page('pageshow', { persisted: true });
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatch(/^host-left: Your room closed when you left the page/);
+    page('pageshow', { persisted: true });
+    expect(closed).toHaveLength(1);
+  });
+
+  it('a host who left the room hears nothing more of it', async () => {
+    const page = withPage();
+    const { host } = await room();
+    const closed: string[] = [];
+    host.handlers = { closed: (reason) => closed.push(reason) };
+    host.leave();
+    page('pageshow', { persisted: true });
+    expect(closed).toEqual(['left']);
+  });
+
+  it('a guest whose page comes back from the back-forward cache knocks again and is back in', async () => {
+    const page = withPage();
+    const { net, host, guests } = await room();
+    net.guestLinks[0]!.abort('pagehide');
+    await settle();
+    const knocks = net.guestLinks.length;
+    page('pageshow', { persisted: true });
+    await settle();
+    expect(net.guestLinks.length).toBe(knocks + 1);
+    expect(guests[0]!.session.status.state).toBe('online');
+    expect(host.room.players.map((p) => p.name)).toContain('Ann');
+  });
+});
+
+describe('errors thrown by the game while a message is handled', () => {
+  it('are reported once, and the connection lives on', async () => {
+    const net = network();
+    const problems: string[] = [];
+    const host = await createHostSession(
+      net.transport,
+      createTestAuthority('TESTS'),
+      { name: 'Hosty', pilot: 'pix' },
+      { seed: 5 },
+    );
+    const session = await createGuestSession(
+      net.transport,
+      'TESTS',
+      { name: 'Ann', pilot: 'pix' },
+      { storage: memoryStore(), onProblem: (text) => problems.push(text) },
+    );
+    const bug = new Error('a screen tripped');
+    session.handlers = {
+      room: () => {
+        throw bug;
+      },
+    };
+    host.setSettings({ speed: 'hyper' });
+    host.update();
+    await settle();
+    host.setSettings({ speed: 'cruise' });
+    host.update();
+    await settle();
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/message from the host: Error: a screen tripped/);
+    expect(session.status.state).toBe('online');
+    expect(session.room.settings.speed).toBe('cruise');
   });
 });

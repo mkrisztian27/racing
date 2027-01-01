@@ -32,6 +32,7 @@ import { decodeSnapshots, encodeSnapshots, parseHostMsg } from '../protocol';
 import { normalizeRoomCode } from '../transport/codes';
 import { NET } from '../tuning';
 import { ClockSync } from './clock';
+import { problemReporter } from './problems';
 import { RemoteKarts, type RemoteProbe } from './remote';
 import { defaultTokenStore, loadToken, type TokenStore } from './token';
 
@@ -42,6 +43,8 @@ export interface GuestSessionOptions {
   /** Where the rejoin token is kept. Defaults to localStorage; null keeps it in memory only. */
   storage?: TokenStore | null;
   probe?: RemoteProbe;
+  /** Told of errors thrown while a message was handled. Defaults to the browser's log. */
+  onProblem?: (text: string) => void;
   /** A join that finds no room is tried again this often (ms)... */
   joinRetryMs?: number;
   /** ...for this long (ms) before it gives up. 0 = one attempt only. */
@@ -159,6 +162,8 @@ export function createGuest(
   const remote = new RemoteKarts(options.probe ?? null);
   const scratch = makeKartNetState();
 
+  const problem = problemReporter(options.onProblem);
+
   let link: Link | null = null;
   let myId = options.seat ?? '';
   /** The generation of the room we got into: a reconnect goes to the same host. */
@@ -217,8 +222,9 @@ export function createGuest(
       if (link !== l) return;
       try {
         onData(data);
-      } catch {
+      } catch (error) {
         // Nothing the host sends may crash the game.
+        problem('handling a message from the host', error);
       }
     };
     l.onClose = (reason) => {
@@ -240,6 +246,7 @@ export function createGuest(
     closed = true;
     unbind();
     page.removeEventListener?.('pagehide', onPageHide);
+    page.removeEventListener?.('pageshow', onPageShow);
     status.state = reason === 'left' ? 'offline' : 'failed';
     status.error = message || null;
     status.hostSilent = false;
@@ -544,9 +551,17 @@ export function createGuest(
   const onPageHide = (): void => {
     send({ t: 'bye' });
   };
+  /** The browser kept this page and shows it again: its connections are gone, but the room may be there. */
+  const onPageShow = (event?: { persisted?: boolean }): void => {
+    if (!event?.persisted || closed || settle) return;
+    unbind();
+    reconnectUntil = 0;
+    frozeAt = lastHousekeeping = now();
+    lost();
+  };
   const page = globalThis as {
-    addEventListener?: (type: string, fn: () => void) => void;
-    removeEventListener?: (type: string, fn: () => void) => void;
+    addEventListener?: (type: string, fn: (event?: { persisted?: boolean }) => void) => void;
+    removeEventListener?: (type: string, fn: (event?: { persisted?: boolean }) => void) => void;
   };
 
   // ---- the session ------------------------------------------------------------------------------
@@ -609,8 +624,9 @@ export function createGuest(
         for (const ev of events) {
           try {
             world.applyRemoteEvent(ev);
-          } catch {
+          } catch (error) {
             // An event the simulation cannot digest is skipped.
+            problem('applying an event from the host', error);
           }
         }
       }
@@ -703,6 +719,7 @@ export function createGuest(
       closed = true;
       unbind();
       page.removeEventListener?.('pagehide', onPageHide);
+    page.removeEventListener?.('pageshow', onPageShow);
       status.state = 'failed';
       status.waitingForHost = false;
       status.waitingWhy = null;
@@ -793,6 +810,7 @@ export function createGuest(
         cancelProbe();
         joinedGen = found.gen;
         page.addEventListener?.('pagehide', onPageHide);
+        page.addEventListener?.('pageshow', onPageShow);
         bind(found.link);
       };
       /** The address in the link has said no. Once the others have had their chance too, so has the attempt. */
