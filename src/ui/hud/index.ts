@@ -87,6 +87,8 @@ export function createHud(root: HTMLElement): Hud {
   let warningLevel = -1;
   let finished = false;
   let standingsKey = '';
+  /** The track whose outline the minimap holds (from setTrack or from the frame, whichever came last). */
+  let track: TrackRuntime | null = null;
 
   function showItemIcon(next: ItemId): void {
     if (next === shownItem) return;
@@ -190,8 +192,9 @@ export function createHud(root: HTMLElement): Hud {
   }
 
   return {
-    setTrack(track) {
-      minimap.setTrack(track);
+    setTrack(next) {
+      track = next;
+      minimap.setTrack(next);
       resetTransient();
     },
 
@@ -203,6 +206,12 @@ export function createHud(root: HTMLElement): Hud {
 
     update(frame) {
       const now = nowSeconds();
+
+      // The frame names its track, so the outline is right even if nobody called setTrack.
+      if (frame.track !== undefined && frame.track !== track) {
+        track = frame.track;
+        minimap.setTrack(track);
+      }
 
       if (frame.rank !== rank || frame.total !== total) {
         const changed = primed && frame.rank !== rank;

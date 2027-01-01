@@ -351,8 +351,9 @@
     bottom: calc(var(--t-bottom) + var(--t-drift) + var(--t-item) + 32px);
   }
 
+  /* Beside Drift and above the arrow buttons: lower down it sat on the right arrow. */
   .nd-tbtn-accel {
-    bottom: calc(var(--t-bottom) + 60px);
+    bottom: calc(var(--t-bottom) + var(--t-arrow) + 24px);
   }
 }
 

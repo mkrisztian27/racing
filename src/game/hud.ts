@@ -29,6 +29,7 @@ export function makeHudFrame(): HudFrame {
     finished: false,
     spectating: false,
     hostSilent: false,
+    track: null,
     dots: [],
     standings: [],
   };
@@ -148,6 +149,7 @@ export function buildHudFrame(out: HudFrame, world: IWorld, ctx: HudContext): Hu
   out.laps = laps;
   out.spectating = !mine;
   out.hostSilent = ctx.hostSilent;
+  out.track = world.track;
   out.rank = mine ? mine.rank : 0;
   out.lap = subject ? Math.min(laps, Math.max(1, subject.lap)) : 1;
   out.time = mine?.finished ? mine.finishTime : Math.max(0, world.time);

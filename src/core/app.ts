@@ -163,6 +163,8 @@ export interface HudFrame {
   finished: boolean;
   spectating: boolean;
   hostSilent: boolean;
+  /** Optional. The track being raced: the HUD draws its minimap outline from it, so the dots and the outline can never be of different tracks. */
+  track?: import('./track').TrackRuntime | null;
   dots: MinimapDot[];
   standings: StandingRow[];
 }

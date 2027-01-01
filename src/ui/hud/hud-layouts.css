@@ -56,10 +56,18 @@
     top: 4%;
   }
 
-  /* Eight rows do not fit under the banner on a 340 px screen: two columns of four. */
+  /*
+   * Eight rows do not fit under the banner on a 340 px screen: two columns of four, wide enough for
+   * a full name, and ending above the Brake button.
+   */
   .nd-hud.is-finished .nd-hud-standings {
-    top: 37%;
-    grid-template-columns: repeat(2, minmax(0, 210px));
+    top: 35%;
+    /* Spanning the screen and centring the columns: hung from the 50% line, the strip could only be half as wide. */
+    left: 0;
+    right: 0;
+    transform: none;
+    justify-content: center;
+    grid-template-columns: repeat(2, minmax(0, 232px));
     grid-auto-flow: column;
     grid-template-rows: repeat(4, auto);
   }
@@ -144,9 +152,16 @@
     font-size: 50px;
   }
 
+  /*
+   * The driving buttons stay up the right-hand edge while the others finish (the kart is the
+   * computer's by then), so the strip keeps to the left of them instead of the centre.
+   */
   .nd-hud.is-finished .nd-hud-standings {
     top: 43%;
-    grid-template-columns: minmax(0, 250px);
+    left: var(--h-left);
+    right: 128px;
+    transform: none;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Below the clock's row, which spans the narrow screen. */

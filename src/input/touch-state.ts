@@ -2,6 +2,7 @@
  * What the fingers on the screen are doing, free of the DOM so it runs in tests. Each finger
  * (pointer id) owns at most one control from the moment it lands until it lifts or is cancelled.
  */
+import { PressLatch } from './latch';
 
 export type TouchControl = 'steer' | 'left' | 'right' | 'drift' | 'item' | 'brake' | 'accel';
 
@@ -60,6 +61,8 @@ export function sliderSteer(offset: number, range = SLIDER_RANGE, deadZone = SLI
 export class TouchState {
   private readonly owners = new Map<number, TouchControl>();
   private sliderPointer: number | null = null;
+  /** Item and Drift act on the press itself, so a tap shorter than a frame must still be seen. */
+  private readonly taps = new PressLatch<TouchControl>();
   /** Screen x of the slider's centre and of the thumb on it. */
   sliderOrigin = 0;
   sliderX = 0;
@@ -79,6 +82,7 @@ export class TouchState {
       this.sliderOrigin = x;
       this.sliderX = x;
     }
+    if (control === 'item' || control === 'drift') this.taps.press(control);
     this.owners.set(pointerId, control);
     return true;
   }
@@ -105,11 +109,25 @@ export class TouchState {
   releaseAll(): void {
     this.owners.clear();
     this.sliderPointer = null;
+    this.taps.clear();
   }
 
   isDown(control: TouchControl): boolean {
     for (const owner of this.owners.values()) if (owner === control) return true;
     return false;
+  }
+
+  /**
+   * What the game should act on: a finger is on the control, or tapped it so briefly that it has
+   * already lifted (see PressLatch). The buttons' pressed look follows `isDown`, not this.
+   */
+  held(control: TouchControl): boolean {
+    return this.isDown(control) || this.taps.active(control);
+  }
+
+  /** Call once per frame after reading, with the time since the previous frame. */
+  advance(dt: number): void {
+    this.taps.advance(dt);
   }
 
   /** Steering from the slider if a thumb is on it, else from the arrow buttons. */

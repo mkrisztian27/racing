@@ -162,6 +162,141 @@ describe('buildHudFrame', () => {
     expect(hud).toMatchObject({ spectating: true, rank: 0, lap: 2, item: Item.None, speed: 0 });
     expect(hud.dots.some((d) => d.me)).toBe(false);
   });
+
+  it('names the track, so the minimap outline always matches the dots', () => {
+    const world = makeWorld();
+    const hud = makeHudFrame();
+    expect(hud.track).toBeNull();
+    expect(buildHudFrame(hud, world, ctx(0)).track).toBe(track);
+    expect(buildHudFrame(hud, world, ctx(-1)).track).toBe(track);
+    // Every dot lies on (or right beside) the outline it will be drawn over.
+    run(world, COUNTDOWN + 4);
+    buildHudFrame(hud, world, ctx(0));
+    const outline = hud.track!.minimap.outlines[0]!;
+    for (const dot of hud.dots) {
+      let nearest = Infinity;
+      for (let i = 0; i + 1 < outline.length; i += 2)
+        nearest = Math.min(nearest, Math.hypot(outline[i]! - dot.x, outline[i + 1]! - dot.y));
+      expect(nearest).toBeLessThan(0.08);
+    }
+  });
+
+  it('is calm on the grid: countdown up, clock at zero, nothing flagged, everyone placed', () => {
+    const world = makeWorld(2);
+    const me = world.karts[2]!;
+    me.wrongWay = true; // a kart parked facing backwards must not shout during the countdown
+    me.lap = 2;
+    const hud = buildHudFrame(makeHudFrame(), world, ctx(2, { threat: { warning: 'seeker', level: 0.4 } }));
+    expect(hud).toMatchObject({
+      countdown: 3,
+      time: 0,
+      total: 4,
+      laps: 2,
+      wrongWay: false,
+      finalLap: false,
+      finished: false,
+      spectating: false,
+      rolling: false,
+      item: Item.None,
+      speed: 0,
+    });
+    expect(hud.rank).toBe(me.rank);
+    expect(hud.rank).toBeGreaterThanOrEqual(1);
+    expect(hud.rank).toBeLessThanOrEqual(4);
+    expect(hud.dots).toHaveLength(4);
+    expect(hud.dots.filter((d) => d.me)).toHaveLength(1);
+    expect(hud.dots.find((d) => d.me)!.seat).toBe(me.setup.seat);
+    expect([...hud.standings.map((r) => r.rank)].sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it('shows a finished kart its own result while the others race on', () => {
+    const world = makeWorld(2);
+    run(world, COUNTDOWN + 2);
+    const me = world.karts[1]!;
+    const other = world.karts[3]!;
+    other.lap = 3;
+    other.finished = true;
+    other.finishTime = 61.25;
+    me.lap = 3;
+    me.finished = true;
+    me.finishTime = 64.5;
+    me.lastLapTime = 31;
+    me.bestLapTime = 30.5;
+    me.item = Item.Seeker;
+    me.itemCount = 1;
+    me.wrongWay = true;
+    me.boostT = 0;
+    run(world, 1 / TICK_RATE);
+    const hud = buildHudFrame(makeHudFrame(), world, ctx(1, { threat: { warning: 'seeker', level: 0.9 } }));
+    expect(hud).toMatchObject({
+      finished: true,
+      spectating: false,
+      time: 64.5,
+      lap: 2,
+      laps: 2,
+      lastLap: 31,
+      bestLap: 30.5,
+      finalLap: false,
+      wrongWay: false,
+      warning: 'none',
+      warningLevel: 0,
+      countdown: null,
+    });
+    expect(hud.rank).toBe(me.rank);
+    // The strip: finishers first with their times, the rest still "racing".
+    const done = hud.standings.filter((r) => r.finished);
+    expect(done.map((r) => r.name)).toEqual(['Dot', 'Blip']);
+    expect(done.map((r) => r.time)).toEqual([61.25, 64.5]);
+    expect(done.map((r) => r.rank)).toEqual([1, 2]);
+    expect(hud.standings.filter((r) => !r.finished).every((r) => r.time === -1)).toBe(true);
+    expect(hud.standings.filter((r) => r.me).map((r) => r.name)).toEqual(['Blip']);
+  });
+
+  it('gives a spectator the leader\'s lap, clock and final lap, and no kart of their own', () => {
+    const world = makeWorld(2);
+    const hud = makeHudFrame();
+    // On the grid.
+    expect(buildHudFrame(hud, world, ctx(-1))).toMatchObject({ spectating: true, countdown: 3, time: 0, lap: 1, finalLap: false });
+    run(world, COUNTDOWN + 3);
+    const leader = world.karts[world.ranking()[0]!]!;
+    leader.lap = 2;
+    leader.lastLapTime = 29.5;
+    leader.bestLapTime = 29.5;
+    buildHudFrame(hud, world, ctx(-1, { threat: { warning: 'comet', level: 1 } }));
+    expect(hud).toMatchObject({
+      spectating: true,
+      finished: false,
+      rank: 0,
+      total: 4,
+      lap: 2,
+      finalLap: true,
+      lastLap: 29.5,
+      item: Item.None,
+      itemCount: 0,
+      rolling: false,
+      boosting: false,
+      driftTier: 0,
+      wrongWay: false,
+    });
+    expect(hud.time).toBeCloseTo(world.time, 6);
+    expect(hud.dots).toHaveLength(4);
+    expect(hud.dots.some((d) => d.me)).toBe(false);
+    expect(hud.standings.some((r) => r.me)).toBe(false);
+    expect(hud.standings.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
+    // The leader crosses the line: no final lap any more, and the counter stays at the last lap.
+    leader.lap = 3;
+    leader.finished = true;
+    leader.finishTime = 60;
+    buildHudFrame(hud, world, ctx(-1));
+    expect(hud).toMatchObject({ finalLap: false, lap: 2, finished: false, spectating: true });
+  });
+
+  it('copes with a kart number that is not in the race', () => {
+    const world = makeWorld();
+    const hud = buildHudFrame(makeHudFrame(), world, ctx(9));
+    expect(hud).toMatchObject({ spectating: true, rank: 0 });
+    expect(hud.dots.some((d) => d.me)).toBe(false);
+  });
 });
 
 describe('ThreatTracker', () => {

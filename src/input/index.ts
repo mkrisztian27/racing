@@ -114,9 +114,10 @@ export function createInput(root: HTMLElement): InputManager {
       out.steer = strongest(fromKeys.steer, pad.steer, fingers.steer(), tilt.steer);
       out.throttle = Math.max(fromKeys.throttle, pad.throttle, fingers.isDown('accel') ? 1 : 0);
       out.brake = Math.max(fromKeys.brake, pad.brake, fingers.isDown('brake') ? 1 : 0);
-      out.drift = fromKeys.drift || pad.drift || fingers.isDown('drift');
-      out.item = fromKeys.item || pad.item || fingers.isDown('item');
+      out.drift = fromKeys.drift || pad.drift || fingers.held('drift');
+      out.item = fromKeys.item || pad.item || fingers.held('item');
       out.lookBack = fromKeys.lookBack;
+      fingers.advance(dt);
       return applyAutoAccel(out, options.autoAccel);
     },
     dispose() {
