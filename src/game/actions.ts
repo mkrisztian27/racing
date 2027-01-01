@@ -30,7 +30,8 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
     const changed: { name?: string; pilot?: Settings['pilot'] } = {};
     if (next.name !== current.name) changed.name = next.name;
     if (next.pilot !== current.pilot) changed.pilot = next.pilot;
-    if (shell.session && (changed.name !== undefined || changed.pilot !== undefined)) shell.session.setProfile(changed);
+    if (shell.session && (changed.name !== undefined || changed.pilot !== undefined))
+      shell.session.setProfile(changed);
   }
 
   const actions: AppActions = {
@@ -141,7 +142,9 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
       if (!url) return 'failed';
       if (deps.share) {
         try {
-          await deps.share({ title: GAME_TITLE, text: `Race me in ${GAME_TITLE}!`, url });
+          // The link and no sentence next to it: where both are given, some apps, and "Copy" in the
+          // share sheet of an iPhone, keep only the sentence. The link's preview says what it is.
+          await deps.share({ title: GAME_TITLE, url });
           return 'shared';
         } catch (error) {
           // Closing the share sheet is a choice, not a fault: say nothing, the link stays on screen.

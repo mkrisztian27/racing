@@ -13,7 +13,7 @@ export function browserStorage(): StorageLike | null {
 }
 
 /** The native share sheet, or undefined where the browser has none (most desktops). */
-export function browserShare(): ((data: { title: string; text: string; url: string }) => Promise<void>) | undefined {
+export function browserShare(): ((data: { title: string; url: string }) => Promise<void>) | undefined {
   if (typeof navigator.share !== 'function') return undefined;
   return (data) => navigator.share(data);
 }

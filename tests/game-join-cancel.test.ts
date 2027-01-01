@@ -69,7 +69,8 @@ describe('a page that is hidden while it joins', () => {
     expect(ann.app.backgroundTickMs()).toBe(0);
     ann.app.actions.joinRoom('ABCDE');
     expect(ann.app.backgroundTickMs()).toBe(250);
-    await net.runUntil(() => ann.app.store.get().net.state === 'failed', 40_000);
+    // (it waits two minutes for a host who may be away in the chat app)
+    await net.runUntil(() => ann.app.store.get().net.state === 'failed', 150_000);
     expect(ann.app.store.get().net.state).toBe('failed');
     expect(ann.app.backgroundTickMs()).toBe(0);
 

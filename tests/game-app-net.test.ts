@@ -155,14 +155,14 @@ describe('hosting', () => {
 
   it('shares with the share sheet, else the clipboard, else reports failure', async () => {
     const f = fakeSession('host', 'p0');
-    const shared: string[] = [];
+    const shared: unknown[] = [];
     const copied: string[] = [];
     let shareWorks = true;
     let copyWorks = true;
     const { app } = rig('', {
       net: factories({ createHostSession: () => Promise.resolve(f.session) }),
       share: (d) =>
-        shareWorks ? (shared.push(d.url), Promise.resolve()) : Promise.reject(new Error('NotAllowedError')),
+        shareWorks ? (shared.push(d), Promise.resolve()) : Promise.reject(new Error('NotAllowedError')),
       copyText: (t) =>
         copyWorks ? (copied.push(t), Promise.resolve()) : Promise.reject(new Error('denied')),
     });
@@ -171,7 +171,8 @@ describe('hosting', () => {
     await settle();
     const link = 'https://example.org/racing/?r=ABQ7K';
     expect(await app.actions.share()).toBe('shared');
-    expect(shared).toEqual([link]);
+    // The link alone: a sentence next to it is all that some apps would pass on.
+    expect(shared).toEqual([{ title: 'Nebula Dash', url: link }]);
     shareWorks = false;
     expect(await app.actions.share()).toBe('copied');
     expect(copied).toEqual([link]);

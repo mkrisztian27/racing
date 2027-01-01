@@ -45,7 +45,7 @@ export interface AppDeps {
   prefersReducedMotion?: boolean;
   random?: () => number;
   /** The native share sheet, where there is one. Rejects when dismissed. */
-  share?: (data: { title: string; text: string; url: string }) => Promise<void>;
+  share?: (data: { title: string; url: string }) => Promise<void>;
   copyText?: (text: string) => Promise<void>;
   /**
    * Puts the room this device is in into the page address (?r=CODE), or takes it out (null) when
@@ -249,6 +249,7 @@ export function createShell(deps: AppDeps): Shell {
         ...(flags.seed !== null ? { seed: flags.seed } : {}),
         ...(flags.skipIntro ? { goDelayMs: SKIP_INTRO_GO_DELAY_MS } : {}),
         autopilot: flags.autopilot,
+        onProblem: (text) => shell.reportProblem(text),
       };
     },
     roomOptions() {
