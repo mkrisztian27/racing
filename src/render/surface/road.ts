@@ -6,7 +6,8 @@
  * Everything is placed in road coordinates (d across, s along) or shaded in view space, so the
  * inside of the ring looks exactly like a flat street.
  */
-import { ShaderMaterial, UniformsLib, UniformsUtils, type IUniform } from 'three';
+import { ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
+import { neon } from '../core/palette';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
 
@@ -36,8 +37,8 @@ void main() {
   #include <fog_vertex>
 }`;
 
-// aRoad = (d: metres right of the centre line, s: metres along, half-width, unused)
-// aSurf = (rough, low gravity, launch, unused), each 0 or 1
+// aRoad = (d: metres right of the centre line, s: metres along, half-width, edge line on the left 0/1)
+// aSurf = (rough, low gravity, launch, edge line on the right), each 0 or 1
 // aCtx  = (left shoulder width, right shoulder width, wall on the left 0/1, wall on the right 0/1)
 // aCtx2 = (corner ahead -1..1, positive = right; roof 0/0.5/1; open edge left 0/1; open edge right 0/1)
 export const ROAD_FRAGMENT = /* glsl */ `
@@ -48,6 +49,8 @@ uniform vec3 uRough;
 uniform vec3 uLine;
 uniform vec3 uGlowL;
 uniform vec3 uGlowR;
+uniform vec3 uEdgeL;
+uniform vec3 uEdgeR;
 uniform vec3 uBoost;
 uniform vec3 uKerb;
 uniform vec3 uSkyTop;
@@ -56,7 +59,6 @@ uniform vec3 uSun;
 uniform vec3 uRoadSun;
 uniform highp float uTime;
 uniform float uMotion;
-uniform float uGlowGain;
 uniform sampler2D uNoise;
 varying vec4 vRoad;
 varying vec4 vSurf;
@@ -165,7 +167,7 @@ void main() {
     // a cool streak of sunlight down the brushed metal
     vec3 dl = reflect(-V, N) - uRoadSun;
     float spec = exp(-(dl.x * dl.x * 75.0 + dl.y * dl.y * 2.6));
-    emit += uSun * spec * (0.2 + 0.7 * brush) * open * (1.0 - rough) * 0.3;
+    emit += uSun * spec * (0.2 + 0.7 * brush) * open * (1.0 - rough) * 0.11;
     col = mix(col, mix(uSkyHorizon, uSkyTop, 0.3) * 1.4, fres * open * 0.35);
   #endif
   col *= 1.0 - 0.55 * seam * detail;
@@ -203,7 +205,7 @@ void main() {
       emit += uLine * glint * tail(0.5 + 0.5 * sin(TAU * (sh.b + uTime * 0.31))) * step(0.5, sh.r) * fine * 0.9;
     #endif
   #endif
-  emit += veinCol * (vein * (0.20 + 0.60 * beat) + halo * 0.07 * beat) * onRoad * mid;
+  emit += veinCol * (vein * (0.09 + 0.30 * beat) + halo * 0.04 * beat) * onRoad * mid;
 #endif
 
   // ---- rough ground: cracked and dim ---------------------------------------------------------
@@ -231,10 +233,11 @@ void main() {
   emit += uKerb * openHere * danger * danger * (0.35 + 0.5 * slash * detail) * mix(0.7, 0.3 + 0.9 * throb * throb, uMotion) * (1.0 - 0.75 * launch);
 
   // ---- edge lines in the colour of that side's neon, flowing forward in pulses ---------------
-  float edge = band(hw - 0.6, hw - 0.22, ad, wd) * edgeMask;
+  // (no line across the mouth of a shortcut; the colours are held at the wall neon's luma limit)
+  float edge = band(hw - 0.6, hw - 0.22, ad, wd) * edgeMask * mix(vRoad.w, vSurf.w, side);
   float flow = tail(fract(s / 24.0 - uTime * 0.75));
   col *= 1.0 - 0.95 * edge;
-  emit += glowSide * edge * uGlowGain * (0.55 + 0.75 * flow);
+  emit += mix(uEdgeL, uEdgeR, side) * edge * (0.62 + 0.55 * flow);
 
   // ---- centre dashes -------------------------------------------------------------------------
   float dash = line(ad, 0.13, wd) * band(0.0, 3.2, mod(s, 8.0), ws) * detail;
@@ -279,8 +282,9 @@ void main() {
   emit *= 1.0 - 0.6 * launch;
   emit += uBoost * launch * onRoad * (0.05 + arrow * (0.42 + 0.4 * lead));
 
-  // never hand the bloom a runaway value
-  gl_FragColor = vec4(min(max(vec3(0.0), col + emit), vec3(4.0)), 1.0);
+  // the surface itself stays under the bloom threshold; only what glows may pass it, and never
+  // by a runaway value
+  gl_FragColor = vec4(min(min(max(vec3(0.0), col), vec3(0.95)) + max(vec3(0.0), emit), vec3(2.5)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -306,6 +310,8 @@ export function roadUniforms(ctx: SurfaceContext): Record<string, IUniform> {
     uLine: ctx.color(pal.line),
     uGlowL: ctx.color(pal.glowL),
     uGlowR: ctx.color(pal.glowR),
+    uEdgeL: { value: new Vector3(...neon(pal.glowL, GLOW_GAIN)) },
+    uEdgeR: { value: new Vector3(...neon(pal.glowR, GLOW_GAIN)) },
     uBoost: ctx.color(pal.boost),
     uKerb: ctx.color(pal.kerb),
     uSun: ctx.color(pal.sun),
@@ -314,7 +320,6 @@ export function roadUniforms(ctx: SurfaceContext): Record<string, IUniform> {
     uRoadSun: { value: roadSun },
     uTime: ctx.time,
     uMotion: ctx.motion,
-    uGlowGain: { value: GLOW_GAIN },
     uNoise: ctx.noise,
   };
 }

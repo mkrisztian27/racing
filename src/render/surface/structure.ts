@@ -8,11 +8,11 @@
  * Lighting is done in view space: "up" is the camera's up, exactly where the scene's own lights
  * are aimed, so nothing here ever reads world +Y.
  */
-import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, type IUniform } from 'three';
+import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { linear } from '../core/palette';
+import { TUNNEL_SHADE } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
-import { Vector3 } from 'three';
 
 const STRUCT_VERTEX = /* glsl */ `
 attribute vec4 aQuad;
@@ -67,8 +67,9 @@ void main() {
   float detail = (1.0 - smoothstep(0.1, 0.45, max(qw.x, qw.y))) * hasQuad;
   float isWall = 1.0 - step(0.02, distance(vCol, uWall));
   float isTunnel = 1.0 - step(0.02, distance(vCol, uTunnel));
-  // which way is up on this face: decided on screen, so it holds on any wall the camera is upright to
-  float vv = dFdy(q.y) >= 0.0 ? q.y : 1.0 - q.y;
+  // up the face: the builder writes v from the foot of a wall to its top (ribbonGeometry.ts, facing),
+  // so this holds on a wall seen from any side, the far side of the ring included
+  float vv = q.y;
   vec3 glow = mix(uGlowL, uGlowR, 0.5);
 
   // every quad is a panel: a dark joint at both ends
@@ -92,7 +93,8 @@ void main() {
   emit += uHemiSky * rim * rim * rim * 0.10;
 #endif
 
-  gl_FragColor = vec4(min(base * light * RECIPROCAL_PI + emit, vec3(4.0)), 1.0);
+  // the lit surface stays under the bloom threshold; only the light on it may pass
+  gl_FragColor = vec4(min(min(base * light * RECIPROCAL_PI, vec3(0.95)) + emit, vec3(2.5)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -205,7 +207,7 @@ export function createStructureMaterials(ctx: SurfaceContext): StructureMaterial
         uSun: ctx.color(pal.sun),
         uSunView: ctx.sunView,
         uWall: lin(pal.wall),
-        uTunnel: lin(pal.tunnel),
+        uTunnel: lin(pal.tunnel, TUNNEL_SHADE),
         uGlowL: ctx.color(pal.glowL),
         uGlowR: ctx.color(pal.glowR),
         uHemiK: { value: pal.hemiIntensity },

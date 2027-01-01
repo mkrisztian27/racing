@@ -12,6 +12,7 @@
  */
 import { EDGE_JUNCTION, EDGE_OPEN, EDGE_WALL, SURF_GAP, SURF_GLASS, SURF_LAUNCH, SURF_LOWGRAV, SURF_ROUGH, SURF_TUNNEL, type RibbonRuntime } from '@/core/track';
 import { linear, neon, type ThemePalette } from '../core/palette';
+import { cornerAhead } from '../surface/roadContext';
 import { MeshBuilder, type V3 } from './meshBuilder';
 
 export const WALL_HEIGHT = 1.1;
@@ -21,6 +22,8 @@ export const LOW_WALL_HEIGHT = 0.4;
 /** Thickness of the slab under the road: what you see of an elevated road from below. */
 export const SLAB = 0.6;
 export const TUNNEL_HEIGHT = 6.5;
+/** The tunnel shell's vertex colour is the palette's tunnel colour times this (the wall shader recognises it). */
+export const TUNNEL_SHADE = 1.5;
 const GLASS_HEIGHT = 6.2;
 /**
  * How far a tunnel portal stands out above and beside the opening, and how deep it is. The sides
@@ -59,10 +62,15 @@ export function neg3(a: V3): [number, number, number] {
 /**
  * A quad facing `n`, whatever order the corners come in: double-sided lit materials flip the
  * normal on back faces, so the winding has to agree with the normal we store.
+ *
+ * The quad's own coordinates always run u from p0 to p1 and v from p0 to p3, whichever way it
+ * had to be wound. Walls, tunnel sides and strips pass (this station, next station, next station
+ * higher, this station higher): u runs the way you race and v runs up the face, and the materials
+ * rely on that (light that flows forward, glow at the top of a wall on the ring as on the flat).
  */
 export function facing(b: MeshBuilder, p0: V3, p1: V3, p2: V3, p3: V3, n: V3, color: V3): void {
   if (dot3(cross3(sub3(p1, p0), sub3(p2, p0)), n) >= 0) b.quad(p0, p1, p2, p3, n, color);
-  else b.quad(p3, p2, p1, p0, n, color);
+  else b.quad(p3, p2, p1, p0, n, color, true);
 }
 
 /** Per-sample flags the track builder adds on top of the ribbon's own codes. */
@@ -175,6 +183,18 @@ export class RibbonReader {
     return (this.surface(k) & SURF_GAP) !== 0;
   }
 
+  /**
+   * How strongly a corner is coming up at station k, -1 (left) .. 1 (right): the road shader
+   * lights its chevrons with it. Blended between samples so it never steps.
+   */
+  cornerAhead(k: number): number {
+    const x = this.stations[k]!;
+    const i = Math.floor(x);
+    const f = x - i;
+    const a = cornerAhead(this.rb, i % this.rb.n);
+    return f === 0 ? a : a + (cornerAhead(this.rb, (i + 1) % this.rb.n) - a) * f;
+  }
+
   /** Height of the wall along span k: 0 where there is none (open edge, junction, gap, past the end). */
   wallHeight(k: number, side: -1 | 1): number {
     const j = this.span(k);
@@ -199,6 +219,18 @@ export class RibbonReader {
 
 const ZERO: V3 = [0, 0, 0];
 
+/**
+ * The road surface. Besides position and normal every vertex carries what the road shader draws
+ * from, all of it read the way the rest of this file reads the ribbon, so paint, light and
+ * warnings change exactly where walls, kerbs and roofs do:
+ *
+ *   uv    = (d: metres right of the centre line, s: metres along, half-width, edge line on the left 0/1)
+ *   extra = (rough, low gravity, launch, edge line on the right 0/1)
+ *   ctx   = (left shoulder width, right shoulder width, wall on the left 0/1, wall on the right 0/1)
+ *   ctx2  = (corner ahead -1..1, roof: 0 none / 0.5 glass / 1 tunnel, open edge left 0/1, right 0/1)
+ *
+ * A wall lowered for cross-traffic counts as neither wall nor open edge: it has its own striped kerb.
+ */
 function addRoad(r: RibbonReader, out: MeshBuilder): void {
   const white: V3 = [1, 1, 1];
   for (let k = 0; k < r.spans; k++) {
@@ -208,6 +240,11 @@ function addRoad(r: RibbonReader, out: MeshBuilder): void {
     const lineL = r.edgeKind(k, -1) === EDGE_JUNCTION ? 0 : 1;
     const lineR = r.edgeKind(k, 1) === EDGE_JUNCTION ? 0 : 1;
     const extra = [surf & SURF_ROUGH ? 1 : 0, surf & SURF_LOWGRAV ? 1 : 0, surf & SURF_LAUNCH ? 1 : 0, lineR];
+    const wallL = r.wallHeight(k, -1) >= WALL_HEIGHT ? 1 : 0;
+    const wallR = r.wallHeight(k, 1) >= WALL_HEIGHT ? 1 : 0;
+    const openL = r.edgeKind(k, -1) === EDGE_OPEN ? 1 : 0;
+    const openR = r.edgeKind(k, 1) === EDGE_OPEN ? 1 : 0;
+    const roof = r.isTunnel(k) ? 1 : r.isGlass(k) ? 0.5 : 0;
     const first = out.vertexCount;
     // four vertices of its own per span, so surface codes change crisply instead of blending
     for (const q of [k, k + 1]) {
@@ -215,8 +252,12 @@ function addRoad(r: RibbonReader, out: MeshBuilder): void {
       const hw = r.halfWidth(q);
       const dl = -r.edge(q, -1);
       const dr = r.edge(q, 1);
+      const ctx = [-dl - hw, dr - hw, wallL, wallR];
+      const ctx2 = [r.cornerAhead(q), roof, openL, openR];
       out.vertex(r.point(q, dl, 0), up, white, [dl, r.s(q), hw, lineL], extra);
+      out.context(ctx, ctx2);
       out.vertex(r.point(q, dr, 0), up, white, [dr, r.s(q), hw, lineL], extra);
+      out.context(ctx, ctx2);
     }
     // left, right, next-left, next-right: counter-clockwise seen from above (from +up)
     out.triangle(first, first + 1, first + 3);
@@ -260,8 +301,8 @@ function addEdges(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void
         facing(out.body, r.point(k, e0, 0), r.point(next, e1, 0), r.point(next, e1, lipIn), r.point(k, e0, lipIn), inward, wall);
         facing(out.neon, r.point(k, e0, lipIn), r.point(next, e1, lipIn), r.point(next, e1, H), r.point(k, e0, H), inward, glow);
         facing(out.neon, r.point(k, e0, H), r.point(next, e1, H), r.point(next, o1, H), r.point(k, o0, H), up0, glow);
-        facing(out.neon, r.point(k, o0, H), r.point(next, o1, H), r.point(next, o1, lipOut), r.point(k, o0, lipOut), outward, glow);
-        facing(out.body, r.point(k, o0, lipOut), r.point(next, o1, lipOut), r.point(next, o1, -SLAB), r.point(k, o0, -SLAB), outward, wall);
+        facing(out.neon, r.point(k, o0, lipOut), r.point(next, o1, lipOut), r.point(next, o1, H), r.point(k, o0, H), outward, glow);
+        facing(out.body, r.point(k, o0, -SLAB), r.point(next, o1, -SLAB), r.point(next, o1, lipOut), r.point(k, o0, lipOut), outward, wall);
         // close the wall where it starts, stops or steps down, so it never shows a hollow end
         if (r.wallHeight(k - 1, side) < H) facing(out.body, r.point(k, e0, 0), r.point(k, o0, 0), r.point(k, o0, H), r.point(k, e0, H), neg3(r.vec(rb.tan, k)), wall);
         if (r.wallHeight(next, side) < H) facing(out.body, r.point(next, e1, 0), r.point(next, o1, 0), r.point(next, o1, H), r.point(next, e1, H), r.vec(rb.tan, next), wall);
@@ -341,7 +382,7 @@ function addPortal(r: RibbonReader, k: number, into: 1 | -1, pal: ThemePalette, 
 
 function addTunnel(r: RibbonReader, pal: ThemePalette, out: RibbonBuilders): void {
   const { rb } = r;
-  const shell = linear(pal.tunnel, 1.5);
+  const shell = linear(pal.tunnel, TUNNEL_SHADE);
   const rib = linear(pal.line, 1.2);
   for (let k = 0; k < r.spans; k++) {
     if (!r.isTunnel(k)) continue;
