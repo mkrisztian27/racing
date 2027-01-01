@@ -33,6 +33,8 @@ const UI_SOUNDS: Record<UiSound, SfxName> = {
 /** Seconds for one piece of music to give way to the next. */
 const CROSS_FADE = 1.2;
 const PUMP_MS = 60;
+/** A context that calls itself running while its clock has stood still this long (ms) is stuck. */
+const STUCK_MS = 1000;
 /** Intensity comes from the lap; the final lap has its own switch. */
 const MAX_LAP_INTENSITY = 2;
 /** Things sounding at once, over everything: what a phone mixes without dropping frames. */
@@ -80,6 +82,9 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   let warned = false;
   /** Only on iPhones too old for navigator.audioSession; made at the first gesture. */
   let silentTrack: SilentTrack | null | undefined;
+  /** Where the audio clock was last seen, and when it last moved (wall clock, ms). */
+  let clock = -1;
+  let clockMovedAt = 0;
 
   function report(what: string, error: unknown): void {
     if (warned) return;
@@ -131,6 +136,20 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     void ctx.resume().catch(() => {});
   }
 
+  function watchClock(): void {
+    if (!ctx || ctx.currentTime === clock) return;
+    clock = ctx.currentTime;
+    clockMovedAt = Date.now();
+  }
+
+  /** iOS can come back from a call "running" but silent: only a suspend and a resume restart it. */
+  function unstick(): void {
+    watchClock();
+    if (!ctx || hidden || !running() || Date.now() - clockMovedAt < STUCK_MS) return;
+    clockMovedAt = Date.now();
+    void ctx.suspend().then(wake, () => {});
+  }
+
   function startMusic(): void {
     if (!ctx || !mixer) return;
     const key = musicKey(wanted);
@@ -167,12 +186,18 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     }
     // After a phone call or a lock screen iOS leaves the context "interrupted", then "suspended".
     ctx.onstatechange = () => {
-      if (ctx && ctx.state !== 'running') wake();
-      else player?.pump();
+      if (!ctx) return;
+      clockMovedAt = Date.now();
+      if (ctx.state !== 'running') wake();
+      // The phone itself may restart the sound after a call, page hidden or not.
+      else if (hidden) void ctx.suspend().catch(() => {});
+      else guard('music', () => player?.pump());
     };
     // Keeps the score scheduled even when frames are slow; update() pumps it as well.
     setInterval(() => {
-      if (running()) guard('music', () => player?.pump());
+      if (!running()) return;
+      watchClock();
+      guard('music', () => player?.pump());
     }, PUMP_MS);
     startMusic();
   }
@@ -195,6 +220,7 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       claimPlayback();
       build();
       wake();
+      unstick();
       if (silentTrack === undefined) silentTrack = createSilentTrack();
       if (!hidden) silentTrack?.play();
     });

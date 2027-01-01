@@ -55,6 +55,9 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
   The first tap renders only what is still missing, and the hall opens 60 ms after it.
 - iOS before 16.4 has no `navigator.audioSession`; there a silent looping track keeps the silent switch from
   muting the game. It pauses with the page.
+- After a call or a lock screen the sound returns by itself or at the next tap, also when the context claims to
+  be running while its clock stands still. A stalled score carries on from now; missed notes are dropped in time,
+  never played in a bunch.
 
 ## Layout
 

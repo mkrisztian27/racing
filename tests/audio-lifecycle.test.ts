@@ -322,6 +322,25 @@ describe('the score on the clock', () => {
   });
 });
 
+describe('a page that stalls', () => {
+  it('carries on with the score instead of playing the missed notes at once', () => {
+    for (const stall of [0.4, 0.5, 0.6, 3]) {
+      const ctx = new FakeContext();
+      const player = new MusicPlayer(createMixer(asContext(ctx)), songFor(CITY), 0.05, INTRO_BARS);
+      ctx.advance(3, () => player.pump());
+      const late: number[] = [];
+      const play = player.synth.play.bind(player.synth);
+      player.synth.play = (ev, time, stepDur) => {
+        if (time < ctx.currentTime - 0.08) late.push(time);
+        play(ev, time, stepDur);
+      };
+      ctx.currentTime += stall;
+      player.pump();
+      expect(late, `stall ${stall}`).toEqual([]);
+    }
+  });
+});
+
 describe('engine lifecycle', () => {
   let engine: WebAudioEngine;
   let ctx: FakeContext;
@@ -380,6 +399,77 @@ describe('engine lifecycle', () => {
     ctx.state = 'suspended';
     handlers.get('visibilitychange')?.();
     expect(ctx.state).toBe('running');
+  });
+
+  it('restarts a context that says "running" while its clock stands still, and leaves a healthy one alone', async () => {
+    unlock();
+    engine.playMusic('menu');
+    let suspends = 0;
+    const suspend = ctx.suspend.bind(ctx);
+    ctx.suspend = () => {
+      suspends++;
+      return suspend();
+    };
+    for (let i = 0; i < 40; i++) {
+      ctx.advance(0.06);
+      vi.advanceTimersByTime(60);
+    }
+    engine.unlock();
+    expect(suspends).toBe(0);
+    // The clock stops without a word.
+    vi.advanceTimersByTime(3000);
+    const resumes = ctx.resumes;
+    engine.unlock();
+    await Promise.resolve();
+    expect(suspends).toBe(1);
+    expect(ctx.resumes).toBeGreaterThan(resumes);
+    expect(ctx.state).toBe('running');
+    // Not on every tap.
+    engine.unlock();
+    expect(suspends).toBe(1);
+  });
+
+  it('goes quiet again when the phone restarts the sound behind a hidden page', () => {
+    unlock();
+    ctx.refuseResume = true;
+    ctx.setState('interrupted');
+    engine.suspend();
+    ctx.setState('running');
+    expect(ctx.state).toBe('suspended');
+    ctx.refuseResume = false;
+    engine.resume();
+    expect(ctx.state).toBe('running');
+  });
+
+  it('moves the race sounds a few dozen times a second at most, and always lands on the last value', () => {
+    unlock();
+    engine.playMusic(null);
+    const w = world('racing', 10);
+    const pitch = ctx.sources.find((s) => s.kind === 'oscillator')?.params.frequency as FakeParam;
+    const before = pitch.events.length;
+    for (let i = 0; i < 120; i++) {
+      (w.karts[0] as { speed: number }).speed = 5 + i * 0.2;
+      ctx.currentTime += 1 / 60;
+      frame(w);
+    }
+    expect(pitch.events.length - before).toBeLessThanOrEqual(62);
+    expect(pitch.events.length - before).toBeGreaterThan(30);
+    for (let i = 0; i < 200; i++) {
+      ctx.currentTime += 1 / 60;
+      frame(w);
+    }
+    // Leaving the race is a single call, right after a frame: the engine must not drone on.
+    const engineOut = engine.debug.voices();
+    expect(engineOut).toBeGreaterThan(0);
+    (w.karts[0] as { speed: number }).speed = 1;
+    frame(w);
+    frame(null);
+    expect(engine.debug.voices()).toBe(0);
+    ctx.currentTime += 1;
+    frame(w);
+    const settled = pitch.events.length;
+    for (let i = 0; i < 10; i++) frame(w);
+    expect(pitch.events.length).toBe(settled);
   });
 
   it('stays suspended while the page is hidden, whatever is tapped, and resumes when shown', () => {

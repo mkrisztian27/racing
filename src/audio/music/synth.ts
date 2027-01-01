@@ -371,7 +371,7 @@ export class MusicSynth {
     band.frequency.exponentialRampToValueAtTime(7000, time + dur);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.exponentialRampToValueAtTime(level, time + dur * 0.97);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, level), time + dur * 0.97);
     gain.gain.linearRampToValueAtTime(0, time + dur);
     source.connect(band).connect(gain);
     gain.connect(this.out);
@@ -420,7 +420,8 @@ export class MusicSynth {
   fadeIn(time: number, seconds: number): void {
     for (const g of [this.out.gain, this.verb.gain]) {
       g.setValueAtTime(0, time);
-      g.linearRampToValueAtTime(1, time + seconds);
+      // Not a ramp: fadeOutAndStop() may cancel this half way, and a cancelled ramp jumps back to 0.
+      g.setTargetAtTime(1, time, seconds / 4);
     }
   }
 
