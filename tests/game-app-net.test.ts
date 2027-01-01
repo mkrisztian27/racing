@@ -371,7 +371,7 @@ describe('joining', () => {
     h.room!(lobby('loading', ['Host', 'Guest', 'Third']));
     expect(screen(app)).toBe('lobby');
     h.raceInit!(raceSetup(3), 1, ['remote', 'local', 'remote']);
-    expect(app.store.get()).toMatchObject({ screen: 'loading', loadingText: 'Neon Heights' });
+    expect(app.store.get()).toMatchObject({ screen: 'loading', loadingText: null });
     await settle();
     expect(f.calls).toEqual(['attach', 'loaded:7']);
     expect(app.store.get().loadingText).toMatch(/Waiting/);

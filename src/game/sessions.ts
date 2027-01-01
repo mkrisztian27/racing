@@ -225,7 +225,7 @@ export function createSessions(shell: Shell): Sessions {
     shell.showTrack(track);
     shell.playMusic(setup.trackId);
     // A card left open in the lobby (how to play, settings) must not sit over the race.
-    store.update({ screen: 'loading', overlay: 'none', loadingText: track.def.name, results: null });
+    store.update({ screen: 'loading', overlay: 'none', loadingText: null, results: null });
     if (shell.race !== runner) return; // a listener left the room
     runner.attach();
     deps.renderer.loadRace(track, runner.world, runner.myKart).then(
