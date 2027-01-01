@@ -4,6 +4,7 @@ import { makeTrackPos, type TrackPos } from '@/core/track';
 import { ITEMS } from '../tuning-items';
 import type { World } from '../world';
 import { createEntity, findEntity, removeEntity, ttlOf } from './entities';
+import { touchInPassing } from './hits';
 import { cometGoal, fastForward } from './motion';
 import { itemsState } from './state';
 
@@ -17,8 +18,9 @@ function validAt(world: World, at: TrackPos | undefined): at is TrackPos {
 }
 
 /**
- * Creates an entity another device spawned at race time `time` and catches it up to now.
- * Nothing is created if it would already have expired, or if its removal got here first.
+ * Creates an entity another device spawned at race time `time` and catches it up to now, hitting
+ * the karts of this device it met on the way. Nothing is created if it would already have
+ * expired, or if its removal got here first.
  */
 function spawnRemote(
   world: World,
@@ -37,7 +39,9 @@ function spawnRemote(
   const late = Math.max(0, world.time - time);
   if (late >= ttlOf(kind)) return;
   const e = createEntity(world, kind, id, owner, at, vs, vd, target);
-  if (e && !fastForward(world, e, late)) removeEntity(world, e, 'expired', false);
+  if (!e) return;
+  const survived = fastForward(world, e, late, (ago) => touchInPassing(world, e, ago));
+  if (!survived) removeEntity(world, e, 'expired', false);
 }
 
 /** Handles a replicated event that belongs to the item module. Returns true if it did. */

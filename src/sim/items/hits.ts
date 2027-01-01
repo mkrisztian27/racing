@@ -2,7 +2,7 @@
  * Moves every entity and decides hits. Every device moves every entity, but a hit is decided only
  * by the device that owns the victim: each test below looks at owned karts only.
  */
-import { clone, distance, distanceSq } from '@/core/math';
+import { addScaled, clone, distance, distanceSq, vec3 } from '@/core/math';
 import type { EntityState, KartState } from '@/core/sim';
 import { Item } from '@/core/types';
 import { hitKart } from '../actions';
@@ -15,14 +15,19 @@ import { itemsState } from './state';
 
 /** Entities as they were at the start of the tick, so removals do not disturb the loops. */
 const snapshot: EntityState[] = [];
+const was = vec3();
 
 function isProjectile(e: EntityState): boolean {
   return e.kind === 'bolt' || e.kind === 'seeker';
 }
 
-/** A bolt, seeker or mine against the karts this device owns. */
-function touchKarts(world: World, e: EntityState, kind: 'bolt' | 'seeker' | 'mine'): void {
-  if (kind === 'mine' && e.age < ITEMS.mineArmTime) return;
+/**
+ * A bolt, seeker or mine against the karts this device owns. Returns true if it met one (and is
+ * gone). `ago` looks into the past: the entity is where it was that many seconds ago, so the
+ * karts are tested where they were then, going by their speed now.
+ */
+function touchKarts(world: World, e: EntityState, kind: 'bolt' | 'seeker' | 'mine', ago = 0): boolean {
+  if (kind === 'mine' && e.age < ITEMS.mineArmTime) return false;
   const reach = e.radius + KART.radius;
   for (const k of world.karts) {
     if (!world.owns(k)) continue;
@@ -30,12 +35,24 @@ function touchKarts(world: World, e: EntityState, kind: 'bolt' | 'seeker' | 'min
     if (k.id === e.owner && (kind === 'seeker' || (kind === 'bolt' && e.age < ITEMS.ownerGrace))) continue;
     // Flashing and respawning karts are ghosts: things pass through them.
     if (k.invulnT > 0 || k.respawnT > 0) continue;
-    if (distanceSq(k.pos, e.pos) > reach * reach) continue;
+    const at = ago > 0 ? addScaled(was, k.pos, k.vel, -ago) : k.pos;
+    if (distanceSq(at, e.pos) > reach * reach) continue;
     const blocked = k.shieldT > 0 || k.warpT > 0;
     hitKart(world, k, kind, e.owner, e.id);
     removeEntity(world, e, blocked ? 'blocked' : 'hit', true);
-    return;
+    return true;
   }
+  return false;
+}
+
+/**
+ * For the catch-up of a bolt or seeker made from a late network event: did it meet one of this
+ * device's karts `ago` seconds back? Without this it would be tested only where the catch-up
+ * ends, beyond any kart it passed on the way, and no other device may decide that hit.
+ */
+export function touchInPassing(world: World, e: EntityState, ago: number): boolean {
+  if (e.kind !== 'bolt' && e.kind !== 'seeker') return false;
+  return touchKarts(world, e, e.kind, ago);
 }
 
 /** The ring of a Shock Pulse reaching karts (each once) and, on the user's device, clearing entities. */
