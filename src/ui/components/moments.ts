@@ -100,6 +100,9 @@ export interface HowToText {
   tip: string;
 }
 
+/** The one line under the "Steering help" switch, in Settings and on the how-to card. */
+export const STEER_HELP_HINT = 'Keeps you away from walls and edges';
+
 const SPARKS = 'Sparks go blue, yellow, then pink. Let go for a boost!';
 
 /**

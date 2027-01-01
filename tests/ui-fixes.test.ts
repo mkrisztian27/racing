@@ -11,8 +11,10 @@ import {
   draftCardWorth,
   holdIsOver,
   howToText,
+  STEER_HELP_HINT,
   turnHintIsDue,
 } from '@/ui/components/moments';
+import { defaultSettings } from '@/game/settings';
 import { UPGRADE_IDS } from '@/core/types';
 
 describe('the screen after a race', () => {
@@ -100,6 +102,27 @@ describe('the how-to card', () => {
       const words = [text.steer, text.drift, text.items, text.tip].join(' ').split(/\s+/).length;
       expect(words).toBeLessThanOrEqual(75);
     }
+  });
+});
+
+describe('Steering help', () => {
+  it('says in one short line what it does, the same in Settings and on the how-to card', () => {
+    expect(STEER_HELP_HINT).toBe('Keeps you away from walls and edges');
+    // The how-to card is read in ten seconds: the switch adds a name and one line, no more.
+    expect(STEER_HELP_HINT.split(/\s+/).length).toBeLessThanOrEqual(8);
+    const source = (file: string): string => {
+      const { pathname } = new URL(`../src/ui/screens/${file}`, import.meta.url);
+      return readFileSync(decodeURIComponent(pathname), 'utf8');
+    };
+    for (const file of ['settings.ts', 'howto.ts']) {
+      expect(source(file), file).toMatch(/toggle\('Steering help', \(on\) => [\w.]+\(\{ steerAssist: on \}\)\)/);
+      expect(source(file), file).toMatch(/STEER_HELP_HINT/);
+      expect(source(file), file).toMatch(/help\.set\((state\.settings|s)\.steerAssist\)/);
+    }
+  });
+  it('is off until the player asks for it', () => {
+    expect(defaultSettings(() => 0).steerAssist).toBe(false);
+    expect(defaultSettings(() => 0.99, true).steerAssist).toBe(false);
   });
 });
 

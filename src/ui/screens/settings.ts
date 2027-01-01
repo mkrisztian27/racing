@@ -1,10 +1,9 @@
 /** Settings: sound, controls, picture quality, and the diagnostics readout for bug reports. */
 import type { AppState, Settings, TouchScheme } from '@/core/app';
 import { field, nameField, segmented, slider, toggle, type Choice } from '../components/controls';
-// "Steering help" (settings.steerAssist) has no row here: nothing in the game reads it yet, and a
-// switch that does nothing is worse than no switch.
 import { art, button, el, setShown } from '../components/dom';
 import { ICON } from '../components/icons';
+import { STEER_HELP_HINT } from '../components/moments';
 import type { ViewFactory } from './types';
 
 const SCHEMES: readonly Choice<TouchScheme>[] = [
@@ -60,6 +59,8 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
     );
   });
   const accel = segmented('Auto-accelerate', ACCEL, (value) => set({ autoAccel: value }));
+  // Off unless the player asks for it; the race reads it every tick, so it also works mid-race.
+  const help = toggle('Steering help', (on) => set({ steerAssist: on }));
   const quality = segmented('Picture quality', QUALITY, (value) => set({ quality: value }));
   const calm = toggle('Reduced motion', (on) => set({ reducedMotion: on }));
 
@@ -114,6 +115,7 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
         field('Effects', sfx.el),
         touchOnly,
         field('Auto-accelerate', accel.el),
+        field('Steering help', help.el, STEER_HELP_HINT),
         field('Quality', quality.el, 'Glow and effects. Auto picks for this device.'),
         field('Reduced motion', calm.el, 'Less shake, flash and movement'),
       ),
@@ -133,6 +135,7 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
       sfx.set(s.sfxVolume);
       scheme.set(s.touchScheme);
       accel.set(s.autoAccel);
+      help.set(s.steerAssist);
       setShown(touchOnly, state.isTouch);
       root.classList.toggle('nd-settings--keys', !state.isTouch);
       quality.set(s.quality);
