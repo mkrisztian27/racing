@@ -6,15 +6,17 @@
  * orientation every frame; everything inside (hover bob, lean, hop, spin-out, flames, sparks,
  * shield bubble, item icon, carrier beam …) is animated by update().
  *
- * Cost per kart: 2 draw calls always (solid body, glow parts) and up to 3 more while they show
- * (sparks or smoke, shield bubble, item icon). All karts share two materials.
+ * Cost per kart: 2 draw calls always (solid body, glow parts) and up to 4 more while they show
+ * (sparks or smoke, shield bubble, item icon, carrier beam or warp shell). All karts share two materials. Light is baked into
+ * the vertex colours (gradient, undersides, contact shadow), so the models read as solid under the
+ * shared cartoon shader whatever the scene's lights do.
  */
 import { Group, Mesh, type Object3D } from 'three';
 import { PILOTS } from '@/core/catalog';
 import type { KartState } from '@/core/sim';
 import type { PilotId, Quality } from '@/core/types';
 import { GeoBuilder } from './builder';
-import { CHASSIS, type ChassisLayout } from './chassis';
+import { Bone, CHASSIS, type ChassisLayout } from './chassis';
 import { PILOT_DEFS } from './pilots';
 import { KartRig, kartColors } from './rig';
 import { acquireShared, releaseShared } from './shared';
@@ -29,13 +31,46 @@ export interface KartVisual {
    * the race time in seconds.
    */
   update(kart: KartState, dt: number, time: number): void;
+  /**
+   * Optional cue for the pilot: 'targeted' (something is homing in: duck and squeeze the eyes
+   * shut for a moment). Hits need no cue; the pilot reads them from the kart's state.
+   */
+  react?(cue: 'targeted'): void;
   dispose(): void;
-  /** Triangles per draw call (the last three only count while they show). */
-  readonly triangles?: { solid: number; glow: number; shards: number; shield: number; icon: number };
+  /**
+   * Triangles per draw call. `solid` and `glow` are always drawn; the rest only count while they
+   * show (`state` is the carrier beam or the warp shell).
+   */
+  readonly triangles?: {
+    solid: number;
+    glow: number;
+    shards: number;
+    shield: number;
+    icon: number;
+    state?: number;
+  };
 }
 
-export function createKartVisual(pilot: PilotId, seat: number, quality: Quality): KartVisual {
-  return new KartRig(pilot, seat, quality);
+export interface KartVisualOptions {
+  /**
+   * Keep the gentle idles (hover bob, blinking, swaying parts) but drop shakes and flashes: the
+   * stall judder, the invulnerability flicker, the flame flicker, the dizzy head roll. Defaults to
+   * the browser's "prefers-reduced-motion" setting.
+   */
+  reducedMotion?: boolean;
+}
+
+export function createKartVisual(
+  pilot: PilotId,
+  seat: number,
+  quality: Quality,
+  options: KartVisualOptions = {},
+): KartVisual {
+  return new KartRig(pilot, seat, quality, options.reducedMotion ?? prefersReducedMotion());
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /**
@@ -55,6 +90,9 @@ export function createPilotBust(pilot: PilotId, seat = 0, quality: Quality = 'hi
   const shared = acquireShared();
   const solid = new GeoBuilder(quality, 'solid');
   const glow = new GeoBuilder(quality, 'glow');
+  // No skeleton here, so nothing could hide the closed eyelids: leave them out.
+  solid.omit(Bone.Blink);
+  glow.omit(Bone.Blink);
   PILOT_DEFS[pilot].build(solid, glow, kartColors(pilot, seat));
   const bust = new Group();
   bust.name = `bust:${pilot}`;

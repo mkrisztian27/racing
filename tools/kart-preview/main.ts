@@ -19,7 +19,9 @@ import {
 } from 'three';
 import { PILOTS } from '@/core/catalog';
 import type { KartState } from '@/core/sim';
-import { PILOT_IDS, type ItemId, type Quality } from '@/core/types';
+import { PILOT_IDS, type ItemId, type PilotId, type Quality } from '@/core/types';
+import { BASE_FOV, verticalFovFor } from '@/render/camera/fov';
+import { CHASE_BACK, CHASE_UP } from '@/render/camera/rig';
 import { createKartVisual, createPilotBust, type KartVisual } from '@/render/karts';
 import { sampleKartState } from '@/render/karts/sample-state';
 
@@ -31,6 +33,8 @@ interface PreviewStats {
 interface PreviewHandle {
   ready: boolean;
   stats: PreviewStats[];
+  /** Stops drawing for good: the page costs nothing while its picture is saved. */
+  pause(): void;
 }
 declare global {
   interface Window {
@@ -48,6 +52,17 @@ const fixedAngle = params.has('angle') ? (Number(params.get('angle')) * Math.PI)
 const steer = Number(params.get('steer') ?? 0) || 0;
 const speed = params.has('speed') ? Number(params.get('speed')) || 0 : 22;
 const busts = params.get('bust') === '1';
+/**
+ * view=chase  the first pilot shown as the player sees it all race (camera 6.5 m behind, 2.6 m up,
+ *             looking forward), with the other pilots ahead at 9 to 60 m: the distant, tiny view.
+ * view=turn   one pilot four times: front three-quarter, side, rear three-quarter, straight behind.
+ * view=top    the grid seen from straight above.
+ * view=bust   only the menu busts, as portraits.
+ * seat=N      every kart in seat N's colour (to compare two players with the same pilot).
+ */
+const view = params.get('view') ?? 'grid';
+const seatOverride = params.has('seat') ? Number(params.get('seat')) | 0 : null;
+const reducedMotion = params.get('calm') === '1';
 /** `only=pix,rook` shows just those pilots, in one row and closer up. */
 const only = (params.get('only') ?? '')
   .split(',')
@@ -142,41 +157,87 @@ const backdrop = new Group();
 backdrop.add(floor, grid);
 scene.add(backdrop);
 
-const COLS = Math.min(4, shown.length);
-const ROWS = Math.ceil(shown.length / COLS);
-const SPACING_X = 3.2;
+const TURN_ANGLES = [205, 90, 35, 0];
+const chase = view === 'chase';
+const turn = view === 'turn';
+const portraits = view === 'bust';
+const lineup: PilotId[] = turn ? TURN_ANGLES.map(() => shown[0] as PilotId) : [...shown];
+const COLS = Math.min(4, lineup.length);
+const ROWS = Math.ceil(lineup.length / COLS);
+const SPACING_X = portraits ? 1.7 : 3.2;
 const SPACING_Z = 4.2;
-const karts: { visual: KartVisual; state: KartState; turntable: Group }[] = [];
+/** Where the pilots ahead of the chase camera sit: metres ahead, metres to the side. */
+const AHEAD: [number, number][] = [
+  [9, -2.6],
+  [14, 2.4],
+  [22, -1.2],
+  [30, 2.8],
+  [40, -3],
+  [50, 0.6],
+  [60, 3],
+];
+const karts: { visual: KartVisual; state: KartState; turntable: Group; angle: number | null }[] = [];
 const all = new Group();
 scene.add(all);
-shown.forEach((pilot, n) => {
+lineup.forEach((pilot, n) => {
   const i = PILOT_IDS.indexOf(pilot);
+  const seat = seatOverride ?? (turn ? 0 : i);
   const col = n % COLS;
   const row = Math.floor(n / COLS);
   const turntable = new Group();
-  turntable.position.set((col - (COLS - 1) / 2) * SPACING_X, 0, (row - (ROWS - 1) / 2) * SPACING_Z);
-  const visual = createKartVisual(pilot, i, quality);
-  turntable.add(visual.object);
-  if (busts) {
-    const bust: Object3D = createPilotBust(pilot, i, quality);
-    bust.position.set(0, 2.2, 0);
+  let angle = fixedAngle;
+  if (chase) {
+    const spot = n === 0 ? [0, 0] : (AHEAD[(n - 1) % AHEAD.length] as [number, number]);
+    turntable.position.set(spot[1], 0, -spot[0]);
+    angle = n === 0 ? (fixedAngle ?? 0) : 0;
+  } else if (portraits) {
+    turntable.position.set((col - (COLS - 1) / 2) * SPACING_X, (ROWS - 1) / 2 - row * 1.75, 0);
+    angle = Math.PI + (fixedAngle ?? 0.35);
+  } else {
+    turntable.position.set((col - (COLS - 1) / 2) * SPACING_X, 0, (row - (ROWS - 1) / 2) * SPACING_Z);
+    if (turn) angle = ((TURN_ANGLES[n] ?? 0) * Math.PI) / 180;
+  }
+  const visual = createKartVisual(pilot, seat, quality, { reducedMotion });
+  if (!portraits) turntable.add(visual.object);
+  if (busts || portraits) {
+    const bust: Object3D = createPilotBust(pilot, seat, quality);
+    bust.position.set(0, portraits ? 0 : 2.2, 0);
     turntable.add(bust);
   }
   all.add(turntable);
-  karts.push({ visual, state: sampleKartState(i, pilot, i), turntable });
+  karts.push({ visual, state: sampleKartState(i, pilot, seat), turntable, angle });
 });
+if (portraits) backdrop.visible = false;
 
 function resize(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // Frame the whole grid whatever the window shape: far away through a long lens, so both rows look alike.
-  const wide = COLS * SPACING_X + 1;
-  const deep = ROWS * SPACING_Z + (busts ? 3 : 0);
-  const distance = Math.max(wide / camera.aspect, deep * 0.72) / (2 * Math.tan((camera.fov * Math.PI) / 360));
-  camera.position.set(0, 0.45 * distance + 0.8, 0.9 * distance);
-  camera.lookAt(0, busts ? 1.5 : 0.8, 0);
+  if (chase) {
+    camera.fov = verticalFovFor(BASE_FOV, camera.aspect);
+    camera.position.set(0, CHASE_UP, CHASE_BACK);
+    camera.lookAt(0, 1, -8);
+  } else if (portraits) {
+    const tall = ROWS * 1.75 + 0.3;
+    const wide = COLS * SPACING_X + 0.2;
+    const distance = Math.max(wide / camera.aspect, tall) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    camera.position.set(0, 0.75, distance);
+    camera.lookAt(0, 0.55, 0);
+  } else {
+    // Frame the whole grid whatever the window shape: far away through a long lens, so both rows look alike.
+    const wide = COLS * SPACING_X + 1;
+    const deep = ROWS * SPACING_Z + (busts ? 3 : 0);
+    const distance =
+      Math.max(wide / camera.aspect, deep * 0.72) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    if (view === 'top') {
+      camera.position.set(0, distance * 1.25, 0.01);
+      camera.lookAt(0, 0, 0);
+    } else {
+      camera.position.set(0, 0.45 * distance + 0.8, 0.9 * distance);
+      camera.lookAt(0, busts ? 1.5 : 0.8, 0);
+    }
+  }
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -196,11 +257,17 @@ function measure(): PreviewStats[] {
     });
   }
   for (const k of karts) k.turntable.visible = true;
-  backdrop.visible = true;
+  backdrop.visible = !portraits;
   return stats;
 }
 
-const handle: PreviewHandle = { ready: false, stats: [] };
+const handle: PreviewHandle = {
+  ready: false,
+  stats: [],
+  pause() {
+    paused = true;
+  },
+};
 window.__kartPreview = handle;
 const statsBox = document.getElementById('stats') as HTMLDivElement;
 if (params.get('labels') === '0') {
@@ -211,14 +278,16 @@ if (params.get('labels') === '0') {
 let last = performance.now();
 let time = 0;
 let frames = 0;
+let paused = false;
 function frame(now: number): void {
+  if (paused) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   time += dt;
   for (const k of karts) {
     force(k.state, time);
     k.visual.update(k.state, dt, time);
-    k.turntable.rotation.y = fixedAngle ?? time * 0.6;
+    k.turntable.rotation.y = k.angle ?? time * 0.6;
   }
   frames++;
   // Sparks and smoke need a moment to fill before the numbers and pictures mean anything.

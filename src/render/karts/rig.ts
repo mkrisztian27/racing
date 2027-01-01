@@ -3,10 +3,10 @@
  * kart's state every frame.
  *
  * Draw calls: the solid body (1) and the glow parts (1) are always drawn; sparks or smoke (1), the
- * shield bubble (1) and the item icon (1) only while they show. Everything that moves inside the
- * solid and glow meshes moves through bones, so moving parts cost no extra draw calls; parts that
- * switch on and off (brake lamps, boost flame, carrier beam, warp shell) are bones scaled to
- * nothing.
+ * shield bubble (1), the item icon (1) and the carrier beam or the warp shell (1) only while they
+ * show. Everything that moves inside the solid and glow meshes moves through bones, so moving
+ * parts cost no extra draw calls; small parts that switch on and off (brake lamps, boost flame,
+ * eyelids) are bones scaled to nothing.
  */
 import {
   Bone as Joint,
@@ -49,7 +49,15 @@ export function kartColors(pilot: PilotId, seat: number): KartColors {
 export class KartRig {
   readonly object = new Group();
   /** Triangles by draw call, for budgets: what is always drawn and the most the rest can add. */
-  readonly triangles: { solid: number; glow: number; shards: number; shield: number; icon: number };
+  readonly triangles: {
+    solid: number;
+    glow: number;
+    shards: number;
+    shield: number;
+    icon: number;
+    /** The carrier beam or the warp shell, whichever is bigger: only one shows at a time. */
+    state: number;
+  };
 
   private readonly shared: KartShared;
   private readonly layout: ChassisLayout;
@@ -60,6 +68,8 @@ export class KartRig {
   private readonly solid: SkinnedMesh;
   private readonly glow: SkinnedMesh;
   private readonly shield: Mesh;
+  private readonly beamMesh: Mesh;
+  private readonly warpMesh: Mesh;
   private readonly icon: Mesh;
   private readonly shards: ShardPool;
   private readonly geometries: BufferGeometry[] = [];
@@ -68,6 +78,7 @@ export class KartRig {
 
   // Animation state: plain numbers, so update() never allocates.
   private wasGrounded = true;
+  private wasHit = false;
   private landT = 10;
   private landPower = 0;
   private airStretch = 0;
@@ -81,20 +92,38 @@ export class KartRig {
   private brake = 0;
   private boost = 0;
   private headYaw = 0;
-  private armUp = 0;
+  private twist = 0;
+  private cheer = 0;
+  private flinch = 0;
+  private bounce = 0;
+  private bounceVel = 0;
+  private yoke = 0;
+  private fan = 0;
   private featureAngle = 0;
   private featureVel = 0;
+  private feature2Angle = 0;
+  private feature2Vel = 0;
   private featureSpin = 0;
   private lastLean = 0;
+  private blinkIn = 1;
+  private blinkLeft = 0;
+  private blinkSeed: number;
   private shownIcon = -1;
 
-  constructor(pilot: PilotId, seat: number, quality: Quality) {
+  constructor(
+    pilot: PilotId,
+    seat: number,
+    quality: Quality,
+    private readonly reducedMotion = false,
+  ) {
     this.shared = acquireShared();
     const info = PILOTS[pilot];
     const colors = kartColors(pilot, seat);
     const def = PILOT_DEFS[pilot];
     this.pilotRig = def.rig;
     this.phase = seat * 0.9;
+    this.blinkSeed = ((seat + 1) * 2654435761) >>> 0 || 1;
+    this.blinkIn = 0.6 + (seat % 5) * 0.55;
 
     const solid = new GeoBuilder(quality, 'solid');
     const glow = new GeoBuilder(quality, 'glow');
@@ -110,8 +139,8 @@ export class KartRig {
     const glowGeo = glow.build(true);
     this.geometries.push(solidGeo, glowGeo);
     this.solid = this.skinned(solidGeo, this.shared.materials.toon, new Sphere(new Vector3(0, 1, 0.3), 3));
-    // The glow mesh holds the 7 m carrier beam and flames that reach well behind the kart.
-    this.glow = this.skinned(glowGeo, this.shared.materials.glow, new Sphere(new Vector3(0, 3, 1), 6));
+    // The glow mesh holds flames that reach well behind the kart.
+    this.glow = this.skinned(glowGeo, this.shared.materials.glow, new Sphere(new Vector3(0, 1, 1.5), 4.5));
     this.glow.renderOrder = 2;
 
     this.shield = new Mesh(this.shared.shield, this.shared.materials.glow);
@@ -119,6 +148,14 @@ export class KartRig {
     this.shield.scale.set(L.halfWidth * 1.55, 1.05, L.halfLength * 1.3);
     this.shield.renderOrder = 3;
     this.shield.visible = false;
+
+    this.beamMesh = new Mesh(this.shared.beam, this.shared.materials.glow);
+    this.beamMesh.renderOrder = 2;
+    this.beamMesh.visible = false;
+    this.warpMesh = new Mesh(this.shared.warp, this.shared.materials.glow);
+    this.warpMesh.position.set(0, 0.75, 0.1);
+    this.warpMesh.renderOrder = 3;
+    this.warpMesh.visible = false;
 
     this.icon = new Mesh(this.shared.icons.question, this.shared.materials.toon);
     this.icon.position.set(0, L.iconY, 0.1);
@@ -129,10 +166,11 @@ export class KartRig {
 
     const root = this.joints[Bone.Root];
     if (root) this.body.add(root);
-    this.body.add(this.solid, this.glow, this.shield);
+    this.body.add(this.solid, this.glow, this.shield, this.beamMesh, this.warpMesh);
     this.body.rotation.order = 'YXZ';
     // Raise first, then swing: the wave goes side to side whatever way the resting arm points.
     this.joint(Bone.Arm).rotation.order = 'ZXY';
+    this.joint(Bone.ArmL).rotation.order = 'ZXY';
     this.object.add(this.body, this.shards.mesh, this.icon);
 
     this.triangles = {
@@ -141,6 +179,7 @@ export class KartRig {
       shards: this.shards.triangles,
       shield: this.shared.shieldTriangles,
       icon: this.shared.icons.maxTriangles,
+      state: this.shared.stateTriangles,
     };
   }
 
@@ -165,18 +204,26 @@ export class KartRig {
     pivots[Bone.Pilot] = L.seat;
     pivots[Bone.Head] = inSeat(rig.head);
     pivots[Bone.Arm] = inSeat(rig.arm);
+    pivots[Bone.ArmL] = inSeat([-rig.arm[0], rig.arm[1], rig.arm[2]]);
     pivots[Bone.Feature] = inSeat(rig.feature);
+    pivots[Bone.Feature2] = inSeat(rig.feature2 ?? rig.head);
+    pivots[Bone.Blink] = inSeat(rig.blink);
+    pivots[Bone.Yoke] = L.yoke;
+    pivots[Bone.Spin] = L.fan;
     pivots[Bone.Brake] = L.nozzle;
     pivots[Bone.Flame] = L.nozzle;
     pivots[Bone.Boost] = L.nozzle;
-    pivots[Bone.Beam] = [0, 0, 0];
-    pivots[Bone.Warp] = [0, 0.7, 0];
     const parents: number[] = [];
     parents[Bone.Pilot] = Bone.Root;
     parents[Bone.Head] = Bone.Pilot;
     parents[Bone.Arm] = Bone.Pilot;
+    parents[Bone.ArmL] = Bone.Pilot;
     parents[Bone.Feature] = rig.featureOn === 'head' ? Bone.Head : Bone.Pilot;
-    for (const b of [Bone.Brake, Bone.Flame, Bone.Boost, Bone.Beam, Bone.Warp]) parents[b] = Bone.Root;
+    parents[Bone.Feature2] = Bone.Head;
+    parents[Bone.Blink] = rig.blinkOn === 'feature' ? Bone.Feature : Bone.Head;
+    for (const b of [Bone.Yoke, Bone.Spin, Bone.Brake, Bone.Flame, Bone.Boost]) {
+      parents[b] = Bone.Root;
+    }
 
     for (let i = 0; i < BONE_COUNT; i++) this.joints.push(new Joint());
     for (let i = 1; i < BONE_COUNT; i++) {
@@ -196,9 +243,21 @@ export class KartRig {
     return this.joints[id] as Joint;
   }
 
+  /** The pilot ducks and shuts its eyes for a moment: something is homing in on the kart. */
+  react(cue: 'targeted'): void {
+    if (cue === 'targeted') this.flinch = 1;
+  }
+
+  /** A number in 0..1 from the kart's own little generator (blink timing). */
+  private random(): number {
+    this.blinkSeed = (Math.imul(this.blinkSeed, 1664525) + 1013904223) >>> 0;
+    return this.blinkSeed / 4294967296;
+  }
+
   update(k: KartState, rawDt: number, time: number): void {
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
     const L = this.layout;
+    const calm = this.reducedMotion;
     const t = time + this.phase;
     const speed01 = Math.min(1, Math.abs(k.speed) / FLAME_FULL_SPEED);
     const carried = k.respawnT > 0;
@@ -210,8 +269,17 @@ export class KartRig {
     if (k.grounded && !this.wasGrounded) {
       this.landT = 0;
       this.landPower = Math.min(0.26, 0.1 + this.airStretch * 2.2);
+      this.bounceVel -= 1.1 + this.landPower * 5;
     }
     this.wasGrounded = k.grounded;
+    // A hit (spun out or zapped): the kart squashes and the pilot flinches.
+    const hit = k.spinT > 0 || stalled;
+    if (hit && !this.wasHit) {
+      this.landT = 0;
+      this.landPower = 0.2;
+      this.flinch = 1;
+    }
+    this.wasHit = hit;
     this.landT += dt;
     const squash =
       this.landT < 0.9 ? this.landPower * Math.exp(-6.5 * this.landT) * Math.cos(17 * this.landT) : 0;
@@ -245,12 +313,12 @@ export class KartRig {
 
     const body = this.body;
     body.position.set(
-      stalled ? Math.sin(time * 47) * 0.012 : 0,
+      stalled && !calm ? Math.sin(time * 47) * 0.012 : 0,
       Math.sin(t * 3.1) * 0.035 + hop + (carried ? 0.3 + Math.sin(time * 2.4) * 0.08 : 0),
       0,
     );
     body.rotation.set(
-      this.pitch,
+      this.pitch + Math.sin(t * 1.55) * 0.012,
       this.yaw + this.spin,
       this.lean + (carried ? Math.sin(time * 1.7) * 0.1 : 0),
     );
@@ -258,12 +326,21 @@ export class KartRig {
     body.scale.set(wide, 1 - squash + this.airStretch, (1 + squash * 0.5) * (1 + this.warp * 0.28));
 
     // Blink while invulnerable. Only the solid mesh blinks: flames and bubble stay readable.
-    this.solid.visible = k.invulnT <= 0 || Math.sin(time * 38) > -0.35;
+    this.solid.visible = calm || k.invulnT <= 0 || Math.sin(time * 38) > -0.35;
 
     this.posePilot(k, dt, t, steer, speed01);
 
+    // Steering yoke and engine fan.
+    this.yoke = damp(this.yoke, -steer * 0.65, 12, dt);
+    this.joint(Bone.Yoke).rotation.z = this.yoke;
+    this.fan = (this.fan + dt * (stalled ? 0.6 : 5 + speed01 * 26)) % TAU;
+    if (L.fanAxis === 'y') this.joint(Bone.Spin).rotation.y = this.fan;
+    else this.joint(Bone.Spin).rotation.z = this.fan;
+
     // Thrusters, lamps and the on/off glows.
-    const flicker = 1 + Math.sin(time * 38 + this.phase * 5) * 0.09 + Math.sin(time * 61 + this.phase) * 0.05;
+    const flicker = calm
+      ? 1
+      : 1 + Math.sin(time * 38 + this.phase * 5) * 0.09 + Math.sin(time * 61 + this.phase) * 0.05;
     const idle = stalled || carried;
     const flameWidth = idle ? 0.4 : 0.8 + 0.25 * speed01;
     const flameLen = idle ? 0.08 : 0.28 + speed01 * 1.05 + k.input.throttle * 0.2;
@@ -274,15 +351,24 @@ export class KartRig {
     this.joint(Bone.Boost).scale.set(boostWidth, boostWidth, boostLen);
     this.brake = damp(this.brake, braking ? 1 : 0, 25, dt);
     this.joint(Bone.Brake).scale.setScalar(Math.max(HIDDEN, this.brake));
-    const beam = Math.max(HIDDEN, this.beam);
-    const beamJoint = this.joint(Bone.Beam);
-    beamJoint.scale.set(beam, beam > 0.01 ? 1 : HIDDEN, beam);
-    beamJoint.rotation.y = time * 1.5;
-    this.joint(Bone.Warp).scale.setScalar(Math.max(HIDDEN, this.warp * (1 + Math.sin(time * 31) * 0.04)));
+    // The carrier beam and the warp shell are drawn only while they show.
+    const beamMesh = this.beamMesh;
+    beamMesh.visible = this.beam > 0.02;
+    if (beamMesh.visible) {
+      const wide = L.halfWidth * 1.35 * this.beam;
+      beamMesh.scale.set(wide, 1, wide);
+      beamMesh.rotation.y = time * 1.5;
+    }
+    const warpMesh = this.warpMesh;
+    warpMesh.visible = this.warp > 0.02;
+    if (warpMesh.visible) {
+      const size = this.warp * (calm ? 1 : 1 + Math.sin(time * 31) * 0.04);
+      warpMesh.scale.set(L.halfWidth * 1.35 * size, 0.95 * size, L.halfLength * 1.5 * size);
+    }
 
     // Shield bubble: breathes, and flickers in its last second.
     const shield = this.shield;
-    shield.visible = k.shieldT > 0 && (k.shieldT > 1 || Math.sin(time * 26) > -0.2);
+    shield.visible = k.shieldT > 0 && (calm || k.shieldT > 1 || Math.sin(time * 26) > -0.2);
     if (shield.visible) {
       const pulse = 1 + Math.sin(time * 5) * 0.03;
       shield.scale.set(L.halfWidth * 1.55 * pulse, 1.05 * pulse, L.halfLength * 1.3 * pulse);
@@ -294,35 +380,73 @@ export class KartRig {
   }
 
   private posePilot(k: KartState, dt: number, t: number, steer: number, speed01: number): void {
+    const calm = this.reducedMotion;
     const pilot = this.joint(Bone.Pilot);
     const spinning = k.spinT > 0;
-    pilot.rotation.z = this.lean * 0.5;
-    pilot.position.y = this.pilotY + (k.finished ? Math.abs(Math.sin(t * 6)) * 0.05 : 0);
+    const lookBack = k.input.lookBack;
+
+    // Flinch: ducks down and comes back up. Landing: the pilot bounces on the seat, a beat late.
+    this.flinch = damp(this.flinch, 0, 3.2, dt);
+    this.bounceVel += (-this.bounce * 260 - this.bounceVel * 14) * dt;
+    this.bounce = Math.max(-0.14, Math.min(0.1, this.bounce + this.bounceVel * dt));
+    this.cheer = damp(this.cheer, k.finished ? 1 : 0, 7, dt);
+    this.twist = damp(this.twist, lookBack ? 0.55 : 0, 10, dt);
+    const duck = this.flinch * this.flinch;
+    const jump = this.cheer * Math.abs(Math.sin(t * 6)) * 0.07;
+
+    // The body leans into the corner and turns with a look over the shoulder.
+    pilot.position.y = this.pilotY + jump + this.bounce - duck * 0.07;
+    pilot.rotation.set(duck * -0.2, this.twist - steer * 0.1, this.lean * 0.5 - steer * 0.12);
+    pilot.scale.set(1 + duck * 0.06, 1 - duck * 0.13 + this.bounce * 0.5, 1 + duck * 0.06);
 
     // The head looks into the turn, over the shoulder when looking back, and lolls in a spin-out.
     const head = this.joint(Bone.Head);
-    const headTarget = k.input.lookBack ? 2.5 : k.finished ? Math.sin(t * 2.2) * 0.5 : -steer * 0.5;
+    const headTarget = lookBack ? 2.0 : k.finished ? Math.sin(t * 2.2) * 0.5 : -steer * 0.5;
     this.headYaw = damp(this.headYaw, headTarget, 10, dt);
+    const dizzy = spinning && !calm;
     head.rotation.set(
-      spinning ? Math.sin(t * 19) * 0.16 : 0,
+      (dizzy ? Math.sin(t * 9) * 0.2 : Math.sin(t * 1.3) * 0.03) - duck * 0.3 - this.bounce * 1.6,
       this.headYaw,
-      spinning ? Math.cos(t * 16) * 0.2 : 0,
+      (dizzy ? Math.cos(t * 9) * 0.26 : Math.sin(t * 0.9) * 0.025) - steer * 0.1,
     );
 
-    // The victory wave: arm up, hand side to side.
-    this.armUp = damp(this.armUp, k.finished ? 1 : 0, 7, dt);
-    const arm = this.joint(Bone.Arm);
-    arm.rotation.set(this.armUp * 2.1, 0, this.armUp * (-0.45 + Math.sin(t * 9) * 0.4));
-    // Cartoon reach: the arm grows as it goes up, so the wave clears the head and reads from far away.
-    arm.scale.setScalar(1 + this.armUp * 0.8);
+    // Eyes: a blink every few seconds; shut tight while flinching or dizzy.
+    this.blinkIn -= dt;
+    this.blinkLeft -= dt;
+    if (this.blinkIn <= 0) {
+      this.blinkLeft = 0.12;
+      // Now and then two blinks close together.
+      this.blinkIn = this.random() < 0.2 ? 0.3 : 2 + this.random() * 3.5;
+    }
+    const shut = this.blinkLeft > 0 || duck > 0.2 || spinning;
+    this.joint(Bone.Blink).scale.setScalar(shut ? 1 : HIDDEN);
 
-    // The loose part springs against changes of lean and settles again.
+    // Arms: hands follow the yoke; both go up to cheer at the finish, or half up to shield the face.
+    const up = Math.max(this.cheer, duck * 0.45);
+    const reach = 1 + this.cheer * 0.7;
+    const armR = this.joint(Bone.Arm);
+    const armL = this.joint(Bone.ArmL);
+    armR.rotation.set(up * 2.1 - steer * 0.2 * (1 - up), 0, this.cheer * (-0.45 + Math.sin(t * 9) * 0.4));
+    armL.rotation.set(
+      up * 2.1 + steer * 0.2 * (1 - up),
+      0,
+      this.cheer * (0.45 + Math.sin(t * 9 + 1.6) * 0.4),
+    );
+    // Cartoon reach: the arms grow as they go up, so the cheer clears the head and reads from far away.
+    armR.scale.setScalar(reach);
+    armL.scale.setScalar(reach);
+
+    // The loose parts spring against changes of lean and settle again; they never quite stop.
     const leanRate = dt > 0 ? (this.lean - this.lastLean) / dt : 0;
     this.lastLean = this.lean;
     this.featureVel += (-this.featureAngle * 110 - this.featureVel * 7 - leanRate * 9) * dt;
     this.featureAngle = Math.max(-0.7, Math.min(0.7, this.featureAngle + this.featureVel * dt));
+    this.feature2Vel +=
+      (-this.feature2Angle * 190 - this.feature2Vel * 9 - leanRate * 6 + this.bounceVel * 30) * dt;
+    this.feature2Angle = Math.max(-0.5, Math.min(0.5, this.feature2Angle + this.feature2Vel * dt));
     const feature = this.joint(Bone.Feature);
     const flutter = Math.sin(t * 13) * 0.04 * speed01;
+    const sway = Math.sin(t * 1.9) * 0.05;
     switch (this.pilotRig.featureMotion) {
       case 'spin':
         this.featureSpin = (this.featureSpin + dt * (6 + speed01 * 34)) % TAU;
@@ -332,8 +456,13 @@ export class KartRig {
         feature.rotation.set(speed01 * 0.22, 0, Math.sin(t * 3.3) * 0.3 + this.featureAngle);
         break;
       default:
-        feature.rotation.set(speed01 * 0.2 + flutter, 0, this.featureAngle);
+        feature.rotation.set(speed01 * 0.2 + flutter + Math.sin(t * 1.4) * 0.03, 0, this.featureAngle + sway);
     }
+    this.joint(Bone.Feature2).rotation.set(
+      speed01 * 0.12 + Math.sin(t * 2.3 + 1) * 0.05 + this.feature2Angle * 0.4,
+      0,
+      this.feature2Angle + Math.sin(t * 1.7) * 0.05,
+    );
   }
 
   private poseIcon(k: KartState, time: number, carried: boolean): void {
