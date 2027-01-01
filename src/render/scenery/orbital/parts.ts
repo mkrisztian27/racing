@@ -8,7 +8,7 @@ import { add, at, cross, len, mad, mul, norm, shade, sub, type Basis, type RGB, 
 import { C, N, halo, standAt, windows, withFx, type Kit } from './kit';
 
 const TAU = Math.PI * 2;
-const round = (kit: Kit, high: number, low: number): number => (kit.quality === 'low' ? low : kit.quality === 'medium' ? Math.round((high + low) / 2) : high);
+const round = (kit: Kit, high: number, low: number): number => (kit.quality === 'low' ? low : kit.quality === 'medium' ? Math.round(low + (high - low) * 0.35) : Math.round(high * 1.25));
 /** A rate the wrapped clock closes on: a multiple of 0.001 cycles a second. */
 const rate = (v: number): number => Math.round(v * 1000) / 1000;
 

@@ -249,7 +249,7 @@ export function ringFloorDressing(kit: Kit, ring: RingShape): void {
     halo(kit, lamp, 2.6, side < 0 ? N.cyan : N.orange);
   }
   // the street: walk the floor in plots and build on every plot the road leaves free
-  const plots = low ? 22 : kit.quality === 'medium' ? 34 : 54;
+  const plots = low ? 22 : kit.quality === 'medium' ? 28 : 58;
   const lanes = [-W + 6.5, -W + 15, -5, 5, W - 15, W - 6.5];
   let seed = 0;
   for (let k = 0; k < plots; k++) {
@@ -258,7 +258,7 @@ export function ringFloorDressing(kit: Kit, ring: RingShape): void {
     if (Math.cos(angle) > 0.78) continue;
     for (const lane of lanes) {
       seed++;
-      if (rng.chance(low ? 0.5 : 0.22)) continue;
+      if (rng.chance(low ? 0.42 : 0.22)) continue;
       const b = floorAt(angle + rng.range(-0.02, 0.02), lane + rng.range(-1.2, 1.2));
       const roll = rng.next();
       const near = clearance(kit, at(b, 0, 1.5, 0), 14, 4);
@@ -272,7 +272,7 @@ export function ringFloorDressing(kit: Kit, ring: RingShape): void {
         const floors = lowOnly ? 1 : 1 + rng.int(3);
         const tall = 1 + floors * 2.3;
         if (!fits(b, hx + 0.5, hz + 0.5, tall)) continue;
-        const paint = rng.pick([C.white, C.steel, C.white, C.mid]);
+        const paint = rng.pick([C.white, C.steel, C.steel, C.mid]);
         if (low) lit.box(b, -hx, hx, 0, tall, -hz, hz, paint, C.mid);
         else lit.rbox(b, -hx, hx, 0, tall, -hz, hz, 0.5, paint, C.mid);
         lit.box(b, -hx - 0.12, hx + 0.12, 0.5, 0.85, -hz - 0.12, hz + 0.12, rng.pick([C.orange, C.teal]));
@@ -282,7 +282,6 @@ export function ringFloorDressing(kit: Kit, ring: RingShape): void {
           const e = 0.05;
           windows(kit, at(b, -hx + 0.5, y0, -hz - e), at(b, hx - 0.5, y0, -hz - e), at(b, hx - 0.5, y1, -hz - e), at(b, -hx + 0.5, y1, -hz - e), N.warm, 1.1, 1.3, seed + fl);
           windows(kit, at(b, -hx + 0.5, y0, hz + e), at(b, hx - 0.5, y0, hz + e), at(b, hx - 0.5, y1, hz + e), at(b, -hx + 0.5, y1, hz + e), N.warm, 1.1, 1.3, seed + fl + 0.5);
-          if (low) continue;
           windows(kit, at(b, -hx - e, y0, -hz + 0.5), at(b, -hx - e, y0, hz - 0.5), at(b, -hx - e, y1, hz - 0.5), at(b, -hx - e, y1, -hz + 0.5), N.warm, 1.1, 1.3, seed + fl + 0.25);
           windows(kit, at(b, hx + e, y0, -hz + 0.5), at(b, hx + e, y0, hz - 0.5), at(b, hx + e, y1, hz - 0.5), at(b, hx + e, y1, -hz + 0.5), N.warm, 1.1, 1.3, seed + fl + 0.75);
         }

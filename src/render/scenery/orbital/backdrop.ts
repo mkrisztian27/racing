@@ -188,7 +188,7 @@ export function buildBackdrop(kit: Kit, group: Group, docked: readonly Docked[])
   const toStation = norm(sub(mid, centre));
   // Only the cap that faces the station is ever seen, so only that is built, and built finely:
   // the limb is a long smooth curve on the screen.
-  const around = low ? 72 : quality === 'medium' ? 96 : 128;
+  const around = low ? 72 : quality === 'medium' ? 88 : 128;
   const cap = new SphereGeometry(radius, around, low ? 14 : 22, 0, Math.PI * 2, 0, 1.3);
   cap.deleteAttribute('uv');
   const centre3 = new Vector3(centre[0], centre[1], centre[2]);
@@ -277,7 +277,7 @@ export function buildBackdrop(kit: Kit, group: Group, docked: readonly Docked[])
   }
 
   // ---- ships ----------------------------------------------------------------------------------
-  const sides = low ? 8 : quality === 'medium' ? 10 : 12;
+  const sides = low ? 6 : quality === 'medium' ? 10 : 12;
   const material = shipMaterial(fx);
   const fleets: Fleet[] = [];
   const fleet = (name: string, model: BufferGeometry, flights: Flight[]): void => {
@@ -310,7 +310,7 @@ export function buildBackdrop(kit: Kit, group: Group, docked: readonly Docked[])
     return true;
   };
   const haulers: Flight[] = [];
-  const want = low ? 3 : Math.round(10 * kit.density);
+  const want = low ? 2 : quality === 'high' ? 13 : 7;
   for (let i = 0; i < want * 3 && haulers.length < want; i++) {
     const f = orbit(rng.range(230, 600), rng.range(0.8, 2.2), rng.range(0.004, 0.009));
     // quantised so the wrapped clock closes every loop
@@ -391,7 +391,7 @@ export function buildBackdrop(kit: Kit, group: Group, docked: readonly Docked[])
 
   // ---- worker drones: they hover round the big structures, well away from the road -------------
   const drones: Flight[] = [];
-  const wantD = low ? 6 : Math.round(20 * kit.density);
+  const wantD = low ? 6 : quality === 'high' ? 26 : 14;
   for (let i = 0; i < wantD * 8 && drones.length < wantD; i++) {
     const k = rng.int(track.main.n);
     const road: V = [track.main.pos[k * 3]!, track.main.pos[k * 3 + 1]!, track.main.pos[k * 3 + 2]!];

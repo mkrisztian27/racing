@@ -14,7 +14,7 @@ import type { Scenery, SceneryContext } from '../types';
 import { buildBackdrop, type Docked } from './backdrop';
 import { cargoCrane, cargoFloor, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
 import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
-import { outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
+import { holoSigns, outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
 import { at, moved, vec } from './geo';
 import { airlockFrame, hangarBay, startGantry } from './hangar';
 import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
@@ -169,6 +169,7 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   outliers(kit, docked);
   const sTubeOut = tagS(track, 'tubeOut');
   roadsideScatter(kit, deck, sCargo !== null && sTubeOut !== null ? [sCargo, sTubeOut] : null);
+  holoSigns(kit);
   const backdrop = buildBackdrop(kit, group, docked);
 
   // ---- meshes ------------------------------------------------------------------------------
@@ -248,12 +249,15 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
       setLamps(time);
     },
     dispose() {
+      // the fleets share one material: each is freed once
+      const used = new Set<Material>();
       group.traverse((o) => {
         if (!(o instanceof Mesh || o instanceof Points || o instanceof LineSegments)) return;
         o.geometry.dispose();
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) used.add(m);
         if (o instanceof InstancedMesh) o.dispose();
       });
+      for (const m of used) m.dispose();
       group.clear();
     },
   };

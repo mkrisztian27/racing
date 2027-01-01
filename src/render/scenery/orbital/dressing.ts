@@ -264,7 +264,8 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
       const head = mad(foot, t1.y, 40);
       lit.truss(foot, head, 3.2, 10, C.steel, t1.x, quality === 'low' ? 2 : 4);
       const aim = norm(add(mul(t1.x, -0.5), add(mul(t1.y, 0.75), mul(t1.z, 0.3))));
-      lit.cyl(head, mad(head, aim, 5.5), 1.2, 13, 14, C.white, false);
+      const bowlX = norm(cross(aim, t1.z));
+      lit.lathe({ o: head, x: bowlX, y: aim, z: norm(cross(bowlX, aim)) }, [[1.2, 0], [5, 0.8], [9, 2.4], [12, 4.6], [13, 5.6], [12.6, 5.7], [8.8, 3], [4.8, 1.5], [0.02, 1.2]], quality === 'low' ? 12 : 20, C.white, { foot: 0.8 });
       lit.beam(mad(head, aim, 1), mad(head, aim, 9), 0.4, C.mid);
       neon.box({ o: mad(head, aim, 9), x: t1.x, y: t1.y, z: t1.z }, -0.6, 0.6, -0.6, 0.6, -0.6, 0.6, N.orange);
       lit.truss(mad(foot, t1.y, 14), at(t1, -12, -6, 2), 2, 8, C.steel, t1.y, 2);
@@ -289,16 +290,23 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
   const hair = frameAt('hairpin');
   if (hair) {
     for (const [dx, dz, r] of [[-30, -16, 8], [-36, 6, 10], [-28, 26, 7]] as const) {
-      const c = at(hair, dx, r + 5, dz);
-      if (!clear(c, r + 8)) continue;
-      const ball: Basis = { o: c, x: hair.x, y: hair.y, z: hair.z };
-      // a chunky tank: a drum with tapered ends on a lattice leg
-      lit.cyl(at(ball, 0, -r, 0), at(ball, 0, -r * 0.55, 0), r * 0.5, r, 12, C.steel, true, hair.x);
-      lit.cyl(at(ball, 0, -r * 0.55, 0), at(ball, 0, r * 0.55, 0), r, r, 12, C.white, false, hair.x);
-      lit.cyl(at(ball, 0, r * 0.55, 0), at(ball, 0, r, 0), r, r * 0.5, 12, C.steel, true, hair.x);
-      neon.cyl(at(ball, 0, -0.5, 0), at(ball, 0, 0.5, 0), r + 0.05, r + 0.05, 10, N.orange, false, hair.x);
-      lit.truss(at(ball, 0, -r, 0), at(ball, 0, -r - 18, 0), 2.4, 5, C.steel, hair.x, 2);
-      neon.box(moved(ball, 0, r, 0), -0.4, 0.4, 0, 0.8, -0.4, 0.4, N.red);
+      if (!clear(at(hair, dx, r + 5, dz), r + 8)) continue;
+      // a habitat pod: a rounded drum with decks of lit windows, a glowing waist and a docking
+      // collar, on a lattice leg down to the hull
+      const ball: Basis = { o: at(hair, dx, 5, dz), x: hair.x, y: hair.y, z: hair.z };
+      const sides = quality === 'low' ? 10 : quality === 'medium' ? 14 : 18;
+      lit.lathe(ball, [[0.02, 0], [r * 0.5, r * 0.06], [r * 0.86, r * 0.3], [r, r * 0.6], [r, r * 1.4], [r * 0.86, r * 1.7], [r * 0.5, r * 1.94], [0.02, r * 2]], sides, C.white, { foot: 0.6, tones: [C.mid, C.mid, C.steel, C.white, C.white, C.white, C.steel, C.orange] });
+      for (let k = 0; k < sides; k++) {
+        const a0 = (k / sides) * Math.PI * 2;
+        const a1 = ((k + 1) / sides) * Math.PI * 2;
+        const q = (a: number, y: number): V => at(ball, Math.cos(a) * (r + 0.1), y, Math.sin(a) * (r + 0.1));
+        for (const [y0, y1] of [[r * 0.68, r * 0.92], [r * 1.1, r * 1.34]] as const) windows(kit, q(a1, y0), q(a0, y0), q(a0, y1), q(a1, y1), shade(N.warm, 0.8), 1.6, y1 - y0, dx + k * 0.01);
+      }
+      withFx(neon, [6, 8, 0.2, 0.5], () => neon.torus(standAt(ball, 0, r, 0), r + 0.12, 0.2, sides, 3, dz > 0 ? N.cyan : N.orange));
+      lit.torus(standAt(ball, 0, r * 1.96, 0), r * 0.34, 0.5, sides, 5, C.orange);
+      lit.truss(at(ball, 0, 0.5, 0), at(ball, 0, -18, 0), 2.4, 5, C.steel, hair.x, 2);
+      neon.ball(standAt(ball, 0, r * 2 + 0.9, 0), 0.5, 5, N.red);
+      halo(kit, at(ball, 0, r * 2 + 0.9, 0), 8, N.red, { always: true, rate: 0.5, phase: dz * 0.01 + 0.5 });
     }
   }
 }
@@ -362,3 +370,40 @@ export function tubeExterior(kit: Kit, s0: number, s1: number): void {
     }
   }
 }
+
+/**
+ * Holographic boards before the bends and the set pieces: arrows made of light, with scan lines,
+ * running towards the way the road turns. Each stands on two posts outside the bend.
+ */
+export function holoSigns(kit: Kit): void {
+  const { lit, field, neon, track } = kit;
+  const f = makeFrame();
+  for (const [name, back] of [['turn1', 10], ['turn2', 4], ['ringApproach', 14], ['jumpRun', 6], ['hull', -22], ['hairpin', 26], ['droneLeg2', 18], ['tubeOut', -6]] as const) {
+    const s = tagS(track, name);
+    if (s === null) continue;
+    track.frameAt(0, s - back, f);
+    track.frameAt(0, s - back + 24, f2);
+    const turn = f.t.x * f2.t.z - f.t.z * f2.t.x + (f.t.y * f2.t.z - f.t.z * f2.t.y) * 0;
+    // which way the road bends over the next stretch, seen in its own frame
+    const bend = (f2.t.x - f.t.x) * f.r.x + (f2.t.y - f.t.y) * f.r.y + (f2.t.z - f.t.z) * f.r.z;
+    const side = Math.abs(bend) < 0.05 ? (turn > 0 ? -1 : 1) : bend > 0 ? -1 : 1;
+    const place = placeAt(track, 0, s - back);
+    const b: Basis = { o: vec(place.pos), x: vec(place.right), y: vec(place.up), z: vec(place.fwd) };
+    const x0 = side * (f.halfWidth + (side < 0 ? f.shoulderL : f.shoulderR) + 2.4);
+    const x1 = x0 + side * 4.6;
+    if (clearance(kit, at(b, (x0 + x1) / 2, 2, 0), 12, 6) < 1.8 || clearance(kit, at(b, x1, 2, 0), 12, 6) < 1.8) continue;
+    const foot = Math.min(6, Math.max(0.5, deckHeight(kit, at(b, x0, 0, 0))));
+    for (const x of [x0, x1]) {
+      lit.cyl(at(b, x, -foot, 0), at(b, x, 5.9, 0), 0.14, 0.1, 5, C.steel, false);
+      lit.rbox(standAt(b, x, -foot, 0), -0.4, 0.4, 0, 0.3, -0.4, 0.4, 0.1, C.dark);
+      neon.ball(standAt(b, x, 6.0, 0), 0.16, 4, N.cyan);
+    }
+    const tint = Math.abs(bend) < 0.05 ? N.green : side < 0 ? N.orange : N.cyan;
+    // arrows run from the outside of the bend towards the inside (straight up where the road runs straight)
+    withFx(field, [2, 1, 14, 0], () => {
+      if (Math.abs(bend) < 0.05) field.quad(at(b, x0, 3.2, 0), at(b, x1, 3.2, 0), at(b, x1, 5.7, 0), at(b, x0, 5.7, 0), shade(tint, 0.8));
+      else field.quad(at(b, x1, 3.2, 0), at(b, x1, 5.7, 0), at(b, x0, 5.7, 0), at(b, x0, 3.2, 0), shade(tint, 0.8));
+    });
+  }
+}
+const f2 = makeFrame();

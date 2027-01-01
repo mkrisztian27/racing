@@ -259,7 +259,7 @@ export function buildOuterHull(kit: Kit, s0: number, s1: number): void {
     // fittings on the plating beside the road, all of them below the road surface: hatches with
     // handrails, thruster quads that puff, antennas, a radar, pipes running along the hull
     if ((row - k0) % (STEP * 2) === STEP && kit.quality !== 'low') {
-      for (const side of [-1, 1]) {
+      for (const side of kit.quality === 'medium' ? [(row / STEP) % 4 < 2 ? -1 : 1] : [-1, 1]) {
         const i = sampleOf(rb, row);
         const o = lerp(point(row, side, 2), point(row, side, 3), rng.range(0.25, 0.8));
         const along = ribbonAxis(rb, rb.tan, row);
