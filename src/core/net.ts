@@ -65,7 +65,16 @@ export type TransportErrorKind =
   /** The room exists but a direct connection could not be made (network blocks it). */
   | 'unreachable'
   | 'timeout'
-  | 'closed';
+  | 'closed'
+  /** The multiplayer code itself could not be fetched: this page is older than the site. Reload. */
+  | 'load-failed'
+  /** This device has no network connection at all. */
+  | 'offline'
+  /** This browser cannot make direct connections to other browsers. */
+  | 'unsupported';
+
+/** The sentence for 'load-failed'. Screens that show it offer a Reload button next to it. */
+export const RELOAD_TO_PLAY = 'The game was updated. Reload the page to play with friends.';
 
 export class TransportError extends Error {
   readonly kind: TransportErrorKind;

@@ -33,16 +33,45 @@ const FRESH_CODE_ATTEMPTS = 5;
 /** The broker answers in under a second when it is reachable at all. */
 const BROKER_OPEN_TIMEOUT_MS = 10_000;
 
+/** Long enough for the file on a weak phone connection, short enough that "Opening a room…" ends. */
+const LOAD_TIMEOUT_MS = 10_000;
+
 let peerJs: Promise<typeof import('peerjs')> | null = null;
+
+/** The browser itself says there is no network (it is never wrong about that, only about the opposite). */
+function deviceOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
 
 /** PeerJS is loaded on first use, so someone who only plays alone never downloads it. */
 async function loadPeerJs(): Promise<PeerClass> {
-  peerJs ??= import('peerjs');
+  const loading = (peerJs ??= import('peerjs'));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooSlow = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new TransportError(
+            deviceOffline() ? 'offline' : 'signaling',
+            'The multiplayer code took too long to load.',
+          ),
+        ),
+      LOAD_TIMEOUT_MS,
+    );
+  });
   try {
-    return (await peerJs).Peer;
-  } catch {
-    peerJs = null; // let the next attempt try the download again
-    throw new TransportError('signaling', 'The multiplayer code could not be loaded.');
+    return (await Promise.race([loading, tooSlow])).Peer;
+  } catch (error) {
+    if (peerJs === loading) peerJs = null; // let the next attempt try the download again
+    if (error instanceof TransportError) throw error;
+    // Online and the file is not there: the site has been updated since this page was opened, and
+    // the file this page asks for is gone. Only a reload helps.
+    throw new TransportError(
+      deviceOffline() ? 'offline' : 'load-failed',
+      'The multiplayer code could not be loaded.',
+    );
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -52,6 +81,7 @@ export function errorKindFor(peerErrorType: string): TransportErrorKind {
     case 'peer-unavailable':
       return 'room-not-found';
     case 'browser-incompatible':
+      return 'unsupported';
     case 'webrtc':
       return 'unreachable';
     case 'unavailable-id':
@@ -63,7 +93,12 @@ export function errorKindFor(peerErrorType: string): TransportErrorKind {
 }
 
 function toTransportError(error: AnyPeerError): TransportError {
-  return new TransportError(errorKindFor(error.type), error.message || String(error.type));
+  const kind = errorKindFor(error.type);
+  // The matchmaking service cannot be reached and the device says why.
+  return new TransportError(
+    kind === 'signaling' && deviceOffline() ? 'offline' : kind,
+    error.message || String(error.type),
+  );
 }
 
 function peerOptions(net: typeof NET): PeerOptions {

@@ -55,6 +55,11 @@ describe('wording', () => {
     expect(connectErrorMessage(new TransportError('room-not-found', 'x'))).toMatch(/could not be found/);
     expect(connectErrorMessage(new TransportError('unreachable', 'x'))).toMatch(/network/);
     expect(connectErrorMessage(new TransportError('timeout', 'x'))).toMatch(/did not answer/);
+    expect(connectErrorMessage(new TransportError('load-failed', 'x'))).toBe(
+      'The game was updated. Reload the page to play with friends.',
+    );
+    expect(connectErrorMessage(new TransportError('offline', 'x'))).toMatch(/offline/);
+    expect(connectErrorMessage(new TransportError('unsupported', 'x'))).toMatch(/browser cannot/);
     expect(connectErrorMessage({ reason: 'full' })).toBe('That race is full.');
     expect(connectErrorMessage({ reason: 'version' })).toMatch(/reload/);
     for (const kind of ['signaling', 'room-not-found', 'unreachable', 'timeout', 'closed'] as const) {

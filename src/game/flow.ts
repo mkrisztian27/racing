@@ -1,6 +1,13 @@
 /** Small pure rules of the screen flow (design §5.1): which screen a room phase means, and wording. */
 import type { Screen } from '@/core/app';
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, TransportError, type LobbyState, type RoomPhase } from '@/core/net';
+import {
+  RELOAD_TO_PLAY,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  TransportError,
+  type LobbyState,
+  type RoomPhase,
+} from '@/core/net';
 import type { PilotId } from '@/core/types';
 
 export type Mode = 'solo' | 'host' | 'guest';
@@ -52,6 +59,12 @@ export function connectErrorMessage(error: unknown): string {
         return 'The host did not answer - try again.';
       case 'closed':
         return 'That race has ended.';
+      case 'load-failed':
+        return RELOAD_TO_PLAY;
+      case 'offline':
+        return 'This device is offline - check the connection and try again.';
+      case 'unsupported':
+        return 'This browser cannot connect to other players - open the link in Chrome, Safari, Firefox or Edge.';
       case 'signaling':
         return CONNECT_FAILED;
     }

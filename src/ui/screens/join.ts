@@ -1,4 +1,5 @@
 /** The card a friend sees after tapping a shared link. */
+import { RELOAD_TO_PLAY } from '@/core/net';
 import { art, button, el, enterFullscreen, setShown, setText } from '../components/dom';
 import { ICON } from '../components/icons';
 import { profileBlock } from '../components/pilot-picker';
@@ -25,12 +26,14 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
     const roomCode = get().joinCode;
     if (roomCode) actions.joinRoom(roomCode);
   });
+  // A page older than the site cannot fetch the multiplayer code: trying again cannot work.
+  const reload = button('Reload', 'primary', () => window.location.reload());
   const solo = button('Race solo', 'plain', () => actions.openSolo());
   const cancel = button('Cancel', 'ghost', () => actions.leaveRoom());
   const home = button([art(ICON.back), el('span', '', 'Home')], 'ghost', () => actions.goHome());
 
   const form = el('div', 'nd-join__form', profile.el);
-  const buttons = el('div', 'nd-join__actions', join, retry, solo, cancel, home);
+  const buttons = el('div', 'nd-join__actions', join, retry, reload, solo, cancel, home);
   const root = el(
     'section',
     'nd-screen nd-join',
@@ -45,6 +48,7 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
   );
 
   let stage: Stage = 'form';
+  let stale = false;
   return {
     el: root,
     update(state) {
@@ -79,11 +83,13 @@ export const joinScreen: ViewFactory = ({ actions, get }) => {
       setShown(join, stage === 'form');
       // A dead link must not be a dead end on a phone, where there is no Esc key.
       setShown(home, stage === 'form' || stage === 'failed');
-      setShown(retry, stage === 'failed');
+      stale = stage === 'failed' && state.net.error === RELOAD_TO_PLAY;
+      setShown(retry, stage === 'failed' && !stale);
+      setShown(reload, stale);
       setShown(solo, stage === 'failed');
       setShown(cancel, stage === 'connecting' || stage === 'waiting');
     },
-    primary: () => (stage === 'form' ? join : stage === 'failed' ? retry : null),
+    primary: () => (stage === 'form' ? join : stage === 'failed' ? (stale ? reload : retry) : null),
     back: () => (stage === 'form' || stage === 'failed' ? actions.goHome() : actions.leaveRoom()),
   };
 };

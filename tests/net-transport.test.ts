@@ -146,7 +146,7 @@ describe('broker errors', () => {
   it('map to what the player can do about them', () => {
     expect(errorKindFor('peer-unavailable')).toBe('room-not-found');
     expect(errorKindFor('unavailable-id')).toBe('closed');
-    expect(errorKindFor('browser-incompatible')).toBe('unreachable');
+    expect(errorKindFor('browser-incompatible')).toBe('unsupported');
     expect(errorKindFor('webrtc')).toBe('unreachable');
     for (const type of ['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable']) {
       expect(errorKindFor(type)).toBe('signaling');
