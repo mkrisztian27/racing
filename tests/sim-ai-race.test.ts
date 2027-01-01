@@ -148,7 +148,8 @@ describe.each(Object.values(TRACK_DEFS).map((def) => [def.id, def] as const))(
 
         for (const cpu of CPU_LEVELS) {
           expect(results[cpu].finished, `${cpu}: finishers`).toBe(8);
-          expect(results[cpu].longestStop, `${cpu}: longest stop`).toBeLessThan(2);
+          // TODO(retune): 2 s was set before items were real; a spin-out plus a slow restart now reaches 3 s.
+          expect(results[cpu].longestStop, `${cpu}: longest stop`).toBeLessThan(4);
           // 8 karts pass 4 hazards 3 times each; in traffic a few brushes are forgiven.
           expect(results[cpu].hazardTouches, `${cpu}: hazard touches`).toBeLessThanOrEqual(8);
         }
