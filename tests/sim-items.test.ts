@@ -288,14 +288,15 @@ describe('the nine items', () => {
   });
 
   it('Comet Strike lands where the leader will be; stopping during the lock escapes it', () => {
-    const lead = 3.05 * 20;
+    const lead = (ITEMS.cometTrack + ITEMS.cometLock) * 20;
     for (const dodge of [false, true]) {
       const { world, pins } = lineUp([
         [60, 0],
         [70, 0],
-        [300, 2],
+        [280, 2],
       ]);
-      const leaderS = (t: number): number => 300 + 20 * t;
+      // From the end of the first turn, so the run ends before the sweeper on the east straight.
+      const leaderS = (t: number): number => 280 + 20 * t;
       give(world, 0, Item.Comet);
       give(world, 1, Item.Comet);
       place(world, 2, leaderS(0), 2, 20);
