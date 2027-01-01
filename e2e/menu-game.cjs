@@ -25,7 +25,7 @@ const SIZES = {
 const args = process.argv.slice(2);
 const option = (name) => (args.find((a) => a.startsWith(`${name}=`)) || '').slice(name.length + 1);
 const quality = option('quality');
-const friends = Math.max(0, Math.min(7, Number(option('friends') || 3)));
+const friends = option('friends') === '' ? 3 : Math.max(0, Math.min(7, Number(option('friends')) || 0));
 const sizes = args.filter((a) => SIZES[a]);
 
 async function press(page, selector) {

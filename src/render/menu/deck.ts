@@ -183,7 +183,8 @@ export function buildDeck(quality: Quality, circuit: Circuit): DeckParts {
   }
   s.rbox(legX * 2 + 2.6, 1.05, 1.5, 0.26, { color: '#2f3884', at: [0, by + 0.3, gz], gloss: 0.5 }, 2);
   s.rbox(legX * 2 - 3, 0.3, 1.0, 0.1, { color: STEEL_LIGHT, at: [0, by - 0.4, gz], gloss: 0.5 });
-  s.box(legX * 2 + 1.6, 0.1, 0.1, { color: CYAN, glow: 1, at: [0, by + 0.86, gz + 0.72], shade: false });
+  // a lit edge, not a bright one: on a sideways phone the title lies across the beam
+  s.box(legX * 2 + 1.6, 0.1, 0.1, { color: CYAN, glow: 0.5, at: [0, by + 0.86, gz + 0.72], shade: false });
   // (no neon on the beam's lower edge: on the home screen the top of the title lies across it)
   // the start lights: five pairs of red that come on one by one, then green
   const lampZ = gz + 0.62;

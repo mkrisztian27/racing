@@ -204,9 +204,10 @@ export class MenuStage {
 
     const drone = buildDrone(quality);
     this.geometries.push(drone.geometry);
+    // all of them high enough to cross the band of sky above the menus, never behind the title
     const runs: readonly [P3, P3, number][] = [
       [[-46, 15.5, -30], [60, 19, -44], 2.6],
-      [[40, 7.5, -26], [-52, 10, -36], 1.9],
+      [[44, 14.5, -34], [-52, 17.5, -40], 1.9],
       [[-30, 24, -70], [50, 21, -52], 3.4],
       [[26, 3.5, 9], [-40, 6, -24], 1.5],
     ];
