@@ -9,6 +9,11 @@ post.pulse('hit');                        // one-shots that fade by themselves: 
 post.render(scene, camera, dt);           // instead of gl.render(scene, camera)
 ```
 
+In the game the pipeline is made once by `core/renderer.ts` with `speedLines: false` (the effects
+module draws its own speed lines and its own flash, so `flash` is never pulsed), two samples on a
+desktop's Medium, and the renderer's exposure. If it cannot be built, or throws while drawing,
+the renderer drops it and draws straight to the screen.
+
 ## The chain
 
 1. **Scene** into a linear half-float buffer (8-bit sRGB-encoded where half float cannot be
@@ -41,6 +46,8 @@ last frame drew.
   (set `grade: 0` to compare). Materials with `toneMapped: false` (neon, the sky) now go through
   the tone curve as well, as they already did on High with the stock bloom: neon gets a hot core
   instead of clipping to a flat colour.
+- **A hit** also pulls the glow back by almost half while the colour is drained: the kart flashes
+  white on its own at that moment.
 - **Reduced motion** switches off blur, colour split, speed lines, the flash and the warp
   stretch. Bloom, grade, vignette and dither stay; a hit drains some colour slowly and the warp
   darkens the rim.

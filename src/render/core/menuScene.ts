@@ -1,5 +1,5 @@
 /** Menu backdrop: the chosen pilots idling on a neon launch pad under a slow camera orbit. */
-import { Color, CylinderGeometry, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry, Scene, type PerspectiveCamera } from 'three';
+import { Color, CylinderGeometry, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, RingGeometry, Scene, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { neutralInput } from '@/core/input';
 import type { KartState } from '@/core/sim';
 import type { PilotId, Quality } from '@/core/types';
@@ -8,7 +8,7 @@ import { createKartVisual, type KartVisual } from '../karts';
 import { disposeTree } from './dispose';
 import { PALETTES } from './palette';
 import type { SceneContent } from './raceScene';
-import { createSky } from './sky';
+import { createThemeSky } from '../sky';
 
 export interface MenuEntry {
   pilot: PilotId;
@@ -73,12 +73,15 @@ export function idleKart(entry: MenuEntry, id: number, x: number, z: number): Ka
 
 const PAD_RADIUS = 9;
 
-export function createMenuScene(lineup: readonly MenuEntry[], quality: Quality): SceneContent {
+/** The home screen has a sky of its own: another seed and other gases than Halo Station's. */
+const MENU_SKY_SEED = 0x5eed4e0;
+
+export function createMenuScene(lineup: readonly MenuEntry[], quality: Quality, renderer: WebGLRenderer, reducedMotion: boolean): SceneContent {
   const pal = PALETTES.megacity;
   const scene = new Scene();
-  scene.fog = new FogExp2(pal.fog, 0.012);
-  scene.background = new Color(pal.fog);
-  const sky = createSky({ top: pal.skyTop, horizon: pal.skyHorizon, bottom: pal.skyBottom, stars: 0.8 });
+  const sky = createThemeSky('menu', { quality, renderer, reducedMotion, seed: MENU_SKY_SEED });
+  scene.fog = new FogExp2(sky.horizon, 0.012);
+  scene.background = new Color(sky.horizon);
   const hemi = new HemisphereLight(pal.hemiSky, pal.hemiGround, 1.6);
   const sun = new DirectionalLight(pal.sun, 1.8);
   sun.position.set(0.4, 0.9, 0.5);
@@ -142,6 +145,10 @@ export function createMenuScene(lineup: readonly MenuEntry[], quality: Quality):
       camera.up.set(0, 1, 0);
       camera.lookAt(0, 1, 0);
       sky.follow(camera.position);
+      sky.update(dt);
+    },
+    restore() {
+      sky.repaint();
     },
     dispose() {
       for (const v of visuals) v.dispose();
