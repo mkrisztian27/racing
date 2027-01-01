@@ -1,7 +1,7 @@
 /** What every Halo Station set piece gets: the track, seeded randomness, colours and the shared builders. */
 import type { Vec3 } from '@/core/math';
 import { Rng } from '@/core/rng';
-import { makeFrame, type GateRuntime, type TrackRuntime } from '@/core/track';
+import { makeFrame, type GateRuntime, type RibbonRuntime, type TrackRuntime } from '@/core/track';
 import type { Quality } from '@/core/types';
 import { linear, PALETTES } from '../../core/palette';
 import { NEON_GAIN } from '../../track/ribbonGeometry';
@@ -20,7 +20,7 @@ const pal = PALETTES.orbital;
 
 /** Lit paint. */
 export const C = {
-  white: linear(0xe6edf5),
+  white: linear(0xd3dce8),
   steel: linear(pal.wall),
   mid: linear(0x6f8299),
   dark: linear(0x3a4a60),
@@ -111,6 +111,22 @@ export function basisOf(p: Place, d = 0, h = 0, along = 0): Basis {
   const y = vec(p.up);
   const z = vec(p.fwd);
   return { o: mad(mad(mad(vec(p.pos), x, d), y, h), z, along), x, y, z };
+}
+
+/** Which sample a row number means: rows wrap on a closed ribbon and stop at the end of an open one. */
+export const sampleOf = (rb: RibbonRuntime, row: number): number => (rb.closed ? ((row % rb.n) + rb.n) % rb.n : Math.max(0, Math.min(rb.n - 1, row)));
+
+/** One of a ribbon's frame vectors (`rb.up`, `rb.right`, `rb.tan`) at a sample row. */
+export function ribbonAxis(rb: RibbonRuntime, a: Float32Array, row: number): V {
+  const i = sampleOf(rb, row) * 3;
+  return [a[i]!, a[i + 1]!, a[i + 2]!];
+}
+
+/** pos + right·d + up·h at a sample row of a ribbon. */
+export function ribbonPoint(rb: RibbonRuntime, row: number, d: number, h: number): V {
+  const i = sampleOf(rb, row) * 3;
+  const { pos, right, up } = rb;
+  return [pos[i]! + right[i]! * d + up[i]! * h, pos[i + 1]! + right[i + 1]! * d + up[i + 1]! * h, pos[i + 2]! + right[i + 2]! * d + up[i + 2]! * h];
 }
 
 /** Height of a point above the deck plane. */

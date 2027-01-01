@@ -156,14 +156,15 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
     group.add(mesh);
   });
 
-  // signal lamps: one box each, recoloured when its gates change
+  // signal lamps: one box each, recoloured when its gates change (double-sided, because a road
+  // frame is left-handed and turns the unit box inside out)
   const open = new Color().setRGB(N.green[0], N.green[1], N.green[2]);
   const shut = new Color().setRGB(N.red[0], N.red[1], N.red[2]);
   const lamps = kit.signals;
   const lampState = new Int8Array(lamps.length).fill(-1);
   let lampMesh: InstancedMesh | null = null;
   if (lamps.length > 0) {
-    lampMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), lamps.length);
+    lampMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false, side: DoubleSide }), lamps.length);
     lampMesh.name = 'signal-lamps';
     const m = new Matrix4();
     const x = new Vector3();

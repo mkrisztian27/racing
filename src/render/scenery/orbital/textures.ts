@@ -33,9 +33,9 @@ function makeNoise(rng: Rng): (x: number, y: number, period: number) => number {
 }
 
 type Rgb = readonly [number, number, number];
-const DEEP: Rgb = [14, 52, 132];
-const OCEAN: Rgb = [24, 98, 186];
-const SHALLOW: Rgb = [58, 170, 212];
+const DEEP: Rgb = [18, 74, 176];
+const OCEAN: Rgb = [28, 116, 214];
+const SHALLOW: Rgb = [64, 186, 226];
 const LAND: Rgb = [46, 160, 118];
 const HILLS: Rgb = [112, 198, 112];
 const DUNES: Rgb = [206, 186, 120];
@@ -57,7 +57,7 @@ export function planetTexture(rng: Rng, clouds: boolean): DataTexture {
     for (let x = 0; x < W; x++) {
       const u = x / W;
       const n = noise(u * 6, v * 5, 6) * 0.55 + noise(u * 12, v * 10 + 7, 12) * 0.3 + noise(u * 24, v * 20 + 3, 24) * 0.15;
-      let c: Rgb = n < 0.42 ? DEEP : n < 0.5 ? OCEAN : n < 0.53 ? SHALLOW : n < 0.6 ? LAND : n < 0.66 ? HILLS : DUNES;
+      let c: Rgb = n < 0.4 ? DEEP : n < 0.48 ? OCEAN : n < 0.51 ? SHALLOW : n < 0.58 ? LAND : n < 0.64 ? HILLS : DUNES;
       if (pole + (n - 0.5) * 0.5 > 0.86) c = ICE;
       if (clouds && cloudAmount(noise, u, v) > 0.5) c = CLOUD;
       data.set([c[0], c[1], c[2], 255], (y * W + x) * 4);
@@ -116,7 +116,7 @@ export function rimTexture(): DataTexture {
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const r = Math.hypot(x - (S - 1) / 2, y - (S - 1) / 2) / (S / 2) / RIM_EDGE;
-      const g = r < 1 ? Math.exp((r - 1) * 26) : Math.exp((1 - r) * 16);
+      const g = r < 1 ? Math.exp((r - 1) * 34) : Math.exp((1 - r) * 22);
       data.set([Math.round(70 * g), Math.round(170 * g), Math.round(255 * g), 255], (y * S + x) * 4);
     }
   }

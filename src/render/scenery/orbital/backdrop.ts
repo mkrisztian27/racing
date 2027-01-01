@@ -59,9 +59,9 @@ function merged(parts: BufferGeometry[]): BufferGeometry {
 
 /** A chunky freighter, nose towards +Z, about 40 m long. */
 function freighterModel(): BufferGeometry {
-  const engine = new CylinderGeometry(2.6, 3.4, 5, 8);
+  const engine = new CylinderGeometry(2.4, 3.0, 5, 8);
   engine.rotateX(Math.PI / 2);
-  const flare = new CylinderGeometry(2.1, 2.1, 0.4, 8);
+  const flare = new CylinderGeometry(2.0, 2.0, 0.5, 8);
   flare.rotateX(Math.PI / 2);
   return merged([
     part(new BoxGeometry(9, 6, 26), C.white, 0, 0, 0),
@@ -70,10 +70,11 @@ function freighterModel(): BufferGeometry {
     part(new BoxGeometry(6.2, 1.2, 3), N.cyan, 0, 5, 12.6, true),
     part(new BoxGeometry(9.3, 1.1, 18), C.orange, 0, 1.2, -1),
     part(new BoxGeometry(16, 1, 6), C.steel, 0, 0, -9),
-    part(engine, C.dark, -4.6, 0, -15),
-    part(engine.clone(), C.dark, 4.6, 0, -15),
-    part(flare, N.orange, -4.6, 0, -17.7, true),
-    part(flare.clone(), N.orange, 4.6, 0, -17.7, true),
+    part(new BoxGeometry(11, 5, 4), C.mid, 0, 0, -13.5),
+    part(engine, C.steel, -3.1, 0, -16.5),
+    part(engine.clone(), C.steel, 3.1, 0, -16.5),
+    part(flare, N.orange, -3.1, 0, -19.1, true),
+    part(flare.clone(), N.orange, 3.1, 0, -19.1, true),
     part(new BoxGeometry(0.8, 0.8, 0.8), N.red, 0, 7, -10, true),
   ]);
 }
@@ -122,11 +123,13 @@ export function buildBackdrop(kit: Kit, group: Group, textures: DataTexture[], d
   // Day and night are painted into vertex colours on a sphere that stays put (the lights in the
   // scene follow the camera's up, so a lit material would flicker inside the ring); the planet
   // turns by sliding its texture instead.
+  const tilt = new Quaternion().setFromAxisAngle(v3.set(0.35, 0, 0.94).normalize(), 0.5);
   const normals = sphere.getAttribute('normal');
   const shadeAttr = new Float32Array(normals.count * 3);
   for (let i = 0; i < normals.count; i++) {
-    const d = normals.getX(i) * sunDir[0] + normals.getY(i) * sunDir[1] + normals.getZ(i) * sunDir[2];
-    const k = 0.1 + 0.95 * Math.max(0, Math.min(1, d * 1.6 + 0.35));
+    v3.fromBufferAttribute(normals, i).applyQuaternion(tilt);
+    const d = v3.x * sunDir[0] + v3.y * sunDir[1] + v3.z * sunDir[2];
+    const k = 0.12 + 0.95 * Math.max(0, Math.min(1, d * 1.5 + 0.5));
     shadeAttr.set([k, k, k * 1.04 + 0.03], i * 3);
   }
   sphere.setAttribute('color', new BufferAttribute(shadeAttr, 3));
@@ -136,7 +139,7 @@ export function buildBackdrop(kit: Kit, group: Group, textures: DataTexture[], d
   planet.name = 'planet';
   planet.position.set(centre[0], centre[1], centre[2]);
   // tip the pole away from world up so the cloud bands cross the view at a slant
-  planet.quaternion.setFromAxisAngle(v3.set(0.35, 0, 0.94).normalize(), 0.5);
+  planet.quaternion.copy(tilt);
   planet.updateMatrix();
   planet.matrixAutoUpdate = false;
   group.add(planet);
@@ -161,7 +164,7 @@ export function buildBackdrop(kit: Kit, group: Group, textures: DataTexture[], d
   textures.push(rimMap, glowMap);
   const glowMaterial = (map: DataTexture): MeshBasicMaterial => new MeshBasicMaterial({ map, vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false, side: DoubleSide });
   const rim = new Mesh(new PlaneGeometry(2, 2), glowMaterial(rimMap));
-  rim.geometry.setAttribute('color', new BufferAttribute(new Float32Array(12).fill(1.25), 3));
+  rim.geometry.setAttribute('color', new BufferAttribute(new Float32Array(12).fill(0.95), 3));
   rim.name = 'planet-atmosphere';
   rim.renderOrder = 2;
   rim.frustumCulled = false;
@@ -171,13 +174,18 @@ export function buildBackdrop(kit: Kit, group: Group, textures: DataTexture[], d
   group.add(rim);
 
   // ---- moon ---------------------------------------------------------------------------------
-  const moonGeo = new SphereGeometry(46, 18, 12);
+  const moonGeo = new SphereGeometry(105, 22, 14);
   const mn = moonGeo.getAttribute('normal');
   const moonShade = new Float32Array(mn.count * 3);
   const moonTint = linear(0xb9c4d8);
   for (let i = 0; i < mn.count; i++) {
-    const d = mn.getX(i) * sunDir[0] + mn.getY(i) * sunDir[1] + mn.getZ(i) * sunDir[2];
-    const k = 0.08 + 0.9 * Math.max(0, Math.min(1, d * 2 + 0.2));
+    const nx = mn.getX(i);
+    const ny = mn.getY(i);
+    const nz = mn.getZ(i);
+    const d = nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2];
+    // flat grey "seas" so it reads as a moon and not as a lamp
+    const sea = Math.sin(nx * 6 + 1) * Math.sin(ny * 7 + 2) * Math.sin(nz * 5 + 0.5) > 0.22 ? 0.72 : 1;
+    const k = (0.06 + 0.8 * Math.max(0, Math.min(1, d * 2 + 0.25))) * sea;
     moonShade.set([moonTint[0] * k, moonTint[1] * k, moonTint[2] * k], i * 3);
   }
   moonGeo.setAttribute('color', new BufferAttribute(moonShade, 3));
@@ -200,13 +208,14 @@ export function buildBackdrop(kit: Kit, group: Group, textures: DataTexture[], d
     const p = (x: number, y: number): V => [x * cx - y * sx, x * sx + y * cx, 0];
     flare.quad(p(-w, -h), p(w, -h), p(w, h), p(-w, h), c);
   };
-  streak(150, 150, 0, linear(0xfff4dc, 1.5));
-  streak(60, 60, 0, linear(0xffffff, 2.2));
-  streak(520, 10, 0, linear(0xffc27a, 1.1));
-  streak(300, 7, Math.PI / 2, linear(0x9fd8ff, 0.9));
+  // a tight halo: a wide one would wash the black sky brown
+  streak(95, 95, 0, linear(0xfff4dc, 0.9));
+  streak(48, 48, 0, linear(0xffffff, 2.4));
+  streak(460, 8, 0, linear(0xffc27a, 0.9));
+  streak(260, 6, Math.PI / 2, linear(0x9fd8ff, 0.7));
   if (quality !== 'low') {
-    streak(230, 5, Math.PI / 4, linear(0xffe2b0, 0.6));
-    streak(230, 5, -Math.PI / 4, linear(0xffe2b0, 0.6));
+    streak(200, 4, Math.PI / 4, linear(0xffe2b0, 0.5));
+    streak(200, 4, -Math.PI / 4, linear(0xffe2b0, 0.5));
   }
   const sun = new Mesh(flare.toGeometry(true), glowMaterial(glowMap));
   sun.name = 'sun-flare';

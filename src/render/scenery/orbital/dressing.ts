@@ -2,10 +2,13 @@
 import { makeFrame } from '@/core/track';
 import { scatterAlongRoad } from '../common/placement';
 import { add, at, cross, dot, mad, moved, mul, norm, shade, sub, vec, type Basis, type V } from './geo';
-import { C, N, clearance, deckBasis, deckHeight, isReserved, onDeck, placeAt, tagS, type Kit } from './kit';
+import { C, N, clearance, deckBasis, deckHeight, isReserved, onDeck, placeAt, tagS, DECK_DROP, type Kit } from './kit';
 import { containerStack, stackFits } from './cargo';
 import type { Deck } from './deck';
 import { radiatorBank, solarPanel } from './hull';
+
+/** How far each roadside fitting reaches from the spot it stands on, metres. */
+const FOOTPRINT: Record<string, number> = { vent: 1.9, crates: 2.4, pipes: 2.2, tanks: 4.6, dish: 2.6, fins: 3, mast: 1.3, stack: 4.5 };
 
 /** Small fittings on the deck beside the road. Inside a bend, and close to the road, only low ones. */
 export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | null): void {
@@ -24,7 +27,11 @@ export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | 
     const z = norm(mad(f, up, -dot(f, up)));
     const b: Basis = { o, x: norm(cross(z, up)), y: up, z };
     const inCargo = cargo !== null && spot.ribbon === 0 && spot.s > cargo[0] && spot.s < cargo[1];
-    const kind = low ? rng.pick(['vent', 'crates', 'pipes', 'crates']) : inCargo || spot.ribbon !== 0 ? rng.pick(['stack', 'stack', 'tanks', 'mast']) : rng.pick(['tanks', 'dish', 'fins', 'mast', 'vent', 'pipes']);
+    let kind = low ? rng.pick(['vent', 'crates', 'pipes', 'crates']) : inCargo || spot.ribbon !== 0 ? rng.pick(['stack', 'stack', 'tanks', 'mast']) : rng.pick(['tanks', 'dish', 'fins', 'mast', 'vent', 'pipes']);
+    // each fitting needs its own footprint clear of every road, not just the spot it stands on
+    const room = clearance(kit, mad(o, up, DECK_DROP + 1), 12, 4);
+    if (room < FOOTPRINT[kind]! + 1) kind = 'vent';
+    if (room < FOOTPRINT.vent! + 1) continue;
     if (kind === 'vent') {
       lit.box(b, -1.3, 1.3, 0, 1.0, -1.3, 1.3, C.steel, C.dark);
       neon.quad(at(b, -0.9, 1.02, -0.9), at(b, 0.9, 1.02, -0.9), at(b, 0.9, 1.02, 0.9), at(b, -0.9, 1.02, 0.9), N.orange);
@@ -37,7 +44,7 @@ export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | 
         lit.box(b, x - 0.6, x + 0.6, 0, h, zc - 0.6, zc + 0.6, rng.pick([C.orange, C.teal, C.white, C.mid]));
       }
     } else if (kind === 'pipes') {
-      const l = rng.range(4, 7);
+      const l = Math.min(rng.range(4, 7), room * 1.4);
       for (const x of [-0.5, 0.5]) lit.cyl(at(b, x, 0.7, -l), at(b, x, 0.7, l), 0.34, 0.34, 6, x < 0 ? C.white : C.orange, true, up);
       for (const zc of [-l * 0.7, 0, l * 0.7]) lit.box(b, -1, 1, 0, 0.5, zc - 0.2, zc + 0.2, C.dark);
     } else if (kind === 'tanks') {
@@ -159,7 +166,7 @@ export function stationCore(kit: Kit): void {
       lit.cyl(from, to, 2.1, 2.1, 8, C.white, true, b.y);
       for (let m = 6; m < reach - 2; m += 12) {
         lit.cyl(mad(from, dir, m), mad(from, dir, m + 1.2), 2.5, 2.5, 8, C.mid, false, b.y);
-        neon.cyl(mad(from, dir, m + 4), mad(from, dir, m + 6.5), 2.14, 2.14, 8, N.warm, false, b.y);
+        neon.cyl(mad(from, dir, m + 4), mad(from, dir, m + 6.5), 2.14, 2.14, 8, shade(N.warm, 0.6), false, b.y);
       }
       lit.truss(mad(to, b.y, -2), mad(to, b.y, -16), 2, 5, C.steel, dir, 2);
     }
@@ -241,9 +248,10 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
       const c = at(hair, dx, r + 5, dz);
       if (!clear(c, r + 8)) continue;
       const ball: Basis = { o: c, x: hair.x, y: hair.y, z: hair.z };
-      // a faceted tank: two tapered halves on a lattice leg
-      lit.cyl(at(ball, 0, -r, 0), c, r * 0.35, r, 10, C.white, true, hair.x);
-      lit.cyl(c, at(ball, 0, r, 0), r, r * 0.35, 10, shade(C.white, 0.92), true, hair.x);
+      // a chunky tank: a drum with tapered ends on a lattice leg
+      lit.cyl(at(ball, 0, -r, 0), at(ball, 0, -r * 0.55, 0), r * 0.5, r, 12, C.steel, true, hair.x);
+      lit.cyl(at(ball, 0, -r * 0.55, 0), at(ball, 0, r * 0.55, 0), r, r, 12, C.white, false, hair.x);
+      lit.cyl(at(ball, 0, r * 0.55, 0), at(ball, 0, r, 0), r, r * 0.5, 12, C.steel, true, hair.x);
       neon.cyl(at(ball, 0, -0.5, 0), at(ball, 0, 0.5, 0), r + 0.05, r + 0.05, 10, N.orange, false, hair.x);
       lit.truss(at(ball, 0, -r, 0), at(ball, 0, -r - 18, 0), 2.4, 5, C.steel, hair.x, 2);
       neon.box(moved(ball, 0, r, 0), -0.4, 0.4, 0, 0.8, -0.4, 0.4, N.red);

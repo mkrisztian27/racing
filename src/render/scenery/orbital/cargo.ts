@@ -2,7 +2,7 @@
 import { SURF_TUNNEL, type GateRuntime, type RibbonRuntime } from '@/core/track';
 import type { Rng } from '@/core/rng';
 import { at, moved, shade, type Basis, type V } from './geo';
-import { C, N, clearance, deckBasis, glyphs, DECK_DROP, type Kit, type Place } from './kit';
+import { C, N, basisOf, clearance, deckBasis, glyphs, ribbonAxis, ribbonPoint, DECK_DROP, type Kit, type Place } from './kit';
 
 const PAINTS = [C.white, C.mid, C.orange, C.teal, C.steel, C.dark];
 
@@ -34,20 +34,34 @@ export function stackFits(kit: Kit, b: Basis, cols: number, rows: number, margin
   return true;
 }
 
-/** A gantry crane: two open A-frames, a lattice girder and a container on the hook. All thin members. */
+/**
+ * A gantry crane: two open A-frames, a lattice girder and a container on the hook. All thin
+ * members. It turns and narrows itself to fit the room between the roads around it, and is left
+ * out when there is none.
+ */
 export function cargoCrane(kit: Kit, place: Place, rng: Rng): void {
   const { lit, neon } = kit;
-  const b = deckBasis(kit, place);
+  const stand = deckBasis(kit, place);
+  const room = (dir: V): number => {
+    let r = 0;
+    while (r < 14 && [-1, 1].every((e) => clearance(kit, [stand.o[0] + dir[0] * e * (r + 1), stand.o[1] + dir[1] * e * (r + 1) + 3, stand.o[2] + dir[2] * e * (r + 1)], 30, 8) > 3.5)) r += 1;
+    return r;
+  };
+  const alongX = room(stand.x);
+  const alongZ = room(stand.z);
+  const b: Basis = alongX >= alongZ ? stand : { o: stand.o, x: stand.z, y: stand.y, z: stand.x };
+  const span = Math.min(8.5, Math.max(alongX, alongZ) - 1.5);
+  const depth = Math.min(3, Math.min(alongX, alongZ) - 0.5);
+  if (span < 4 || depth < 1.2) return;
   const H = 15;
-  const span = 8.5;
   for (const side of [-1, 1]) {
     const x = side * span;
-    for (const z of [-3, 3]) lit.beam(at(b, x, 0, z), at(b, x, H, 0), 0.55, C.orange, b.x);
-    lit.beam(at(b, x, 0, -3), at(b, x, 0, 3), 0.7, C.dark, b.y);
-    lit.beam(at(b, x, H * 0.45, -1.65), at(b, x, H * 0.45, 1.65), 0.4, C.orange, b.y);
+    for (const z of [-depth, depth]) lit.beam(at(b, x, 0, z), at(b, x, H, 0), 0.55, C.orange, b.x);
+    lit.beam(at(b, x, 0, -depth), at(b, x, 0, depth), 0.7, C.dark, b.y);
+    lit.beam(at(b, x, H * 0.45, -depth * 0.55), at(b, x, H * 0.45, depth * 0.55), 0.4, C.orange, b.y);
     neon.box(moved(b, x, H + 0.9, 0), -0.35, 0.35, 0, 0.7, -0.35, 0.35, N.red);
   }
-  lit.truss(at(b, -span - 3, H, 0), at(b, span + 3, H, 0), 1.5, 10, C.orange, b.y, kit.quality === 'low' ? 2 : 4);
+  lit.truss(at(b, -span - 1.5, H, 0), at(b, span + 1.5, H, 0), 1.5, 10, C.orange, b.y, kit.quality === 'low' ? 2 : 4);
   const tx = rng.range(-span * 0.5, span * 0.5);
   lit.box(b, tx - 1.2, tx + 1.2, H - 1.6, H - 0.8, -1.2, 1.2, C.dark);
   lit.beam(at(b, tx, H - 1.6, 0), at(b, tx, H - 6, 0), 0.12, C.steel);
@@ -63,10 +77,7 @@ export function cargoCrane(kit: Kit, place: Place, rng: Rng): void {
 export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boolean): void {
   const { lit, neon, chase, track } = kit;
   for (const rb of track.ribbons) {
-    const point = (row: number, d: number, h: number): V => {
-      const i = Math.min(rb.n - 1, row) * 3;
-      return [rb.pos[i]! + rb.right[i]! * d + rb.up[i]! * h, rb.pos[i + 1]! + rb.right[i + 1]! * d + rb.up[i + 1]! * h, rb.pos[i + 2]! + rb.right[i + 2]! * d + rb.up[i + 2]! * h];
-    };
+    const point = (row: number, d: number, h: number): V => ribbonPoint(rb, row, d, h);
     const roofed = (row: number): boolean => row >= 0 && row < rb.n && (rb.surface[row]! & SURF_TUNNEL) !== 0;
     for (let row = 0; row < rb.n - 1; row++) {
       if (!roofed(row) || skip(rb.index, row * rb.step)) continue;
@@ -75,7 +86,7 @@ export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boo
       const x1 = hw + 1.5;
       const next = row + 1;
       for (const side of [-1, 1]) {
-        const probe = [point(row, side * (x1 + 0.3), 1, ), point(next, side * (x1 + 0.3), 1), point(row, side * x0, 1)];
+        const probe = [point(row, side * (x1 + 0.3), 1), point(next, side * (x1 + 0.3), 1), point(row, side * x0, 1)];
         if (probe.some((p) => clearance(kit, p, 10, 6) < 0.45)) continue;
         const tone = row % 4 < 2 ? C.white : C.steel;
         lit.quad(point(row, side * x1, -DECK_DROP), point(next, side * x1, -DECK_DROP), point(next, side * x1, 7.8), point(row, side * x1, 7.8), tone);
@@ -87,7 +98,7 @@ export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boo
         }
         // a rib every 8 m, and the end wall of the casing where the roof starts or stops
         if (row % 4 === 0) {
-          const rib: Basis = { o: point(row, 0, 0), x: [rb.right[row * 3]!, rb.right[row * 3 + 1]!, rb.right[row * 3 + 2]!], y: [rb.up[row * 3]!, rb.up[row * 3 + 1]!, rb.up[row * 3 + 2]!], z: [rb.tan[row * 3]!, rb.tan[row * 3 + 1]!, rb.tan[row * 3 + 2]!] };
+          const rib: Basis = { o: point(row, 0, 0), x: ribbonAxis(rb, rb.right, row), y: ribbonAxis(rb, rb.up, row), z: ribbonAxis(rb, rb.tan, row) };
           lit.box(rib, side < 0 ? -x1 - 0.5 : x0, side < 0 ? -x0 : x1 + 0.5, -DECK_DROP, 8.3, -0.4, 0.4, C.mid);
           lit.box(rib, side < 0 ? -x1 - 0.5 : 0, side < 0 ? 0 : x1 + 0.5, 7.8, 8.3, -0.4, 0.4, C.mid);
         }
@@ -108,7 +119,7 @@ export function tunnelCasings(kit: Kit, skip: (ribbon: number, s: number) => boo
  */
 export function doorSignal(kit: Kit, place: Place, gates: GateRuntime[], rng: Rng, away: number): void {
   const { lit, neon } = kit;
-  const post: Basis = { o: [place.pos.x, place.pos.y, place.pos.z], x: [place.right.x, place.right.y, place.right.z], y: [place.up.x, place.up.y, place.up.z], z: [place.fwd.x, place.fwd.y, place.fwd.z] };
+  const post = basisOf(place);
   const top = moved(post, away * 1.1, 0, 0);
   const foot = deckBasis(kit, place, away * 1.1);
   lit.beam(foot.o, at(top, 0, -1.4, 0), 0.45, C.steel, top.x);

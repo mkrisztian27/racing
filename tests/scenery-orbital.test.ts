@@ -1,6 +1,7 @@
-import { InstancedMesh, LineSegments, Mesh, PerspectiveCamera, Points, type Object3D } from 'three';
+import { InstancedMesh, LineSegments, Mesh, PerspectiveCamera, Points, Vector3, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Quality } from '@/core/types';
+import { roadClearance } from '@/render/scenery/common/placement';
 import { findRoadIntrusions } from '@/render/scenery/common/roadcheck';
 import { buildOrbitalScenery } from '@/render/scenery/orbital';
 import { buildTrack } from '@/sim/track/build';
@@ -40,7 +41,45 @@ function firstInstances(root: Object3D): number[] {
   return out;
 }
 
+/**
+ * A denser corridor check than findRoadIntrusions, which only looks at vertices: every triangle of
+ * the static meshes is sampled every two metres or so, so a long girder or a big plate crossing
+ * the road is caught even when none of its corners is inside. Checks the full 7 m of headroom.
+ */
+function denseIntrusions(root: Object3D): string[] {
+  const out: string[] = [];
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const p = new Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!(o instanceof Mesh) || o instanceof InstancedMesh || o.userData.ignoreRoadCheck === true || !o.name.startsWith('station')) return;
+    const position = o.geometry.getAttribute('position');
+    const index = o.geometry.getIndex()!;
+    for (let t = 0; t < index.count && out.length < 12; t += 3) {
+      a.fromBufferAttribute(position, index.getX(t));
+      b.fromBufferAttribute(position, index.getX(t + 1));
+      c.fromBufferAttribute(position, index.getX(t + 2));
+      const n = Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 2));
+      for (let i = 0; i <= n; i++) {
+        for (let j = 0; j <= n - i; j++) {
+          p.set(0, 0, 0).addScaledVector(a, i / n).addScaledVector(b, j / n).addScaledVector(c, (n - i - j) / n);
+          if (roadClearance(track, p.x, p.y, p.z, 7, -0.5) < -0.3) out.push(`${o.name} at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
+        }
+      }
+    }
+  });
+  return out;
+}
+
 describe('Halo Station scenery', () => {
+  it('leaves the whole corridor empty: no plate or girder crosses the road within 7 m of it', () => {
+    const scenery = buildOrbitalScenery({ track, quality: 'high' });
+    expect(denseIntrusions(scenery.group)).toEqual([]);
+    scenery.dispose();
+  });
+
   for (const quality of ['low', 'medium', 'high'] as const) {
     it(`stays inside the ${quality} budget and out of the driving corridor`, () => {
       const scenery = buildOrbitalScenery({ track, quality });

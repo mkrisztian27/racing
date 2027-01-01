@@ -24,30 +24,46 @@ export interface RingShape {
   halfWidth: number;
 }
 
-/** Works the ring out from the road itself; `hint` (the track author's prop) only supplies the width. */
+/**
+ * Works the ring out from the road itself: the axis from how the road's "up" turns, the centre and
+ * radius from three points of the lap inside it. `hint` (the track author's prop) may supply the
+ * centre, the radius and the width of the body.
+ */
 export function ringShape(track: TrackRuntime, sIn: number, sOut: number, hint?: { centre?: V; radius?: number; width?: number }): RingShape {
   const f = makeFrame();
+  const frame = (t: number): { p: V; up: V; fwd: V } => {
+    track.frameAt(0, sIn + (sOut - sIn) * t, f);
+    return { p: vec(f.p), up: vec(f.n), fwd: vec(f.t) };
+  };
+  const a = frame(0.2);
+  const b = frame(0.5);
+  const c = frame(0.8);
+  const axis = norm(cross(a.up, frame(0.45).up));
+  // circumcentre of the three points, in the plane across the axis
+  const u = norm(sub(sub(b.p, a.p), mul(axis, dot(sub(b.p, a.p), axis))));
+  const w = cross(axis, u);
+  const flat = (p: V): [number, number] => [dot(sub(p, a.p), u), dot(sub(p, a.p), w)];
+  const [bx, by] = flat(b.p);
+  const [cx, cy] = flat(c.p);
+  const det = 2 * (bx * cy - by * cx);
+  const ux = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / det;
+  const uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / det;
   track.frameAt(0, sIn, f);
   const pIn = vec(f.p);
-  const upIn = vec(f.n);
   const fwdIn = vec(f.t);
   const halfWidth = f.halfWidth;
-  // the radius is where the "up" lines of two frames a little apart cross
-  track.frameAt(0, sIn + (sOut - sIn) * 0.25, f);
-  const pQ = vec(f.p);
-  const upQ = vec(f.n);
-  const axis = norm(cross(upIn, upQ));
-  const chord = sub(pQ, pIn);
-  const inPlane = sub(chord, mul(axis, dot(chord, axis)));
-  const turn = Math.acos(Math.max(-1, Math.min(1, dot(upIn, upQ))));
-  const radius = hint?.radius ?? Math.hypot(inPlane[0], inPlane[1], inPlane[2]) / (2 * Math.sin(turn / 2));
-  const down = norm(mul(sub(upIn, mul(axis, dot(upIn, axis))), -1));
-  let fwd = norm(cross(axis, down));
-  if (dot(fwd, fwdIn) < 0) fwd = mul(fwd, -1);
   track.frameAt(0, sOut, f);
   const pOut = vec(f.p);
   const mid = mad(pIn, sub(pOut, pIn), 0.5);
-  const centre = hint?.centre ?? mad(mid, down, -radius);
+  const onAxis = mad(mad(a.p, u, ux), w, uy);
+  const centre = hint?.centre ?? mad(onAxis, axis, dot(sub(mid, onAxis), axis));
+  const radius = hint?.radius ?? Math.hypot(ux, uy);
+  // "down" is from the centre to where the lap enters: the road frame there is already leaning
+  // into the climb, so its own up would turn the whole ring by a few degrees
+  const toEntry = sub(pIn, centre);
+  const down = norm(sub(toEntry, mul(axis, dot(toEntry, axis))));
+  let fwd = norm(cross(axis, down));
+  if (dot(fwd, fwdIn) < 0) fwd = mul(fwd, -1);
   return { centre, axis, down, fwd, radius, width: hint?.width ?? Math.abs(dot(sub(pOut, pIn), axis)) + 2 * halfWidth + 8, sIn, sOut, xIn: dot(sub(pIn, centre), axis), xOut: dot(sub(pOut, centre), axis), halfWidth };
 }
 
@@ -72,9 +88,9 @@ export function habitatRing(kit: Kit, ring: RingShape): void {
   const RIM = R - 6;
   const notchHalf = ring.halfWidth + 2.6;
   // the in lane arrives under the segments just before angle 0, the out lane leaves under those after
-  const inNotch = (seg: number, x: number): boolean => seg >= SEG - NOTCH && Math.abs(x - ring.xIn) < notchHalf;
-  const outNotch = (seg: number, x: number): boolean => seg < NOTCH && Math.abs(x - ring.xOut) < notchHalf;
-  const cut = (seg: number, x: number): boolean => inNotch(seg, x) || outNotch(seg, x);
+  // The outer skin lies lower than the floor at the same angle, so it is cut one segment further
+  // to keep 7 m of headroom over the lane.
+  const cut = (seg: number, x: number, extra = 0): boolean => (seg >= SEG - NOTCH - extra && Math.abs(x - ring.xIn) < notchHalf) || (seg < NOTCH + extra && Math.abs(x - ring.xOut) < notchHalf);
   const bounds = [...new Set([-W, -W + 1.6, ring.xIn - notchHalf, ring.xIn + notchHalf, ring.xOut - notchHalf, ring.xOut + notchHalf, W - 1.6, W].map((v) => Math.max(-W, Math.min(W, v))))].sort((a, b) => a - b);
   // the road's right-hand side at the entry decides which rim glows orange, as on the road walls
   const rightSign = Math.sign(dot(vec(placeAt(kit.track, 0, ring.sIn).right), axis)) || 1;
@@ -84,12 +100,12 @@ export function habitatRing(kit: Kit, ring: RingShape): void {
     for (let k = 0; k < bounds.length - 1; k++) {
       const x0 = bounds[k]!;
       const x1 = bounds[k + 1]!;
-      if (cut(seg, (x0 + x1) / 2)) continue;
       const walkway = k === 0 || k === bounds.length - 2;
       const tone = walkway ? C.mid : (seg + k) % 2 === 0 ? C.deckB : C.deckC;
-      lit.quad(P(seg, x0, FLOOR), P(seg, x1, FLOOR), P(seg + 1, x1, FLOOR), P(seg + 1, x0, FLOOR), rng.chance(0.1) ? shade(tone, 1.25) : tone);
+      const floorTone = rng.chance(0.1) ? shade(tone, 1.25) : tone;
       const skin = rng.chance(0.18) ? C.mid : rng.chance(0.5) ? C.white : C.steel;
-      lit.quad(P(seg, x0, SKIN), P(seg + 1, x0, SKIN), P(seg + 1, x1, SKIN), P(seg, x1, SKIN), skin);
+      if (!cut(seg, (x0 + x1) / 2)) lit.quad(P(seg, x0, FLOOR), P(seg, x1, FLOOR), P(seg + 1, x1, FLOOR), P(seg + 1, x0, FLOOR), floorTone);
+      if (!cut(seg, (x0 + x1) / 2, 1)) lit.quad(P(seg, x0, SKIN), P(seg + 1, x0, SKIN), P(seg + 1, x1, SKIN), P(seg, x1, SKIN), skin);
     }
     for (const side of [-1, 1]) {
       const x = side * W;
@@ -101,7 +117,8 @@ export function habitatRing(kit: Kit, ring: RingShape): void {
       if (seg % 3 !== 0 && (quality !== 'low' || seg % 2 === 0)) {
         const a0 = seg + 0.18;
         const a1 = seg + 0.82;
-        const tint = rng.chance(0.3) ? N.cyan : N.warm;
+        // big panes: kept under the bloom threshold, or the whole rim wall turns into a lamp
+        const tint = shade(rng.chance(0.3) ? N.cyan : N.warm, 0.55);
         for (const off of [-0.07, 0.07]) neon.quad(P(a0, x + off, R - 2.2), P(a1, x + off, R - 2.2), P(a1, x + off, R - 4.2), P(a0, x + off, R - 4.2), tint);
       }
       // lines of light round the floor; the road covers them wherever it passes over
@@ -124,18 +141,19 @@ export function habitatRing(kit: Kit, ring: RingShape): void {
   }
 
   // the cut edges of the two notches: walls through the ring's body and a glowing outline
-  for (const [x, first, last] of [[ring.xIn, SEG - NOTCH, SEG], [ring.xOut, 0, NOTCH]] as const) {
-    const endSeg = first === 0 ? last : first;
+  for (const [x, first, last, dir] of [[ring.xIn, SEG - NOTCH, SEG, -1], [ring.xOut, 0, NOTCH, 1]] as const) {
+    const endSeg = dir > 0 ? last : first;
     for (const side of [-1, 1]) {
       const xe = x + side * notchHalf;
       for (let seg = first; seg < last; seg++) {
         lit.quad(P(seg, xe, FLOOR), P(seg + 1, xe, FLOOR), P(seg + 1, xe, SKIN), P(seg, xe, SKIN), C.dark);
         neon.quad(P(seg, xe, LINE), P(seg + 1, xe, LINE), P(seg + 1, xe + side * 0.5, LINE), P(seg, xe + side * 0.5, LINE), glowAt(x));
       }
+      lit.tri(P(endSeg, xe, FLOOR), P(endSeg, xe, SKIN), P(endSeg + dir, xe, SKIN), C.dark);
     }
-    lit.quad(P(endSeg, x - notchHalf, FLOOR), P(endSeg, x + notchHalf, FLOOR), P(endSeg, x + notchHalf, SKIN), P(endSeg, x - notchHalf, SKIN), C.dark);
-    const e = first === 0 ? 0.1 : -0.1;
-    neon.quad(P(endSeg, x - notchHalf, LINE), P(endSeg, x + notchHalf, LINE), P(endSeg + e, x + notchHalf, LINE), P(endSeg + e, x - notchHalf, LINE), N.white);
+    // the end of the notch slants from the floor's edge out to the skin's, which is cut further
+    lit.quad(P(endSeg, x - notchHalf, FLOOR), P(endSeg, x + notchHalf, FLOOR), P(endSeg + dir, x + notchHalf, SKIN), P(endSeg + dir, x - notchHalf, SKIN), C.dark);
+    neon.quad(P(endSeg, x - notchHalf, LINE), P(endSeg, x + notchHalf, LINE), P(endSeg + dir * 0.1, x + notchHalf, LINE), P(endSeg + dir * 0.1, x - notchHalf, LINE), N.white);
   }
 
   // ribs: pylons on the rim walls and a beam across, well above the road
