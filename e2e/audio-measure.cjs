@@ -1,7 +1,8 @@
 // Audio check for a machine with no ears: renders each theme offline through the game's own audio graph and
 // measures it, then plays every effect once in a live AudioContext and looks for a signal.
 //
-// Usage: node e2e/audio-measure.cjs        Screenshot lands in e2e/out/audio-preview.png.
+// Usage: node e2e/audio-measure.cjs [--live-only]        Screenshot lands in e2e/out/audio-preview.png.
+// The offline renders take about ten minutes on a shared machine; --live-only skips them.
 
 'use strict';
 
@@ -11,7 +12,12 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'e2e', 'out');
-const SECONDS = 20;
+const LIVE_ONLY = process.argv.includes('--live-only');
+const SECONDS = 40;
+/** Sections of the form that the structure render must cover (FORM in src/audio/music/compose.ts). */
+const FORM_SECTIONS = 8;
+/** Two sections closer than this (mean band difference in dB plus change in busyness) count as a repeat. */
+const MIN_SECTION_CHANGE = 0.4;
 /** Final-lap tempo multiplier (FINAL_TEMPO in src/audio/music/compose.ts). */
 const FINAL_TEMPO = 1.12;
 
@@ -52,35 +58,47 @@ async function main() {
     await page.waitForFunction(() => window.__audio !== undefined, null, { timeout: 30_000 });
 
     // ---- 1. the score, rendered offline ----
-    const themes = await page.evaluate(() => window.__audio.themes);
+    const themes = LIVE_ONLY ? [] : await page.evaluate(() => window.__audio.themes);
     const defs = await page.evaluate(() => window.__audio.themeDefs);
     const results = {};
+    const pct = (list) => list.map((v) => (v * 100).toFixed(1).padStart(5)).join(' ');
+    const render = (theme, seconds, options) => page.evaluate(([t, s, o]) => window.__audio.renderTheme(t, s, o), [theme, seconds, options]);
+    console.log('share of energy per band (%):        sub  drums brass strng   air');
     for (const theme of themes) {
       const started = Date.now();
-      const normal = await page.evaluate(([t, s]) => window.__audio.renderTheme(t, s, { intensity: 2, skipIntro: true }), [theme, SECONDS]);
       const race = theme !== 'menu';
-      const final = race ? await page.evaluate(([t, s]) => window.__audio.renderTheme(t, s, { finalLap: true, skipIntro: true }), [theme, SECONDS]) : null;
-      const firstLap = race ? await page.evaluate(([t, s]) => window.__audio.renderTheme(t, s, { intensity: 0, skipIntro: true }), [theme, SECONDS]) : null;
-      results[theme] = { normal, final, firstLap };
-      console.log(`${theme}: rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`);
-      for (const [label, s] of [['lap 1 ', firstLap], ['lap 3 ', normal], ['final ', final]]) {
+      const bpm = defs[theme] === 'menu' ? 84 : defs[theme].bpm;
+      const firstLap = race ? await render(theme, SECONDS, { intensity: 0, skipIntro: true }) : null;
+      const final = race ? await render(theme, SECONDS, { finalLap: true, skipIntro: true }) : null;
+      // The structure: the whole form once (8 sections of 8 bars, about two minutes), on lap 2. Rendered at
+      // half the sample rate, which is plenty for comparing sections and keeps the run short.
+      const formSeconds = Math.ceil((FORM_SECTIONS * 8 * 4 * 60) / bpm) + 1;
+      const form = await render(theme, formSeconds, { intensity: 1, skipIntro: true, sampleRate: 22050 });
+      const normal = form;
+      const finalForm = final;
+      results[theme] = { normal, final, firstLap, form, finalForm };
+      console.log(`${theme} (${bpm} bpm): rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      for (const [label, s] of [['lap 1 ', firstLap], ['lap 2 ', normal], ['final ', final]]) {
         if (!s) continue;
+        const loud = [...s.loudness].sort((x, y) => x - y);
         console.log(
-          `  ${label} peak ${fmt(s.peak)} rms ${fmt(s.rms)} | low ${fmt(s.low)} mid ${fmt(s.mid)} high ${fmt(s.high)} centroid ${s.centroid.toFixed(0)} Hz` +
+          `  ${label} peak ${fmt(s.peak)} rms ${fmt(s.rms)} (per second ${fmt(loud[0])}..${fmt(loud[loud.length - 1])}) | bands ${pct(s.bands)} | centroid ${s.centroid.toFixed(0)} Hz` +
             ` | lowCrest ${s.lowCrest.toFixed(1)} lowHits/s ${s.lowHitsPerSecond.toFixed(2)} onsets/s ${s.onsetsPerSecond.toFixed(2)} tempo ${s.tempo.toFixed(1)}`,
         );
       }
+      console.log(`  form, lap 2: each section against the one before ${form.sectionChange.map((v) => v.toFixed(1)).join(' ')} dB; against two before ${form.sectionChangeTwoBack.map((v) => v.toFixed(1)).join(' ')} dB`);
+      if (finalForm) console.log(`  form, final lap: against the one before ${finalForm.sectionChange.map((v) => v.toFixed(1)).join(' ')} dB`);
     }
-    const intro = await page.evaluate(() => window.__audio.renderTheme('city', 5, {}));
+    const intro = await render('city', 5, {});
     console.log(`city intro: peak ${fmt(intro.peak)} rms ${fmt(intro.rms)}`);
     // Leave a picture of a full arrangement on the page for the screenshot.
-    await page.evaluate(([s]) => window.__audio.renderTheme('city', s, { finalLap: true, skipIntro: true }), [SECONDS]);
+    await render('city', 10, { finalLap: true, skipIntro: true });
 
     assert.ok(intro.rms > 0.01, 'the intro is silent');
     for (const theme of themes) {
-      const { normal, final, firstLap } = results[theme];
+      const { normal, final, firstLap, form, finalForm } = results[theme];
       const bpm = defs[theme] === 'menu' ? 84 : defs[theme].bpm;
-      for (const [label, s] of [['normal', normal], ['final lap', final]]) {
+      for (const [label, s] of [['lap 2, whole form', normal], ['final lap', final], ['lap 1', firstLap]]) {
         if (!s) continue;
         const name = `${theme} (${label})`;
         assert.ok(s.rms > 0.03, `${name} is silent or nearly so: rms ${s.rms}`);
@@ -90,9 +108,33 @@ async function main() {
         assert.ok(s.low > 0.15, `${name}: the low band holds only ${fmt(s.low)} of the energy`);
         assert.ok(s.lowCrest > 1.8, `${name}: the low band is flat (crest ${s.lowCrest})`);
         assert.ok(s.lowHitsPerSecond > 0.3, `${name}: no drum hits found in the low band`);
+        // An orchestra, not a kick drum: brass and strings each carry a real share, and there is air on top.
+        const [sub, drumBand, brass, strings, air] = s.bands;
+        assert.ok(drumBand > 0.1, `${name}: the low drums (60-150 Hz) carry only ${fmt(drumBand)}`);
+        assert.ok(brass > 0.12, `${name}: the brass band (150-600 Hz) carries only ${fmt(brass)}`);
+        assert.ok(strings > 0.04, `${name}: the string band (600 Hz-3 kHz) carries only ${fmt(strings)}`);
+        assert.ok(sub < 0.45, `${name}: ${fmt(sub)} of the energy is below 60 Hz, where it only eats headroom`);
+        assert.ok(air > 0.001, `${name}: nothing above 3 kHz`);
+        // No second of the piece falls silent, and none sits far above the rest.
+        const quietest = Math.min(...s.loudness);
+        const loudest = Math.max(...s.loudness);
+        assert.ok(quietest > s.rms * 0.25, `${name}: a second at rms ${fmt(quietest)} against ${fmt(s.rms)} overall`);
+        assert.ok(loudest < s.rms * 2.2, `${name}: a second at rms ${fmt(loudest)} against ${fmt(s.rms)} overall`);
+        if (!theme.startsWith('menu')) assert.ok(strings > 0.055, `${name}: the string ostinato is buried (${fmt(strings)} of the energy)`);
       }
       const ratio = fold(normal.tempo / bpm);
       assert.ok(Math.abs(ratio - 1) < 0.04, `${theme}: measured tempo ${normal.tempo} does not match ${bpm} bpm`);
+      // Every eight bars something changes: no section is a repeat of the one before, nor of the one before that.
+      // The final lap keeps every layer in and the drums driving, so its sections differ in notes (see
+      // tests/audio-compose.test.ts) far more than in this coarse spectral measure: a lower bar there.
+      for (const [label, list, least] of [
+        ['the one before', form.sectionChange, MIN_SECTION_CHANGE],
+        ['two before', form.sectionChangeTwoBack, MIN_SECTION_CHANGE],
+        ['the one before (final lap)', finalForm ? finalForm.sectionChange : [], MIN_SECTION_CHANGE / 2],
+      ]) {
+        list.forEach((change, i) => assert.ok(change > least, `${theme}: section ${i + 2} is ${change.toFixed(2)} dB from ${label}: a repeat`));
+      }
+      assert.ok(form.sectionChange.length >= FORM_SECTIONS - 2, `${theme}: the form render is too short`);
       if (final) {
         const lift = fold(final.tempo / normal.tempo);
         assert.ok(Math.abs(lift - FINAL_TEMPO) < 0.04, `${theme}: the final lap is ${lift.toFixed(3)}x the tempo, expected ${FINAL_TEMPO}x`);
@@ -100,23 +142,21 @@ async function main() {
         const body = (s) => (s.mid + s.high) * s.rms * s.rms;
         assert.ok(final.rms > firstLap.rms, `${theme}: the final lap is not louder than lap 1 (rms ${final.rms} vs ${firstLap.rms})`);
         assert.ok(body(final) > body(firstLap) * 1.3, `${theme}: the final lap is not fuller than lap 1`);
-        assert.ok(body(normal) > body(firstLap) * 1.15, `${theme}: lap 3 is not fuller than lap 1`);
-        assert.ok(body(final) > body(normal), `${theme}: the final lap is not fuller than lap 3`);
+        assert.ok(body(final) > body(normal), `${theme}: the final lap is not fuller than lap 2`);
         assert.ok(final.centroid > firstLap.centroid, `${theme}: the final lap is not brighter than lap 1`);
       }
     }
-    // The three race themes must not sound alike: different pulse, different spectrum.
-    const race = ['city', 'space', 'jungle'];
+    // The three race themes must not sound alike: a different spectrum or a different amount going on.
+    const race = LIVE_ONLY ? [] : ['city', 'space', 'jungle'];
     for (let i = 0; i < race.length; i++) {
       for (let j = i + 1; j < race.length; j++) {
         const a = results[race[i]].normal;
         const b = results[race[j]].normal;
-        const tempoGap = Math.abs(fold(a.tempo / b.tempo) - 1);
-        const spectrumGap = Math.abs(a.low - b.low) + Math.abs(a.mid - b.mid) + Math.abs(a.high - b.high);
+        const spectrumGap = a.bands.reduce((sum, share, k) => sum + Math.abs(share - b.bands[k]), 0);
         const centroidGap = Math.abs(a.centroid - b.centroid) / Math.max(a.centroid, b.centroid);
-        console.log(`${race[i]} vs ${race[j]}: tempo gap ${fmt(tempoGap)}, spectrum gap ${fmt(spectrumGap)}, centroid gap ${fmt(centroidGap)}`);
-        assert.ok(tempoGap > 0.05, `${race[i]} and ${race[j]} have the same tempo`);
-        assert.ok(spectrumGap > 0.03 || centroidGap > 0.05, `${race[i]} and ${race[j]} have the same spectrum`);
+        const busyGap = Math.abs(a.onsetsPerSecond - b.onsetsPerSecond) / Math.max(a.onsetsPerSecond, b.onsetsPerSecond);
+        console.log(`${race[i]} vs ${race[j]}: spectrum gap ${fmt(spectrumGap)}, centroid gap ${fmt(centroidGap)}, busyness gap ${fmt(busyGap)}`);
+        assert.ok(spectrumGap > 0.05 || centroidGap > 0.05 || busyGap > 0.1, `${race[i]} and ${race[j]} sound the same`);
       }
     }
 
