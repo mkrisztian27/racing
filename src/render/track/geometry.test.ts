@@ -1,15 +1,143 @@
 import { describe, expect, it } from 'vitest';
-import { SURF_GAP } from '@/core/track';
+import { EDGE_JUNCTION, SURF_GAP, SURF_TUNNEL, makeFrame, makeTrackPos, type TrackRuntime } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
 import { TRACK_DEFS } from '@/tracks';
 import { makeTestTrack } from '../../../tools/render-preview/testTrack';
 import { PALETTES } from '../core/palette';
-import { buildTrackGeometry, triangleCount } from './geometry';
+import { buildTrackGeometry, triangleCount, wallMarks } from './geometry';
+import { MeshBuilder } from './meshBuilder';
+import { LOW_WALL_HEIGHT, RibbonReader, WALL_HEIGHT, addRibbon } from './ribbonGeometry';
 import type { MeshData } from './meshBuilder';
 
 const track = buildTrack(makeTestTrack('megacity'));
 const geometry = buildTrackGeometry(track, PALETTES.megacity);
 const meshes = Object.entries(geometry) as [string, MeshData][];
+
+/**
+ * Walks a ribbon in 10 cm steps and compares "the simulation has a floor here" (the nearest
+ * sample is not a gap) with "a road triangle is drawn here". Returns the metres of gap found and
+ * throws on the first place where the picture and the simulation disagree.
+ */
+function roadHoles(t: TrackRuntime, ribbon: number, road: MeshData): number {
+  const rb = t.ribbons[ribbon]!;
+  const covered = new Uint8Array(Math.ceil(rb.length * 10) + 1);
+  for (let i = 0; i < road.indices.length; i += 3) {
+    const ss = [0, 1, 2].map((c) => road.uvs[road.indices[i + c]! * 4 + 1]!);
+    const from = Math.min(...ss);
+    const to = Math.max(...ss);
+    for (let c = Math.ceil(from * 10 - 1e-3); c <= Math.floor(to * 10 + 1e-3); c++) covered[c] = 1;
+  }
+  const f = makeFrame();
+  let holes = 0;
+  for (let c = 1; c < covered.length - 1; c++) {
+    const s = c / 10;
+    // right on a cut either answer is fine
+    const cut = Math.abs((s / rb.step) % 1 - 0.5) < 0.06;
+    const floor = (t.frameAt(ribbon, s, f).surface & SURF_GAP) === 0;
+    if (!floor) holes += 0.1;
+    if (!cut && floor !== (covered[c] === 1)) throw new Error(`${t.def.id} ribbon ${ribbon} s=${s}: floor=${floor} but drawn=${covered[c] === 1}`);
+  }
+  return holes;
+}
+
+describe('real tracks', () => {
+  const reals = Object.values(TRACK_DEFS).map((def) => buildTrack(def));
+
+  it('draws road exactly where the simulation has a floor, to the half step', () => {
+    let gaps = 0;
+    for (const t of reals) {
+      const g = buildTrackGeometry(t, PALETTES[t.def.theme]);
+      gaps += roadHoles(t, 0, g.road);
+    }
+    expect(gaps).toBeGreaterThan(10); // the rooftop jump and the hull jump
+  });
+
+  it('cuts walls where the nearest sample says the edge changes', () => {
+    for (const t of reals) {
+      for (const rb of t.ribbons) {
+        const r = new RibbonReader(rb);
+        const f = makeFrame();
+        for (let k = 0; k < r.spans; k++) {
+          const mid = ((r.x(k) + r.x(k + 1)) / 2) * rb.step;
+          t.frameAt(rb.index, mid, f);
+          expect(r.edgeKind(k, -1), `${t.def.id} ${rb.id} s=${mid}`).toBe(f.edgeL);
+          expect(r.edgeKind(k, 1), `${t.def.id} ${rb.id} s=${mid}`).toBe(f.edgeR);
+          expect(r.surface(k)).toBe(f.surface);
+        }
+      }
+    }
+  });
+
+  it('never stands a shortcut tunnel on the main road', () => {
+    let tunnels = 0;
+    for (const t of reals) {
+      for (const rb of t.ribbons.slice(1)) {
+        const r = new RibbonReader(rb);
+        for (let k = 0; k < r.spans; k++) {
+          if (r.isTunnel(k)) tunnels++;
+          if (r.edgeKind(k, -1) === EDGE_JUNCTION || r.edgeKind(k, 1) === EDGE_JUNCTION) expect(r.isTunnel(k)).toBe(false);
+        }
+        // and as built: nothing of the shortcut rises over the drivable width of the main road
+        const out = { road: new MeshBuilder(), body: new MeshBuilder(), neon: new MeshBuilder(), glass: new MeshBuilder() };
+        addRibbon(rb, PALETTES[t.def.theme], out);
+        const body = out.body.build().positions;
+        const at = makeTrackPos();
+        const f = makeFrame();
+        for (const link of t.main.links) {
+          for (let v = 0; v < body.length; v += 3) {
+            t.locate(0, (link.from + link.to) / 2, { x: body[v]!, y: body[v + 1]!, z: body[v + 2]! }, at, 40);
+            t.frameAt(0, at.s, f);
+            const over = Math.abs(at.d) < f.halfWidth - 0.6 && at.h > 1.4 && at.h < 12;
+            expect(over, `${t.def.id} ${rb.id}: shortcut geometry over the main road at s=${at.s.toFixed(0)} d=${at.d.toFixed(1)} h=${at.h.toFixed(1)}`).toBe(false);
+          }
+        }
+      }
+    }
+    expect(tunnels).toBeGreaterThan(20); // the maintenance tube and the cave are still roofed
+  });
+
+  it('gives every tunnel and glass tube a portal or collar at both ends', () => {
+    for (const t of reals) {
+      for (const rb of t.ribbons) {
+        const r = new RibbonReader(rb);
+        let mouths = 0;
+        for (let k = 0; k < r.spans; k++) {
+          if (r.isTunnel(k) && !r.isTunnel(k - 1)) mouths++;
+          if (r.isTunnel(k) && !r.isTunnel(k + 1)) mouths++;
+        }
+        const flagged = rb.surface.some((v) => (v & SURF_TUNNEL) !== 0);
+        if (flagged) expect(mouths, `${t.def.id} ${rb.id}`).toBe(2);
+        const plain = { road: new MeshBuilder(), body: new MeshBuilder(), neon: new MeshBuilder(), glass: new MeshBuilder() };
+        addRibbon({ ...rb, surface: new Uint8Array(rb.n) }, PALETTES[t.def.theme], plain);
+        const real = { road: new MeshBuilder(), body: new MeshBuilder(), neon: new MeshBuilder(), glass: new MeshBuilder() };
+        addRibbon(rb, PALETTES[t.def.theme], real);
+        if (flagged) expect(real.body.triangleCount).toBeGreaterThan(plain.body.triangleCount + 2 * 36 - 1);
+      }
+    }
+  });
+
+  it('lowers the wall where megacity cross-traffic comes through it', () => {
+    const city = reals.find((t) => t.def.id === 'megacity')!;
+    const marks = wallMarks(city)[0]!;
+    const r = new RibbonReader(city.main, marks);
+    const crossing = city.tags.get('intersection')!.s;
+    let low = 0;
+    for (let k = 0; k < r.spans; k++) {
+      const s = r.s(k);
+      const h = r.wallHeight(k, 1);
+      if (Math.abs(s - crossing) < 5) {
+        expect(h).toBe(LOW_WALL_HEIGHT);
+        expect(r.wallHeight(k, -1)).toBe(LOW_WALL_HEIGHT);
+        low++;
+      } else if (Math.abs(s - crossing) > 14 && city.main.edgeR[r.sampleOf(k)] === 0 && !r.isGap(k)) {
+        expect(h).toBe(WALL_HEIGHT);
+      }
+    }
+    expect(low).toBeGreaterThan(3);
+    // tracks without cross-traffic keep every wall
+    for (const t of reals.filter((x) => x.def.id !== 'megacity')) expect(wallMarks(t).every((m) => m.lowL.every((v) => v === 0) && m.lowR.every((v) => v === 0))).toBe(true);
+  });
+});
 
 describe('track geometry', () => {
   it('has no non-finite vertex and no index out of range', () => {
@@ -26,12 +154,10 @@ describe('track geometry', () => {
 
   it('leaves the road out over a gap', () => {
     const main = track.main;
-    let gapSegments = 0;
-    for (let i = 0; i < main.n; i++) {
-      if (main.surface[i]! & SURF_GAP && main.surface[(i + 1) % main.n]! & SURF_GAP) gapSegments++;
-    }
-    expect(gapSegments).toBeGreaterThan(3);
-    expect(geometry.road.indices.length / 3).toBe((main.n - gapSegments) * 2);
+    let gapSamples = 0;
+    for (let i = 0; i < main.n; i++) if (main.surface[i]! & SURF_GAP) gapSamples++;
+    expect(gapSamples).toBeGreaterThan(3);
+    expect(roadHoles(track, 0, geometry.road)).toBeGreaterThan(gapSamples * main.step - 0.5);
   });
 
   it('follows the track frame: the road faces down at the top of the loop', () => {

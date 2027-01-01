@@ -57,7 +57,7 @@ async function withPreview(body) {
         await context.close();
       }
     };
-    await body({ open });
+    await body({ open, browser });
   } finally {
     if (browser) await browser.close().catch(() => {});
     if (server) await server.close().catch(() => {});

@@ -5,7 +5,7 @@
  */
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { IWorld, KartState } from '@/core/sim';
-import { makeFrame, type Frame } from '@/core/track';
+import { EDGE_WALL, makeFrame, makeTrackPos, type Frame, type TrackPos } from '@/core/track';
 import type { CameraMode } from '@/core/view';
 import type { Pose } from '../core/pose';
 import { BASE_FOV, BOOST_FOV, verticalFovFor } from './fov';
@@ -14,7 +14,16 @@ export const CHASE_BACK = 6.5;
 export const CHASE_UP = 2.6;
 /** Seconds the heading takes to catch up with the kart. */
 export const CHASE_LAG = 0.12;
+/**
+ * Fastest the view swings round, rad/s. Far above any steering, so driving feels the same, but a
+ * kart flung round by a wall or a hit no longer whips the whole picture with it.
+ */
+export const MAX_TURN_RATE = 3.4;
 const LOOK_AHEAD = 8;
+/** The chase camera keeps at least this far above the road under it (dips, the foot of a drop) … */
+export const MIN_CLEARANCE = 1.6;
+/** … and this far inside a wall, which may be the shell of a tunnel or of the glass tube. */
+export const WALL_MARGIN = 0.45;
 const INTRO_SECONDS = 6;
 const TRAUMA_DECAY = 1.5;
 const MAX_SHAKE = 0.045;
@@ -24,6 +33,8 @@ export class CameraRig {
   reducedMotion = false;
   /** Kart the camera followed last frame (-1 before the first frame). */
   targetKart = -1;
+  /** Photo mode for tools: while set, the camera is held exactly here instead of following. */
+  photo: { pos: Vector3; look: Vector3; up: Vector3 } | null = null;
 
   private readonly up = new Vector3(0, 1, 0);
   private readonly dir = new Vector3(0, 0, -1);
@@ -35,6 +46,7 @@ export class CameraRig {
   private readonly look2 = new Vector3();
   private readonly up2 = new Vector3();
   private readonly frame: Frame = makeFrame();
+  private readonly at: TrackPos = makeTrackPos();
   private snap = true;
   private boost = 0;
   private trauma = 0;
@@ -103,6 +115,7 @@ export class CameraRig {
     this.pos.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, -back * behind).addScaledVector(this.up, CHASE_UP);
     this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, LOOK_AHEAD * behind).addScaledVector(this.up, 1);
     let up = this.up;
+    if (this.mode === 'chase' || this.mode === 'lookBack') this.stayOverRoad(world, kart);
 
     if (this.mode === 'finish') {
       this.orbit += dt * 0.45;
@@ -132,6 +145,12 @@ export class CameraRig {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
+    if (this.photo) {
+      camera.position.copy(this.photo.pos);
+      camera.up.copy(this.photo.up);
+      camera.lookAt(this.photo.look);
+      return;
+    }
     camera.position.copy(this.pos);
     camera.up.copy(up);
     camera.lookAt(this.look);
@@ -143,6 +162,37 @@ export class CameraRig {
       camera.rotateZ(k * Math.sin(t * 47.3 + 1.1));
       camera.rotateX(k * 0.7 * Math.sin(t * 39.7 + 4.2));
       camera.rotateY(k * 0.7 * Math.sin(t * 53.1 + 2.6));
+    }
+  }
+
+  /**
+   * Keeps the chase position over the road the kart is on: clear of the surface where the road
+   * behind the kart rises toward the camera, and inside the walls in a tight bend, so the view
+   * never ends up under the road or outside a tunnel.
+   */
+  private stayOverRoad(world: IWorld, kart: KartState): void {
+    // In the air (a jump, a fall off an open edge) the road below is no guide. The correction
+    // fades out with height instead of switching off, so leaving the ground never jerks the view.
+    const h = kart.at.h;
+    const weight = Math.min(1, Math.max(0, (3 - h) / 1.5)) * Math.min(1, Math.max(0, 1 + h));
+    if (!(weight > 0) || kart.respawnT > 0) return;
+    const track = world.track;
+    if (!track.ribbons[kart.at.ribbon]) return;
+    const at = track.locate(kart.at.ribbon, kart.at.s, this.pos, this.at, 10);
+    const f = track.frameAt(at.ribbon, at.s, this.frame);
+    const edge = at.d < 0 ? f.edgeL : f.edgeR;
+    const limit = f.halfWidth + (at.d < 0 ? f.shoulderL : f.shoulderR) - WALL_MARGIN;
+    if (edge === EDGE_WALL && Math.abs(at.d) > limit) {
+      const push = (limit - Math.abs(at.d)) * Math.sign(at.d) * weight;
+      this.pos.x += f.r.x * push;
+      this.pos.y += f.r.y * push;
+      this.pos.z += f.r.z * push;
+    }
+    if (at.h < MIN_CLEARANCE) {
+      const lift = Math.min(MIN_CLEARANCE - at.h, 4) * weight;
+      this.pos.x += f.n.x * lift;
+      this.pos.y += f.n.y * lift;
+      this.pos.z += f.n.z * lift;
     }
   }
 
@@ -171,7 +221,8 @@ export class CameraRig {
       // instead would never turn around when they point exactly opposite ways.)
       const sin = this.look2.crossVectors(this.dir, this.want).dot(this.up);
       const angle = Math.atan2(sin, this.dir.dot(this.want));
-      this.dir.applyAxisAngle(this.up, angle * (1 - Math.exp(-dt / CHASE_LAG)));
+      const most = MAX_TURN_RATE * dt;
+      this.dir.applyAxisAngle(this.up, Math.min(most, Math.max(-most, angle * (1 - Math.exp(-dt / CHASE_LAG)))));
       this.boost += ((kart.boostT > 0 ? 1 : 0) - this.boost) * (1 - Math.exp(-dt * 5));
     }
     // keep the heading in the plane of the (smoothed) ground

@@ -2,7 +2,7 @@
  * Everything drawn per kart: the model (from render/karts), a blob shadow on the road below it
  * and, for other human players, a floating name in their seat colour.
  */
-import { BufferAttribute, CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3 } from 'three';
+import { BufferAttribute, CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type PerspectiveCamera } from 'three';
 import { SEAT_COLORS } from '@/core/catalog';
 import type { IWorld, KartState } from '@/core/sim';
 import { SURF_GAP, makeFrame } from '@/core/track';
@@ -15,7 +15,8 @@ export interface KartLayer {
   readonly group: Group;
   /** Interpolated pose of every kart this frame, index = kart id. */
   readonly poses: readonly Pose[];
-  update(world: IWorld, alpha: number, dt: number, cameraPosition: Vector3): void;
+  /** `camera` is where the picture was last taken from: name tags are sized and culled against it. */
+  update(world: IWorld, alpha: number, dt: number, camera: PerspectiveCamera): void;
   dispose(): void;
 }
 
@@ -94,7 +95,7 @@ export function createKartLayer(world: IWorld, localKart: number, quality: Quali
   return {
     group,
     poses,
-    update(w, alpha, dt, cameraPosition) {
+    update(w, alpha, dt, camera) {
       w.karts.forEach((k, i) => {
         const visual = visuals[i];
         const pose = poses[i];
@@ -110,7 +111,9 @@ export function createKartLayer(world: IWorld, localKart: number, quality: Quali
         const tag = tags[i];
         if (tag) {
           tag.sprite.position.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(y.set(pose.up.x, pose.up.y, pose.up.z), TAG_HEIGHT);
-          tag.sprite.visible = tag.sprite.position.distanceToSquared(cameraPosition) < TAG_RANGE * TAG_RANGE;
+          const distance = tag.sprite.position.distanceTo(camera.position);
+          tag.sprite.visible = distance < TAG_RANGE;
+          if (tag.sprite.visible) tag.fit(distance, camera.fov);
         }
       });
       shadows.mesh.instanceMatrix.needsUpdate = true;
