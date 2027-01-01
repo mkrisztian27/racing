@@ -9,6 +9,7 @@ import type { NetSession } from '@/core/net';
 import type { IWorld, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { AudioEngine, CameraMode, GameRenderer, InputManager, UiHandle } from '@/core/view';
+import { helpSteer } from '@/sim/assist';
 import { COUNTDOWN, DT } from '@/sim/tuning';
 import { buildHudFrame, makeHudFrame, ThreatTracker, type Threat } from './hud';
 import { messagesFor } from './messages';
@@ -52,6 +53,8 @@ export class RaceRunner {
   stepsLastFrame = 0;
   /** The local player drove the track's real distance: the result may count as a best time. */
   recordable = false;
+  /** The player's "Steering help" setting (kept up to date by the shell). */
+  steerHelp = false;
   readonly hud: HudFrame = makeHudFrame();
 
   private pausedAt: number | null = null;
@@ -65,6 +68,8 @@ export class RaceRunner {
   private readonly threats = new ThreatTracker();
   private readonly threat: Threat = { warning: 'none', level: 0 };
   private readonly input: InputState = neutralInput();
+  /** What Steering help makes of `input`; the player's own input is never changed. */
+  private readonly helped: InputState = neutralInput();
 
   constructor(
     readonly world: IWorld,
@@ -151,7 +156,10 @@ export class RaceRunner {
         // `ended` can flip inside afterStep(): re-read it every tick.
         const live = !this.ended;
         if (live) deps.session.beforeStep();
-        if (canDrive) world.setInput(this.myKart, this.input);
+        if (canDrive) {
+          const use = this.steerHelp ? helpSteer(world, this.myKart, this.input, this.helped) : this.input;
+          world.setInput(this.myKart, use);
+        }
         world.step();
         if (live) deps.session.afterStep();
         this.stepsLastFrame++;

@@ -215,6 +215,7 @@ export function createShell(deps: AppDeps): Shell {
       const race = shell.race;
       // Any overlay over a solo race stops the clock: the pause menu, but also settings opened from it.
       if (race) race.setPaused(state.mode === 'solo' && state.screen === 'race' && state.overlay !== 'none');
+      if (race) race.steerHelp = state.settings.steerAssist;
 
       const controls = state.screen === 'race' && !!race && race.myKart >= 0 && !race.ended && state.overlay === 'none';
       if (controls !== controlsVisible) {
