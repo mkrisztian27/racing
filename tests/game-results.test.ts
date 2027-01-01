@@ -43,6 +43,16 @@ describe('the end of a solo race', () => {
       // Whoever was still driving is placed by how far they had got (the scene has moved a few ticks on).
       const progress = (kart: number): number => race.karts[kart]!.progress;
       for (const x of others) expect(x.time).toBe(-1);
+      // ... and is given an estimated time instead of "did not finish": later than every real finish,
+      // in the order on track, and not absurdly far off.
+      const estimates = state.results!.estimates!;
+      expect(Object.keys(estimates).map(Number).sort()).toEqual(others.map((x) => x.kart).sort());
+      let previous = mine.time;
+      for (const x of others) {
+        expect(estimates[x.kart]).toBeGreaterThan(previous);
+        expect(estimates[x.kart]).toBeLessThan(mine.time * 3);
+        previous = estimates[x.kart]!;
+      }
       for (let n = 1; n < others.length; n++) {
         expect(progress(others[n]!.kart)).toBeLessThan(progress(others[n - 1]!.kart) + 3);
       }

@@ -68,7 +68,7 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
     setRaceSettings(patch) {
       const s = shell.session;
       if (!s || s.role === 'guest') return;
-      shell.raceSettings = { ...shell.raceSettings, ...patch };
+      shell.chooseRaceSettings(patch);
       s.setSettings(patch);
       shell.sound('toggle');
     },

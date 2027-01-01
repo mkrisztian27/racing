@@ -17,6 +17,7 @@ import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
 import { RaceRunner } from './race';
+import { estimateFinishes } from './results';
 import { createRoomAuthority, rerunState } from './room';
 import { recordBests } from './settings';
 import { failed, type Shell } from './shell';
@@ -96,6 +97,8 @@ export function createSessions(shell: Shell): Sessions {
         input: deps.input,
         ui: () => shell.ui,
         skipIntro: flags.skipIntro,
+        // The driving controls go away with the finish, not only with the results.
+        onLocalFinish: () => shell.sync(store.get()),
       });
       // A best time must be the player's own, over the track's real distance.
       runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
@@ -106,7 +109,7 @@ export function createSessions(shell: Shell): Sessions {
     }
     shell.race = runner;
     // The HUD draws its minimap from the track's outline.
-    shell.ui?.setTrack?.(track);
+    shell.showTrack(track);
     shell.playMusic(setup.trackId);
     // A card left open in the lobby (how to play, settings) must not sit over the race.
     store.update({ screen: 'loading', overlay: 'none', loadingText: track.def.name, results: null });
@@ -169,6 +172,7 @@ export function createSessions(shell: Shell): Sessions {
         me: mine ? mine.entrant : '',
         newBestLap,
         newBestRace,
+        estimates: estimateFinishes(runner.world, results, room),
       },
     });
     if (bests !== state.bests) shell.persist();
@@ -188,8 +192,9 @@ export function createSessions(shell: Shell): Sessions {
       // Back to the join card: one tap gets the player back in with the same link.
       shell.resetToHome({ screen: 'join', net: failed(text) });
     } else {
-      // A room that is gone for good must not be offered again on the home screen.
-      shell.resetToHome(reason === 'kicked' || reason === 'host-left' ? { joinCode: null } : {});
+      shell.resetToHome();
+      // A room that is gone for good must not be offered again on the home screen, nor by a reload.
+      if (reason === 'kicked' || reason === 'host-left') shell.forgetRoom();
       if (text) shell.toast(text);
     }
     if (text) shell.sound('error');
@@ -273,12 +278,33 @@ export function createSessions(shell: Shell): Sessions {
         return;
       }
       shell.connecting = false;
+      shell.joinDead = false;
       adopt(s, { screen: screenForRoom(s.room.phase, 'guest', 'join', false) });
+      // A reload of this page should come back to this room.
+      try {
+        deps.setAddressRoom?.(s.room.roomCode);
+      } catch (error) {
+        shell.reportProblem(`could not set the address: ${String(error)}`);
+      }
       shell.sound('join');
     } catch (error) {
       if (my !== shell.attempt) return;
       shell.connecting = false;
-      store.update({ screen: 'join', net: failed(connectErrorMessage(error)) });
+      const text = connectErrorMessage(error);
+      const reason = (error as { reason?: unknown } | null)?.reason;
+      if (reason === 'kicked') {
+        // Removed by the host: there is nothing to try again.
+        shell.resetToHome();
+        shell.forgetRoom();
+        shell.toast(text);
+      } else {
+        // The card stays, with "Try again" - but a room that is not there is forgotten once the
+        // player gives up on it.
+        shell.joinDead =
+          reason === 'closed' ||
+          (error instanceof TransportError && (error.kind === 'room-not-found' || error.kind === 'closed'));
+        store.update({ screen: 'join', net: failed(text) });
+      }
       shell.sound('error');
     }
   }
@@ -286,8 +312,13 @@ export function createSessions(shell: Shell): Sessions {
   function leaveAll(): void {
     shell.attempt++;
     shell.connecting = false;
+    // Out of a room on purpose, or giving up on one that did not answer: it is not offered again.
+    // (Backing out of the join card before trying keeps the offer: that room may well be there.)
+    const wasInRoom = shell.session !== null && shell.session.role !== 'solo';
+    const gaveUp = shell.joinDead;
     shell.dropSession();
     shell.resetToHome();
+    if (wasInRoom || gaveUp) shell.forgetRoom();
   }
 
   function leaveRace(): void {

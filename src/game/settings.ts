@@ -5,7 +5,8 @@
  */
 import type { BestTimes, Settings, TouchScheme } from '@/core/app';
 import { cleanName, RANDOM_NAMES } from '@/core/catalog';
-import { PILOT_IDS, TRACK_IDS, type PilotId, type Quality, type TrackId } from '@/core/types';
+import type { RaceSettings } from '@/core/net';
+import { CPU_LEVELS, PILOT_IDS, SPEED_CLASSES, TRACK_IDS, type PilotId, type Quality, type TrackId } from '@/core/types';
 
 /** The version is part of the key: a future format starts clean instead of misreading this one. */
 export const SAVE_VERSION = 1;
@@ -19,6 +20,8 @@ export interface StorageLike {
 export interface SaveData {
   settings: Settings;
   bests: BestTimes;
+  /** The race set up last on this device (track, speed, computer drivers, single race or cup). */
+  race?: Partial<RaceSettings>;
 }
 
 const AUTO_ACCEL = ['auto', 'on', 'off'] as const;
@@ -91,6 +94,18 @@ export function sanitizeBests(raw: unknown): BestTimes {
   return bests;
 }
 
+/** The valid fields of a remembered race setup; anything else is left to the defaults. */
+export function sanitizeRaceSettings(raw: unknown): Partial<RaceSettings> {
+  const race: Partial<RaceSettings> = {};
+  if (!isRecord(raw)) return race;
+  if (raw.mode === 'single' || raw.mode === 'cup') race.mode = raw.mode;
+  if ((TRACK_IDS as readonly unknown[]).includes(raw.track)) race.track = raw.track as TrackId;
+  if ((SPEED_CLASSES as readonly unknown[]).includes(raw.speed)) race.speed = raw.speed as RaceSettings['speed'];
+  if ((CPU_LEVELS as readonly unknown[]).includes(raw.cpu)) race.cpu = raw.cpu as RaceSettings['cpu'];
+  if (typeof raw.fillCpu === 'boolean') race.fillCpu = raw.fillCpu;
+  return race;
+}
+
 /** Reads the save. Anything missing, damaged or from another version falls back to fresh defaults. */
 export function loadSave(storage: StorageLike | null, random: () => number = Math.random, reducedMotion = false): SaveData {
   const defaults = defaultSettings(random, reducedMotion);
@@ -101,15 +116,22 @@ export function loadSave(storage: StorageLike | null, random: () => number = Mat
   } catch {
     parsed = null; // storage refused, or the text is not JSON
   }
-  if (!isRecord(parsed) || parsed.v !== SAVE_VERSION) return { settings: defaults, bests: {} };
-  return { settings: sanitizeSettings(parsed.settings, defaults), bests: sanitizeBests(parsed.bests) };
+  if (!isRecord(parsed) || parsed.v !== SAVE_VERSION) return { settings: defaults, bests: {}, race: {} };
+  return {
+    settings: sanitizeSettings(parsed.settings, defaults),
+    bests: sanitizeBests(parsed.bests),
+    race: sanitizeRaceSettings(parsed.race),
+  };
 }
 
 /** Writes the save. Returns false when the device would not keep it. */
 export function storeSave(storage: StorageLike | null, data: SaveData): boolean {
   if (!storage) return false;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ v: SAVE_VERSION, settings: data.settings, bests: data.bests }));
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ v: SAVE_VERSION, settings: data.settings, bests: data.bests, race: data.race ?? {} }),
+    );
     return true;
   } catch {
     return false;

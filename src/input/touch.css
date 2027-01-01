@@ -29,6 +29,11 @@
   display: block;
 }
 
+/* The race goes on but there is nothing to drive: only the pause button stays. */
+.nd-touch.pause-only > :not(.nd-tbtn-pause) {
+  display: none !important;
+}
+
 .nd-touch[data-tier='1'] {
   --tier-color: #35e6ff;
 }

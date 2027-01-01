@@ -228,6 +228,85 @@ describe('joining', () => {
     expect(screen(app)).toBe('setup');
   });
 
+  it('offers "Join race CODE" on the home screen only while that can work, and keeps the address in step', async () => {
+    const address: (string | null)[] = [];
+    const setAddressRoom = (code: string | null): void => void address.push(code);
+
+    // Backed out of the join card without trying: the room may well be there, so it stays on offer.
+    const f = fakeSession('guest', 'p1');
+    const a = rig('?r=ABQ7K', {
+      setAddressRoom,
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
+    a.app.actions.goHome();
+    expect(a.app.store.get()).toMatchObject({ screen: 'home', joinCode: 'ABQ7K' });
+    expect(address).toEqual([]);
+
+    // In, then out on purpose: not offered again, and the address no longer asks for the room.
+    a.app.actions.joinRoom('ABQ7K');
+    await settle();
+    expect(screen(a.app)).toBe('lobby');
+    expect(address).toEqual(['ABQ7K']);
+    a.app.actions.leaveRoom();
+    expect(a.app.store.get()).toMatchObject({ screen: 'home', joinCode: null });
+    expect(address).toEqual(['ABQ7K', null]);
+
+    // Removed by the host while in the room.
+    address.length = 0;
+    const g = fakeSession('guest', 'p1');
+    const b = rig('?r=ABQ7K', {
+      setAddressRoom,
+      net: factories({ createGuestSession: () => Promise.resolve(g.session) }),
+    });
+    b.app.actions.joinRoom('ABQ7K');
+    await settle();
+    g.session.handlers.closed!('kicked', '');
+    expect(b.app.store.get()).toMatchObject({ screen: 'home', joinCode: null });
+    expect(address.at(-1)).toBeNull();
+
+    // Turned away at the door because the host removed this device earlier.
+    address.length = 0;
+    const c = rig('?r=ABQ7K', {
+      setAddressRoom,
+      net: factories({
+        createGuestSession: () => Promise.reject(Object.assign(new Error('removed'), { reason: 'kicked' })),
+      }),
+    });
+    c.app.actions.joinRoom('ABQ7K');
+    await settle();
+    expect(c.app.store.get()).toMatchObject({ screen: 'home', joinCode: null });
+    expect(c.app.store.get().toast).toMatch(/removed/);
+    expect(address).toEqual([null]);
+
+    // A room that is not there: the card offers another try, and giving up forgets it.
+    address.length = 0;
+    const d = rig('?r=ABQ7K', {
+      setAddressRoom,
+      net: factories({
+        createGuestSession: () => Promise.reject(new TransportError('room-not-found', 'peer-unavailable')),
+      }),
+    });
+    d.app.actions.joinRoom('ABQ7K');
+    await settle();
+    expect(d.app.store.get()).toMatchObject({ screen: 'join', joinCode: 'ABQ7K' });
+    expect(address).toEqual([]);
+    d.app.actions.goHome();
+    expect(d.app.store.get()).toMatchObject({ screen: 'home', joinCode: null });
+    expect(address).toEqual([null]);
+
+    // A network hiccup is no reason to forget the room.
+    address.length = 0;
+    const e = rig('?r=ABQ7K', {
+      setAddressRoom,
+      net: factories({ createGuestSession: () => Promise.reject(new TransportError('signaling', 'offline')) }),
+    });
+    e.app.actions.joinRoom('ABQ7K');
+    await settle();
+    e.app.actions.goHome();
+    expect(e.app.store.get()).toMatchObject({ screen: 'home', joinCode: 'ABQ7K' });
+    expect(address).toEqual([]);
+  });
+
   it('rejects a code that cannot be a room without trying the network', () => {
     const { app } = rig();
     app.actions.joinRoom('!!');
@@ -360,6 +439,65 @@ describe('joining', () => {
     expect(r.calls).toContain('camera:spectate');
     expect(hud()!.spectating).toBe(true);
     expect(i.calls).not.toContain('controls:true');
+    // ... but a phone still needs a way to the race menu, to leave.
+    expect(i.pause.at(-1)).toBe(true);
+    app.actions.setOverlay('pause');
+    expect(i.pause.at(-1)).toBe(false);
+    app.actions.leaveRoom();
+    expect(screen(app)).toBe('home');
+    expect(i.pause.at(-1)).toBe(false);
+  });
+
+  it('takes the driving controls away once the local kart has finished, and keeps the pause button', async () => {
+    const f = fakeSession('guest', 'p1');
+    const { app, i } = rig('?r=ABQ7K', {
+      net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+    });
+    app.actions.joinRoom('ABQ7K');
+    await settle();
+    f.session.handlers.raceInit!(raceSetup(2), 1, ['remote', 'local']);
+    f.session.handlers.raceGo!(f.session.hostNow());
+    await settle();
+    expect(screen(app)).toBe('race');
+    expect(i.calls.at(-1)).toBe('controls:true');
+    expect(i.pause.at(-1)).toBe(true);
+    // Drive it home on the wheel of a computer driver: the other kart never moves, so the race goes on.
+    runUntil(app, () => app.race()!.karts[1]!.finished, 60 * 200);
+    expect(app.race()!.karts[1]!.finished).toBe(true);
+    runUntil(app, () => false, 2);
+    expect(screen(app)).toBe('race');
+    expect(app.race()!.karts[0]!.finished).toBe(false);
+    expect(i.calls.at(-1)).toBe('controls:false');
+    expect(i.pause.at(-1)).toBe(true);
+  });
+
+  it('shows nothing of a race that was torn down in the middle of a frame (no stale minimap)', async () => {
+    for (const withSetTrack of [true, false]) {
+      const f = fakeSession('guest', 'p1');
+      const { app } = rig('?r=ABQ7K', {
+        net: factories({ createGuestSession: () => Promise.resolve(f.session) }),
+      });
+      const seen: string[] = [];
+      app.setUi({
+        updateHud: (frame) => void seen.push(`frame:${frame.track ? frame.track.def.id : 'none'}`),
+        message() {},
+        ...(withSetTrack ? { setTrack: (t) => void seen.push(`track:${t ? t.def.id : 'none'}`) } : {}),
+        dispose() {},
+      });
+      app.actions.joinRoom('ABQ7K');
+      await settle();
+      f.session.handlers.raceInit!(raceSetup(2), 1, ['remote', 'local']);
+      f.session.handlers.raceGo!(f.session.hostNow());
+      await settle();
+      runUntil(app, () => app.race()!.time > 0.5, 600);
+      expect(seen.at(-1)).toBe('frame:megacity');
+      // The host removes us while the world is being stepped.
+      f.session.afterStep = () => f.session.handlers.closed?.('kicked', '');
+      runUntil(app, () => app.race() === null, 10);
+      runUntil(app, () => false, 5);
+      expect(screen(app)).toBe('home');
+      expect(seen.at(-1)).toBe(withSetTrack ? 'track:none' : 'frame:none');
+    }
   });
 
   it('returns to the join card when the connection is lost, ready to rejoin', async () => {

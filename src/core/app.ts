@@ -38,6 +38,12 @@ export interface ResultsState {
   me: string;
   newBestLap: boolean;
   newBestRace: boolean;
+  /**
+   * Optional. Estimated finishing times in seconds, by kart id, for karts that were still racing
+   * when the race ended (from the distance they had left and their pace). A kart that neither
+   * finished nor has an estimate dropped out: it reads "Did not finish".
+   */
+  estimates?: Record<number, number>;
 }
 
 export interface AppState {

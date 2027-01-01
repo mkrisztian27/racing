@@ -35,6 +35,8 @@ export interface RaceDeps {
   /** The UI is mounted after the app is created, so it is looked up when needed. */
   ui: () => UiHandle | null;
   skipIntro: boolean;
+  /** The local kart crossed the line: from here a computer driver has it. */
+  onLocalFinish?: () => void;
 }
 
 export interface FrameResult {
@@ -61,6 +63,7 @@ export class RaceRunner {
   private attached = false;
   private camera: CameraMode | null = null;
   private handedOver = false;
+  private disposed = false;
   private finalLap = false;
   private readonly threats = new ThreatTracker();
   private readonly threat: Threat = { warning: 'none', level: 0 };
@@ -78,6 +81,11 @@ export class RaceRunner {
   attach(): void {
     this.deps.session.attachWorld(this.world);
     this.attached = true;
+  }
+
+  /** The local kart has finished and drives itself: there is nothing left to steer. */
+  get localFinished(): boolean {
+    return this.handedOver;
   }
 
   get paused(): boolean {
@@ -115,6 +123,7 @@ export class RaceRunner {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.detach();
     this.deps.audio.setFinalLap(false);
   }
@@ -159,6 +168,9 @@ export class RaceRunner {
       }
       if (this.ended) this.detach();
     }
+    // A session handler tore the race down in the middle of the frame (the room closed, the player
+    // was removed): nothing of it may reach the HUD, the camera or the speakers any more.
+    if (this.disposed) return { draw: false, alpha: 0 };
 
     this.followState();
     const events = world.drainEvents();
@@ -214,6 +226,7 @@ export class RaceRunner {
     if (mine && mine.finished && !this.handedOver) {
       this.handedOver = true;
       world.setControl(mine.id, 'ai');
+      deps.onLocalFinish?.();
     }
     const subject = mine ?? world.karts[world.ranking()[0] ?? 0];
     const finalLap = !!subject && world.setup.laps > 1 && subject.lap === world.setup.laps && !subject.finished;

@@ -14,7 +14,7 @@ import { COUNTDOWN } from '@/sim/tuning';
 import { getTrackDef } from '@/tracks';
 import { menuLineup } from './flow';
 import type { RaceRunner } from './race';
-import { loadSave, storeSave, type StorageLike } from './settings';
+import { loadSave, sanitizeRaceSettings, storeSave, type StorageLike } from './settings';
 import { createStore, type WritableStore } from './store';
 
 /** The session factories, replaceable in tests. */
@@ -41,6 +41,11 @@ export interface AppDeps {
   /** The native share sheet, where there is one. Rejects when dismissed. */
   share?: (data: { title: string; text: string; url: string }) => Promise<void>;
   copyText?: (text: string) => Promise<void>;
+  /**
+   * Puts the room this device is in into the page address (?r=CODE), or takes it out (null) when
+   * that room is gone for good, so that a reload never asks for a room that cannot be joined.
+   */
+  setAddressRoom?: (roomCode: string | null) => void;
   /** Keep the screen awake (true) or let it sleep again (false). */
   wakeLock?: (on: boolean) => void;
   /** Browser and screen facts for the diagnostics block. */
@@ -83,8 +88,10 @@ export interface Shell {
   toast(text: string): void;
   expireToast(nowMs: number): void;
   sound(name: UiSound): void;
-  /** Writes settings and best times to the device. */
+  /** Writes settings, best times and the remembered race setup to the device. */
   persist(): void;
+  /** The player chose these race settings: use them for the next room too, and remember them. */
+  chooseRaceSettings(patch: Partial<RaceSettings>): void;
   profile(): { name: string; pilot: Settings['pilot'] };
   /** Pushes the settings to audio, input and renderer (URL flags win over saved values). */
   applySettings(settings: Settings): void;
@@ -93,12 +100,26 @@ export interface Shell {
   /** The built track, cached: building one takes a moment. */
   trackFor(id: TrackId): TrackRuntime;
   playMusic(key: 'menu' | TrackId): void;
+  /**
+   * The one place the HUD is told which track its minimap draws: the track of the race being
+   * loaded, or null when that race is torn down (`runner` is the race that ended). Every HUD frame
+   * of a race names the same track, and no frame follows the tear-down, so the outline can never
+   * be of another track than the dots, nor outlive its race.
+   */
+  showTrack(track: TrackRuntime | null, runner?: RaceRunner): void;
   /** Side effects of a state change: tear-down, pause, touch controls, wake lock, menu backdrop. */
   sync(state: AppState): void;
   dropRace(): void;
   /** Leaves the current session (if any) without any of its handlers firing again. */
   dropSession(): void;
   resetToHome(patch?: Partial<AppState>): void;
+  /**
+   * The room from the link cannot be joined any more (left on purpose, removed by the host, or
+   * it has ended): the home screen stops offering it and the address is cleaned.
+   */
+  forgetRoom(): void;
+  /** The last attempt to join said the room is not there: giving up on it forgets it. */
+  joinDead: boolean;
 }
 
 export function createShell(deps: AppDeps): Shell {
@@ -127,12 +148,15 @@ export function createShell(deps: AppDeps): Shell {
     canControl: false,
   });
 
+  /** The race setup to remember: what the player chose, never what a test flag forced. */
+  let remembered: Partial<RaceSettings> = save.race ?? {};
   const tracks = new Map<TrackId, TrackRuntime>();
   let toastUntil = 0;
   // What the presentation modules were last told, so they are only told about changes.
   let shownLineup = '';
   let shownMusic: string | null = null;
   let controlsVisible = false;
+  let pauseVisible = false;
   let wakeWanted = false;
 
   const shell: Shell = {
@@ -148,6 +172,8 @@ export function createShell(deps: AppDeps): Shell {
     attempt: 0,
     connecting: false,
     raceSettings: {
+      // What was set up last time, unless the address says otherwise.
+      ...remembered,
       ...(flags.speed ? { speed: flags.speed } : {}),
       ...(flags.level ? { cpu: flags.level } : {}),
     },
@@ -168,7 +194,12 @@ export function createShell(deps: AppDeps): Shell {
     },
     persist() {
       const state = store.get();
-      storeSave(deps.storage, { settings: state.settings, bests: state.bests });
+      storeSave(deps.storage, { settings: state.settings, bests: state.bests, race: remembered });
+    },
+    chooseRaceSettings(patch) {
+      shell.raceSettings = { ...shell.raceSettings, ...patch };
+      remembered = sanitizeRaceSettings({ ...remembered, ...patch });
+      shell.persist();
     },
     profile() {
       const { name, pilot } = store.get().settings;
@@ -210,16 +241,37 @@ export function createShell(deps: AppDeps): Shell {
       audio.playMusic(key === 'menu' ? 'menu' : shell.trackFor(key).def.music);
     },
 
+    showTrack(track, runner) {
+      const ui = shell.ui;
+      if (!ui) return;
+      if (ui.setTrack) {
+        ui.setTrack(track);
+      } else if (!track && runner) {
+        // A HUD that only listens to frames is sent a last, empty one.
+        runner.hud.track = null;
+        runner.hud.dots.length = 0;
+        ui.updateHud(runner.hud);
+      }
+    },
+
     sync(state) {
       if (shell.race && !RACE_SCREENS.includes(state.screen)) shell.dropRace();
       const race = shell.race;
       // Any overlay over a solo race stops the clock: the pause menu, but also settings opened from it.
       if (race) race.setPaused(state.mode === 'solo' && state.screen === 'race' && state.overlay !== 'none');
 
-      const controls = state.screen === 'race' && !!race && race.myKart >= 0 && !race.ended && state.overlay === 'none';
+      const onTrack = state.screen === 'race' && !!race && state.overlay === 'none';
+      // Driving controls only while there is something to drive: not for a spectator, and not once
+      // the local kart has crossed the line and drives itself while the others race on.
+      const controls = onTrack && race.myKart >= 0 && !race.ended && !race.localFinished;
       if (controls !== controlsVisible) {
         controlsVisible = controls;
         input.setRaceControlsVisible(controls);
+      }
+      // A phone has no Esc key: whenever the race is on screen there is a button to the race menu.
+      if (onTrack !== pauseVisible) {
+        pauseVisible = onTrack;
+        input.setPauseButtonVisible?.(onTrack);
       }
       const wake = WAKE_SCREENS.includes(state.screen);
       if (wake !== wakeWanted) {
@@ -243,7 +295,7 @@ export function createShell(deps: AppDeps): Shell {
       if (!runner) return;
       shell.race = null;
       runner.dispose();
-      shell.ui?.setTrack?.(null);
+      shell.showTrack(null, runner);
       audio.update(null, -1, 0);
       shownLineup = ''; // the race scene is still on screen: the next sync puts the menu backdrop back
     },
@@ -257,6 +309,16 @@ export function createShell(deps: AppDeps): Shell {
         s.leave();
       } catch (error) {
         shell.reportProblem(`leaving the room failed: ${String(error)}`);
+      }
+    },
+    joinDead: false,
+    forgetRoom() {
+      shell.joinDead = false;
+      if (store.get().joinCode !== null) store.update({ joinCode: null });
+      try {
+        deps.setAddressRoom?.(null);
+      } catch (error) {
+        shell.reportProblem(`could not clean the address: ${String(error)}`);
       }
     },
     resetToHome(patch = {}) {

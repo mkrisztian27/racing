@@ -281,3 +281,30 @@ describe('settings and profile', () => {
     expect(app.store.get().settings.sfxVolume).toBe(0.1);
   });
 });
+
+describe('the race set up on this device', () => {
+  it('is still there after a reload: track, speed, computer drivers, single race or cup', () => {
+    const first = rig('');
+    first.app.actions.openSolo();
+    first.app.actions.setRaceSettings({ track: 'alien', speed: 'hyper' });
+    first.app.actions.setRaceSettings({ cpu: 'hard', mode: 'cup' });
+    first.app.actions.goHome();
+
+    const again = rig('', { storage: first.storage });
+    again.app.actions.openSolo();
+    expect(again.app.store.get().room!.settings).toMatchObject({ track: 'alien', speed: 'hyper', cpu: 'hard', mode: 'cup' });
+  });
+
+  it('is not overwritten by what a test address forces', async () => {
+    const first = rig('');
+    first.app.actions.openSolo();
+    first.app.actions.setRaceSettings({ track: 'orbital', speed: 'cruise' });
+    const forced = rig('?solo=megacity&speed=hyper&level=easy&laps=1&skipintro=1', { storage: first.storage });
+    await settle();
+    expect(forced.app.store.get().room!.settings).toMatchObject({ track: 'megacity', speed: 'hyper', cpu: 'easy' });
+    forced.app.actions.quitRace();
+    const again = rig('', { storage: first.storage });
+    again.app.actions.openSolo();
+    expect(again.app.store.get().room!.settings).toMatchObject({ track: 'orbital', speed: 'cruise', cpu: 'normal' });
+  });
+});

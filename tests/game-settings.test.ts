@@ -132,12 +132,24 @@ describe('save file', () => {
     expect(loadSave(memoryStorage({ [STORAGE_KEY]: '[]' }), () => 0).settings).toEqual(fresh);
     const other = JSON.stringify({ v: SAVE_VERSION + 1, settings: { name: 'Old' } });
     expect(loadSave(memoryStorage({ [STORAGE_KEY]: other }), () => 0).settings).toEqual(fresh);
-    expect(loadSave(null, () => 0)).toEqual({ settings: fresh, bests: {} });
+    expect(loadSave(null, () => 0)).toEqual({ settings: fresh, bests: {}, race: {} });
   });
 
   it('survives storage that throws', () => {
     expect(loadSave(brokenStorage, () => 0).settings).toEqual(defaultSettings(() => 0));
     expect(storeSave(brokenStorage, { settings: defaultSettings(() => 0), bests: {} })).toBe(false);
     expect(storeSave(null, { settings: defaultSettings(() => 0), bests: {} })).toBe(false);
+  });
+
+  it('remembers the race that was set up, field by field, and drops what it does not know', () => {
+    const storage = memoryStorage();
+    const settings = defaultSettings(() => 0);
+    storeSave(storage, { settings, bests: {}, race: { mode: 'cup', track: 'alien', speed: 'hyper', cpu: 'hard', fillCpu: false } });
+    expect(loadSave(storage, () => 0).race).toEqual({ mode: 'cup', track: 'alien', speed: 'hyper', cpu: 'hard', fillCpu: false });
+    storage.data[STORAGE_KEY] = JSON.stringify({ v: SAVE_VERSION, settings, bests: {}, race: { mode: 'marathon', track: 'moon', speed: 'hyper', cpu: 7, fillCpu: 'yes' } });
+    expect(loadSave(storage, () => 0).race).toEqual({ speed: 'hyper' });
+    // A save from before race settings were kept.
+    storage.data[STORAGE_KEY] = JSON.stringify({ v: SAVE_VERSION, settings, bests: {} });
+    expect(loadSave(storage, () => 0).race).toEqual({});
   });
 });

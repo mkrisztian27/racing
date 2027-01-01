@@ -126,6 +126,13 @@ function boot(renderer: GameRenderer): void {
     share: browserShare(),
     copyText,
     wakeLock: createWakeLock(),
+    setAddressRoom: (roomCode) => {
+      // Only the room changes: every other switch in the address stays as it is.
+      const url = new URL(window.location.href);
+      if (roomCode) url.searchParams.set('r', roomCode);
+      else url.searchParams.delete('r');
+      if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+    },
     deviceInfo,
   });
   app = game;

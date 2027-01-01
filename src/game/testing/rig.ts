@@ -50,10 +50,13 @@ export function fakeAudio() {
 export function fakeInput() {
   const held: Partial<InputState> = { throttle: 1 };
   const calls: string[] = [];
+  /** What the on-screen pause button was told, oldest first. */
+  const pause: boolean[] = [];
   const input: InputManager = {
     isTouch: false,
     setOptions: (o) => void calls.push(`options:${JSON.stringify(o)}`),
     setRaceControlsVisible: (v) => void calls.push(`controls:${v}`),
+    setPauseButtonVisible: (v) => void pause.push(v),
     setTouchHud() {},
     read(out) {
       Object.assign(out, { steer: 0, throttle: 0, brake: 0, drift: false, item: false, lookBack: false }, held);
@@ -62,7 +65,7 @@ export function fakeInput() {
     onPause: null,
     dispose() {},
   };
-  return { input, held, calls };
+  return { input, held, calls, pause };
 }
 
 export function memoryStorage(): StorageLike & { data: Record<string, string> } {
