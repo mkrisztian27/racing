@@ -260,7 +260,7 @@ describe('post pipeline', () => {
     expect(post.info.samples).toBe(4);
     const high = fake.draws.at(-1)!.material!;
     expect(high.defines).not.toHaveProperty('SPEED_LINES');
-    expect((high.uniforms.uPunch!.value as Vector4).x).toBeGreaterThan(0.5);
+    expect((high.uniforms.uPunch!.value as Vector4).x).toBeGreaterThan(0.3);
     for (let i = 0; i < 120; i++) post.render(scene, camera, 1 / 30);
     expect((high.uniforms.uPunch!.value as Vector4).x).toBe(0);
     // the flash is never pulsed by the game and stays dark

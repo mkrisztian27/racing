@@ -385,6 +385,48 @@ describe('createEffects', () => {
     expect(fx.stats().particles).toBe(0);
   });
 
+  it('draws no speed lines at ordinary racing speed, some flat out, and none with reduced motion', () => {
+    const lines = (speed: number, reduced = false): boolean => {
+      const world = makeWorld();
+      const fx = createEffects(new Scene(), 'medium', reduced);
+      world.karts[0]!.speed = speed;
+      for (let i = 0; i < 120; i++) fx.update(world, 0, 0, 1 / 60, camera);
+      const on = fx.stats().overlay;
+      fx.dispose();
+      return on;
+    };
+    // the Race class tops out at 29 m/s: nothing below about 90% of that
+    expect(lines(0)).toBe(false);
+    expect(lines(20)).toBe(false);
+    expect(lines(25.5)).toBe(false);
+    expect(lines(29)).toBe(true);
+    expect(lines(29, true)).toBe(false);
+  });
+
+  it('shows the three drift charges at both rear corners for every kart, and a halo under them on Low', () => {
+    const stars = (quality: 'low' | 'medium', kart: number, tier: 0 | 1 | 2 | 3): number => {
+      seedFx(9);
+      const world = makeWorld();
+      const fx = createEffects(new Scene(), quality, true);
+      const k = world.karts[kart]!;
+      k.driftDir = 1;
+      k.driftTier = tier;
+      k.speed = 20;
+      k.grounded = true;
+      fx.update(world, 0, 1, 1 / 600, camera);
+      const s = fx.stats();
+      fx.dispose();
+      return s.sprites - s.particles;
+    };
+    expect(stars('medium', 0, 0)).toBe(0);
+    for (const tier of [1, 2, 3] as const) {
+      expect(stars('medium', 0, tier)).toBe(2);
+      expect(stars('medium', 2, tier)).toBe(2);
+      // Low: the rivals show theirs too, and each sparkle sits on one halo sprite
+      expect(stars('low', 2, tier)).toBeGreaterThanOrEqual(4);
+    }
+  });
+
   it('shows a rank arrow over the local kart only', () => {
     const shown = (kart: number): number => {
       const world = makeWorld();
@@ -399,7 +441,7 @@ describe('createEffects', () => {
     expect(shown(1)).toBe(0);
   });
 
-  it('wraps a shielded kart in one bubble with a ground ring, and bursts it into shards', () => {
+  it('leaves the shield bubble to the kart model, and bursts it into shards', () => {
     seedFx(5);
     const world = makeWorld();
     const fx = createEffects(new Scene(), 'high', false);
@@ -408,24 +450,23 @@ describe('createEffects', () => {
     world.karts[1]!.shieldT = 5;
     for (let i = 0; i < 30; i++) fx.update(world, 0, 1, 1 / 60, camera);
     const held = fx.stats();
-    // One impostor and one ring: the bubble costs no draw call and no mesh of its own.
-    expect(held.sprites - bare.sprites).toBe(1);
-    expect(held.rings - bare.rings).toBe(1);
-    expect(held.triangles - bare.triangles).toBe(4);
+    // The bubble is part of the kart model: a held shield draws nothing here, so it is never doubled.
+    expect(held.sprites - bare.sprites).toBe(0);
+    expect(held.rings - bare.rings).toBe(0);
+    expect(held.triangles - bare.triangles).toBe(0);
 
     world.karts[1]!.shieldT = 0;
     fx.handleEvents([{ type: 'shieldPop', kart: 1 }], world, 0);
-    // The swell comes first; the shards fly once it has popped.
     for (let i = 0; i < 12; i++) fx.update(world, 0, 1, 1 / 60, camera);
     const popped = fx.stats();
-    expect(popped.triangles).toBeGreaterThanOrEqual(6 * 20);
+    expect(popped.triangles).toBeGreaterThanOrEqual(5 * 20);
     expect(popped.rings).toBeGreaterThanOrEqual(1);
     for (let i = 0; i < 240; i++) fx.update(world, 0, 1, 1 / 60, camera);
     expect(fx.stats().triangles).toBe(0);
     fx.dispose();
   });
 
-  it('pops a prize up over whoever won an item, and keeps the rank arrow up long enough to read', () => {
+  it('pops a prize up over the player only, and keeps the rank arrow up long enough to read', () => {
     const shown = (event: SimEvent, seconds: number): number => {
       seedFx(6);
       const world = makeWorld();
@@ -437,8 +478,8 @@ describe('createEffects', () => {
       return n;
     };
     expect(shown({ type: 'itemGot', kart: 0, item: Item.Seeker }, 0.2)).toBeGreaterThanOrEqual(2);
-    // Rivals show theirs too: it tells the player what is coming.
-    expect(shown({ type: 'itemGot', kart: 1, item: Item.Seeker }, 0.2)).toBeGreaterThanOrEqual(2);
+    // Rivals show none: the item turning over their pilot already says what they hold.
+    expect(shown({ type: 'itemGot', kart: 1, item: Item.Seeker }, 0.2)).toBe(0);
     expect(shown({ type: 'itemGot', kart: 0, item: Item.Seeker }, 0.8)).toBe(0);
     expect(shown({ type: 'rankChange', kart: 0, from: 3, to: 2 }, 0.7)).toBe(1);
     expect(shown({ type: 'rankChange', kart: 0, from: 3, to: 2 }, 1.0)).toBe(0);

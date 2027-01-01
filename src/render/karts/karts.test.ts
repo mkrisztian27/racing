@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Mesh, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Mesh, type BufferGeometry, type Material, type Object3D, type SkinnedMesh } from 'three';
 import type { KartState } from '@/core/sim';
 import { Item, PILOT_IDS, ROLLABLE_ITEMS, type Quality } from '@/core/types';
 import {
@@ -9,6 +9,7 @@ import {
   disposePilotBust,
   getKartLayout,
 } from './index';
+import { Bone } from './chassis';
 import { sampleKartState } from './sample-state';
 
 function meshes(root: Object3D): Mesh[] {
@@ -62,7 +63,7 @@ describe('kart visuals', () => {
     ['high', 6000],
   ];
   // What can show on top of that for a while: sparks or smoke, the shield bubble, the item icon,
-  // the carrier beam or the warp shell.
+  // the carrier beam.
   const EXTRAS = 800;
 
   for (const [quality, budget] of budgets) {
@@ -79,7 +80,7 @@ describe('kart visuals', () => {
         expect(t.solid + t.glow, pilot).toBeLessThanOrEqual(budget);
         const extras = t.shards + t.shield + t.icon + (t.state ?? 0);
         expect(extras, pilot).toBeLessThanOrEqual(EXTRAS);
-        // What the report says must be what the meshes hold (the beam and the warp shell are both held).
+        // What the report says must be what the meshes hold (the beam is held even while hidden).
         const held = all.reduce((sum, m) => sum + trianglesOf(m), 0);
         expect(held).toBeLessThanOrEqual(t.solid + t.glow + extras + (t.state ?? 0));
         visual.update(sampleKartState(3, pilot, 3), 1 / 60, 0);
@@ -190,21 +191,50 @@ describe('kart visuals', () => {
     visual.dispose();
   });
 
-  it('draws two meshes when idle and at most six with everything on', () => {
+  it('draws two meshes when idle and at most five with everything on', () => {
     const visual = createKartVisual('nova', 0, 'low');
     const k = sampleKartState(0, 'nova', 0);
     visual.update(k, 1 / 60, 0);
     expect(visibleMeshes(visual.object)).toHaveLength(2);
+    // Drifting adds nothing here: drift sparks belong to the effects layer.
     busy(k);
     for (let i = 0; i < 30; i++) visual.update(k, 1 / 60, i / 60);
-    expect(visibleMeshes(visual.object)).toHaveLength(5);
-    // The warp shell is one more while it shows, and goes again; so does the carrier beam.
+    expect(visibleMeshes(visual.object)).toHaveLength(4);
+    // Warp Drive adds nothing to the model: its streaks and hoops belong to the effects layer,
+    // and the kart keeps its own colours through it.
     k.warpT = 2;
     for (let i = 0; i < 30; i++) visual.update(k, 1 / 60, 1 + i / 60);
-    expect(visibleMeshes(visual.object)).toHaveLength(6);
-    k.warpT = 0;
-    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, 2 + i / 60);
-    expect(visibleMeshes(visual.object)).toHaveLength(5);
+    expect(visibleMeshes(visual.object)).toHaveLength(4);
+    // A rival in the way is thinned out, and hidden outright at nothing.
+    visual.setFade?.(0.25);
+    expect(visual.object.visible).toBe(true);
+    visual.setFade?.(0);
+    expect(visual.object.visible).toBe(false);
+    visual.setFade?.(1);
+    expect(visual.object.visible).toBe(true);
+    visual.dispose();
+  });
+
+  it('burns one flame per nozzle: the boost flame replaces the cruising one', () => {
+    const visual = createKartVisual('nova', 0, 'medium');
+    const k = sampleKartState(0, 'nova', 0);
+    k.speed = 29;
+    const bones = (): { flame: Object3D; boost: Object3D } => {
+      const skeleton = (meshes(visual.object)[0] as SkinnedMesh).skeleton;
+      return { flame: skeleton.bones[Bone.Flame]!, boost: skeleton.bones[Bone.Boost]! };
+    };
+    for (let i = 0; i < 60; i++) visual.update(k, 1 / 60, i / 60);
+    expect(bones().flame.scale.z).toBeGreaterThan(0.5);
+    expect(bones().boost.scale.z).toBeLessThan(0.01);
+    k.boostT = 1;
+    k.boostMul = 1.5;
+    for (let i = 0; i < 60; i++) visual.update(k, 1 / 60, 1 + i / 60);
+    expect(bones().flame.scale.z).toBeLessThan(0.01);
+    expect(bones().flame.scale.x).toBeLessThan(0.01);
+    // Long, and never wider than the nozzle it comes from.
+    expect(bones().boost.scale.z).toBeGreaterThan(1.1);
+    expect(bones().boost.scale.z).toBeLessThanOrEqual(1.5 * 1.15);
+    expect(bones().boost.scale.x).toBeLessThanOrEqual(1.1);
     visual.dispose();
   });
 
@@ -264,7 +294,7 @@ describe('kart visuals', () => {
     }
   });
 
-  it('shows state through visibility: blink, shield, icon, sparks', () => {
+  it('shows state through visibility: blink, shield, icon, stall smoke', () => {
     const visual = createKartVisual('rook', 2, 'low');
     const k = sampleKartState(2, 'rook', 2);
     visual.update(k, 1 / 60, 0);
@@ -280,13 +310,19 @@ describe('kart visuals', () => {
     expect(visibleMeshes(visual.object).length).toBe(idle + 1);
     k.rouletteT = 0;
 
+    // A drift draws nothing of the kart's own (the effects layer throws the sparks) …
     k.driftDir = -1;
     k.driftTier = 2;
     k.speed = 20;
     for (let i = 0; i < 20; i++) visual.update(k, 1 / 60, i / 60);
-    expect(visibleMeshes(visual.object).length).toBe(idle + 1);
+    expect(visibleMeshes(visual.object).length).toBe(idle);
     k.driftDir = 0;
-    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, i / 60);
+    // … a stalled engine smokes, and stops.
+    k.stallT = 1;
+    for (let i = 0; i < 30; i++) visual.update(k, 1 / 60, i / 60);
+    expect(visibleMeshes(visual.object).length).toBe(idle + 1);
+    k.stallT = 0;
+    for (let i = 0; i < 120; i++) visual.update(k, 1 / 60, i / 60);
     expect(visibleMeshes(visual.object).length).toBe(idle);
 
     // Blinking: over a second of invulnerability the body is sometimes hidden, mostly shown.

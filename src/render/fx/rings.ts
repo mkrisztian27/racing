@@ -84,7 +84,7 @@ void main() {
   // A dark keyline hugging the band on both sides: the ring keeps its colour on a white deck.
   float key = (1.0 - smoothstep(1.25, 1.5, dist)) - band;
   float halo = max(0.0, 1.0 - abs(r - mid) / (half_w * 3.0 + 0.04));
-  float glow = halo * halo * 0.45 * (1.0 - 0.85 * uLight);
+  float glow = halo * halo * 0.22 * (1.0 - 0.85 * uLight);
   float dashes = 1.0;
   if (vParams.z > 0.5) {
     float dash = abs(fract((ang + vParams.w) * vParams.z * 0.1591549) - 0.5) * 2.0;
@@ -96,9 +96,10 @@ void main() {
   float fill = max(vFill.x, 0.0) * (1.0 - smoothstep(inner - 0.05, inner, r));
   // The band is shaded like a tube lying on the road: pale along its crown, deeper at its lips.
   float crown = sqrt(max(0.0, 1.0 - dist * dist));
-  vec3 tube = mix(vColor.rgb * 0.58, vColor.rgb * 1.12 + vec3(0.1), crown * crown);
+  // Saturated and under the glow threshold: a ring is a mark on the road, not a lamp.
+  vec3 tube = mix(vColor.rgb * 0.55, vColor.rgb * 0.96 + vec3(0.03), crown * crown);
   vec3 col = linearToOutputTexel(vec4(tube, 1.0)).rgb;
-  vec3 soft = linearToOutputTexel(vec4(vColor.rgb * 1.2, 1.0)).rgb;
+  vec3 soft = linearToOutputTexel(vec4(vColor.rgb * 0.9, 1.0)).rgb;
   vec3 dark = linearToOutputTexel(vec4(vColor.rgb * 0.16, 1.0)).rgb;
   float keyA = key * mix(0.3, 0.7, uLight);
   float alpha = vColor.a;

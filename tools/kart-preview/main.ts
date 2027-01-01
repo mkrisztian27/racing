@@ -54,7 +54,7 @@ const steer = Number(params.get('steer') ?? 0) || 0;
 const speed = params.has('speed') ? Number(params.get('speed')) || 0 : 22;
 const busts = params.get('bust') === '1';
 /**
- * view=chase  the first pilot shown as the player sees it all race (camera 6.5 m behind, 2.6 m up,
+ * view=chase  the first pilot shown as the player sees it all race (the game's own chase camera: 4.4 m behind, 1.9 m up,
  *             looking forward), with the other pilots ahead at 9 to 60 m: the distant, tiny view.
  * view=turn   one pilot four times: front three-quarter, side, rear three-quarter, straight behind.
  * view=top    the grid seen from straight above.

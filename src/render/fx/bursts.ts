@@ -8,7 +8,7 @@ import { amount, type FxContext } from './context';
 import { CONFETTI as CONFETTI_COLORS, SMOKE as SMOKE_RGB, WHITE, type Rgb } from './palette';
 import { rand, randRange, randSigned } from './random';
 import type { ParticleStyle } from './sprites';
-import { CONFETTI, DOME, DUST, FLASH, PUFF, SHARD, SPARK, SPARKLE, STAR, STREAMER } from './styles';
+import { CONFETTI, DOME, DUST, FLASH, PUFF, PUFF_SMALL, SHARD, SPARK, SPARKLE, STAR, STREAMER } from './styles';
 
 // Scratch: two unit vectors spanning the plane perpendicular to the last `up` given to planeBasis().
 let ax = 1;
@@ -112,7 +112,10 @@ export function flash(ctx: FxContext, pos: Vec3, up: Vec3, size: number, color: 
   ctx.sprites.spawn(FLASH, pos.x + up.x * 0.5, pos.y + up.y * 0.5, pos.z + up.z * 0.5, 0, 0, 0, color, size);
 }
 
-/** Particles sliding outward along the surface in a circle, plus a ring drawn on it. */
+/**
+ * Particles sliding outward along the surface in a circle, plus a ring drawn on it. None are
+ * thrown within about 70 degrees of `skip` (a unit direction), if given.
+ */
 export function groundRing(
   ctx: FxContext,
   style: ParticleStyle,
@@ -123,7 +126,11 @@ export function groundRing(
   speed: number,
   color: Rgb,
   ringColor: Rgb = color,
+  skip: Vec3 | null = null,
 ): void {
+  // A ring round a kart is a thin line that runs out and fades; only a big blast (a comet) gets
+  // a broad band. A fat ring this close to the chase camera lay across half the screen.
+  const big = radius > 4;
   ctx.rings.spawn(
     pos.x,
     pos.y,
@@ -133,11 +140,11 @@ export function groundRing(
     up.z,
     radius * 0.3,
     radius,
-    0.7,
-    0.25,
-    0.42,
+    big ? 0.7 : 0.14,
+    big ? 0.25 : 0.06,
+    big ? 0.42 : 0.35,
     ringColor,
-    0.9,
+    big ? 0.9 : 0.75,
   );
   planeBasis(up);
   const n = amount(ctx, count);
@@ -150,6 +157,8 @@ export function groundRing(
     const dx = ax * c + bx * s;
     const dy = ay * c + by * s;
     const dz = az * c + bz * s;
+    // Nothing is thrown toward `skip` (the chase camera, for the player's own kart).
+    if (skip && dx * skip.x + dy * skip.y + dz * skip.z > 0.35) continue;
     const sp = speed * randRange(0.7, 1.1);
     ctx.sprites.spawn(
       style,
@@ -270,12 +279,14 @@ export function explosion(ctx: FxContext, pos: Vec3, up: Vec3, size: number, col
   const cx = pos.x + up.x * lift;
   const cy = pos.y + up.y * lift;
   const cz = pos.z + up.z * lift;
-  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, color, size * 1.9);
-  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, WHITE, size * 1.1);
-  ctx.sprites.spawn(FLASH, cx, cy, cz, 0, 0, 0, color, size * 1.6);
+  // The dome is the blast's own colour with a small pale heart: a white one this size blooms
+  // into a blob that hides whoever was hit.
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, color, size * 1.7);
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, WHITE, size * 0.5);
+  ctx.sprites.spawn(FLASH, cx, cy, cz, 0, 0, 0, color, size * 1.2);
   sparks(ctx, pos, up, 7 * size, 10 + 4 * size, color, up, 0.5);
-  spray(ctx, PUFF, pos, up, 2 + 2 * size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.7 + size * 0.35);
-  ctx.chunks.throwChunks(pos, up, Math.round(4 * ctx.budget.density + 2), color, 0.22 * size + 0.12, 7 + 2 * size);
+  spray(ctx, PUFF_SMALL, pos, up, 2 + size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.8 + size * 0.15);
+  ctx.chunks.throwChunks(pos, up, Math.round(4 * ctx.budget.density + 2), color, 0.14 * size + 0.1, 7 + 2 * size);
   ctx.rings.spawn(
     pos.x,
     pos.y,
@@ -284,11 +295,11 @@ export function explosion(ctx: FxContext, pos: Vec3, up: Vec3, size: number, col
     up.y,
     up.z,
     0.5 * size,
-    1.4 + 1.7 * size,
-    0.55 + 0.3 * size,
-    0.25,
-    0.42,
+    Math.min(3.5, 1.4 + 1.7 * size),
+    0.16,
+    0.07,
+    0.35,
     color,
-    0.95,
+    0.9,
   );
 }

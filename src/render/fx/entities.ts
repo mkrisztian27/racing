@@ -110,6 +110,7 @@ export class EntityLayer {
 
   update(ctx: FxContext, world: IWorld, alpha: number, dt: number): void {
     for (let i = 0; i < this.active.length; i++) this.active[i]!.seen = false;
+    this.painter.setEye(ctx.eye.x, ctx.eye.y, ctx.eye.z);
     this.painter.begin(dt);
 
     const list = world.entities;

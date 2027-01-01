@@ -1,6 +1,12 @@
 /**
- * Effects: item entities (bolts, seekers, mines, comet, pulse), particles (sparks, boost flames,
+ * Effects: item entities (bolts, seekers, mines, comet, pulse), particles (drift sparks, embers,
  * dust, hits), speed lines and screen flashes — design §10.
+ *
+ * The player's kart is the hero of the picture, so three rules hold everywhere in this module:
+ * nothing here draws what the kart model already draws (flames, shield bubble, held item); no
+ * sprite is larger on screen than a share of its distance from the camera, and debris shrinks
+ * as it nears the lens; colours stay saturated and a hair under the glow threshold, so one sprite
+ * never blooms and a pile of them only a little.
  *
  * Everything is drawn by a handful of pooled batches with fixed capacity (at most eight draw
  * calls when every kind of thing is on screen at once):

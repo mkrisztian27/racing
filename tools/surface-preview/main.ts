@@ -27,9 +27,10 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, NeutralToneMap
 import { SURF_GLASS, SURF_LAUNCH, SURF_LOWGRAV, SURF_ROUGH, SURF_TUNNEL, EDGE_OPEN, makeFrame, type TrackRuntime } from '@/core/track';
 import type { IWorld } from '@/core/sim';
 import type { Quality, TrackId } from '@/core/types';
-import { createBloom, type Bloom } from '@/render/core/bloom';
 import { PALETTES } from '@/render/core/palette';
-import { createSky } from '@/render/core/sky';
+import { SKY_LOOKS } from '@/render/core/raceScene';
+import { createPostPipeline, type PostPipeline } from '@/render/post';
+import { createThemeSky } from '@/render/sky';
 import { buildScenery } from '@/render/scenery';
 import { createTrackVisual } from '@/render/track/trackMesh';
 import { buildTrack } from '@/sim/track/build';
@@ -148,9 +149,12 @@ function run(): void {
   gl.info.autoReset = false;
   const camera = new PerspectiveCamera(70, 1, 0.1, 2000);
   const scene = new Scene();
-  scene.fog = new FogExp2(pal.fog, pal.fogDensity);
-  scene.background = new Color(pal.fog);
-  const sky = createSky({ top: pal.skyTop, horizon: pal.skyHorizon, bottom: pal.skyBottom, stars: pal.stars });
+  // The painted sky and the screen effects of the game itself, so a surface is judged in the
+  // light it will be seen in. With the scenery on, the painting leaves out what the scenery draws.
+  const skyLook = SKY_LOOKS[def.theme];
+  const sky = createThemeSky(def.theme, { quality, renderer: gl, reducedMotion: reduced, seed: def.scenery.seed, leaveOut: flag('scenery') ? skyLook.leaveOut : [], brightness: skyLook.brightness });
+  scene.fog = new FogExp2(sky.horizon, pal.fogDensity);
+  scene.background = new Color(sky.horizon);
   const hemi = new HemisphereLight(pal.hemiSky, pal.hemiGround, pal.hemiIntensity);
   const sun = new DirectionalLight(pal.sun, pal.sunIntensity);
   scene.add(sky.group, hemi, sun);
@@ -186,17 +190,15 @@ function run(): void {
   sun.position.set(pal.sunDir[0], 0, pal.sunDir[2]).addScaledVector(camera.up, pal.sunDir[1]);
   sky.follow(camera.position);
 
-  let bloom: Bloom | null = null;
+  let post: PostPipeline | null = null;
   const resize = (): void => {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     gl.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (quality === 'high') {
-      if (bloom) bloom.setSize(w, h, 1);
-      else bloom = createBloom(gl, w, h, 1);
-    }
+    if (post) post.setSize(w, h, 1);
+    else post = createPostPipeline(gl, { quality, width: w, height: h, pixelRatio: 1, theme: def.theme, reducedMotion: reduced, exposure: 1.15, speedLines: false });
   };
   resize();
   window.addEventListener('resize', resize);
@@ -221,7 +223,8 @@ function run(): void {
   const draw = (dt: number): void => {
     if (scenery) scenery.update(world.time, dt, camera);
     gl.info.reset();
-    if (bloom) bloom.render(scene, camera, dt);
+    sky.update(dt);
+    if (post) post.render(scene, camera, dt);
     else gl.render(scene, camera);
     calls = gl.info.render.calls;
     preview.frames++;

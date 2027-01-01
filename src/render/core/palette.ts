@@ -30,8 +30,6 @@ export interface ThemePalette {
   skyBottom: number;
   fog: number;
   fogDensity: number;
-  /** 0..1, how many stars. */
-  stars: number;
   hemiSky: number;
   hemiGround: number;
   hemiIntensity: number;
@@ -61,7 +59,6 @@ export const PALETTES: Record<ThemeId, ThemePalette> = {
     skyBottom: 0x120a38,
     fog: 0x1a1245,
     fogDensity: 0.0032,
-    stars: 0.35,
     hemiSky: 0x8fb4ff,
     hemiGround: 0x3a1455,
     hemiIntensity: 2.6,
@@ -89,7 +86,6 @@ export const PALETTES: Record<ThemeId, ThemePalette> = {
     skyBottom: 0x02040c,
     fog: 0x050a18,
     fogDensity: 0.0012,
-    stars: 1,
     hemiSky: 0xcfe6ff,
     hemiGround: 0x20304a,
     hemiIntensity: 2.2,
@@ -117,7 +113,6 @@ export const PALETTES: Record<ThemeId, ThemePalette> = {
     skyBottom: 0x0a2420,
     fog: 0x0f3a3a,
     fogDensity: 0.0042,
-    stars: 0.6,
     hemiSky: 0x9fffe0,
     hemiGround: 0x2a1a4a,
     hemiIntensity: 2.6,

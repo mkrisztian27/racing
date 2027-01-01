@@ -1,6 +1,6 @@
 /**
- * Resources every kart shares: the two materials, the item icons, the shield bubble, the carrier
- * beam and the warp shell. Counted,
+ * Resources every kart shares: the two materials, the item icons, the shield bubble and the
+ * carrier beam. Counted,
  * so they are created with the first kart (or bust) and freed with the last one.
  */
 import { SphereGeometry, type BufferGeometry } from 'three';
@@ -16,8 +16,6 @@ export interface KartShared {
   readonly shieldTriangles: number;
   /** The carrier beam that lifts a kart back to the track: 7 m tall, 1 wide at its foot ring; scaled per kart. */
   readonly beam: BufferGeometry;
-  /** The warp shell and its wake: a unit bubble with a tail along +Z; scaled per kart. */
-  readonly warp: BufferGeometry;
   readonly stateTriangles: number;
 }
 
@@ -43,23 +41,13 @@ function create(): KartShared {
     Math.PI * 2,
     8,
   );
-  const warp = new GeoBuilder('medium', 'glow');
-  warp.ball(1, { color: '#ff4fd8', glow: 0.5, fresnel: true }, 3);
-  warp.cone(
-    0.66,
-    1.5,
-    { color: '#a54dff', glow: 0.3, fade: 0, at: [0, -0.05, 1.6], rot: [Math.PI / 2, 0, 0] },
-    8,
-    false,
-  );
   return {
     materials: createKartMaterials(),
     icons: createItemIcons(),
     shield: bubble.build(false),
     shieldTriangles: bubble.triangles,
     beam: beam.build(false),
-    warp: warp.build(false),
-    stateTriangles: Math.max(beam.triangles, warp.triangles),
+    stateTriangles: beam.triangles,
   };
 }
 
@@ -77,6 +65,5 @@ export function releaseShared(): void {
   shared.icons.dispose();
   shared.shield.dispose();
   shared.beam.dispose();
-  shared.warp.dispose();
   shared = null;
 }

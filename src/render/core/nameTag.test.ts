@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TAG_MAX_SCREEN, TAG_MIN_SCREEN, tagScale } from './nameTag';
+import { TAG_MAX_SCREEN, TAG_MIN_SCREEN, tagOpacityAt, tagScale } from './nameTag';
 
 /** Share of the screen height a 0.8 m tag takes at this distance once scaled. */
 function onScreen(distance: number, fov: number): number {
@@ -31,5 +31,22 @@ describe('name tag size', () => {
       expect(now).toBeLessThanOrEqual(last + 1e-9);
       last = now;
     }
+  });
+
+  it('is at least 24 px tall on a laptop and 11 px on a sideways phone at 40 m', () => {
+    for (const fov of [62, 74]) {
+      expect(onScreen(40, fov) * 720).toBeGreaterThanOrEqual(24);
+      expect(onScreen(40, fov) * 340).toBeGreaterThanOrEqual(11);
+    }
+  });
+
+  it('fades out under the HUD: the corners and the clock at the top, the bar at the bottom', () => {
+    expect(tagOpacityAt(0, 0)).toBe(1);
+    expect(tagOpacityAt(0.4, 0.5)).toBe(1);
+    expect(tagOpacityAt(-0.9, 0.85)).toBe(0); // place and lap
+    expect(tagOpacityAt(0.9, 0.85)).toBe(0); // map
+    expect(tagOpacityAt(0, 0.9)).toBe(0); // clock
+    expect(tagOpacityAt(0.45, 0.9)).toBe(1); // between them
+    expect(tagOpacityAt(0, -0.95)).toBe(0); // boost bar
   });
 });

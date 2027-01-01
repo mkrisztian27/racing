@@ -61,7 +61,14 @@ varying vec4 vColor;
 varying float vGloss;
 varying vec3 vNormal;
 varying vec3 vToEye;
+uniform float uFade;
 void main() {
+  // A rival between the camera and the player's kart is thinned out pixel by pixel (no blending,
+  // so it costs nothing and works on the tier without buffers).
+  if (uFade < 0.999) {
+    float screen = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (screen >= uFade) discard;
+  }
   vec3 n = normalize(vNormal);
   vec3 v = normalize(vToEye);
   vec3 l = normalize(vec3(0.4, 0.78, 0.5));
@@ -77,14 +84,20 @@ void main() {
   lit += (vec3(0.42, 0.72, 1.0) * 0.5 + vColor.rgb * 0.55) * rim * (0.6 + 0.5 * vGloss);
   // A thin dark edge on what faces down and away: it keeps the outline against a bright road.
   lit *= 1.0 - 0.45 * smoothstep(0.55, 0.9, fres) * smoothstep(0.1, -0.5, n.y);
+  // Paint never reaches the glow threshold: scaled back as a whole, so it keeps its hue. A kart
+  // whose lit side fed the glow pass washed out to white at a distance, and a pilot's colour is
+  // how a rival is told apart forty metres away.
+  lit *= min(1.0, 0.93 / max(max(lit.r, lit.g), max(lit.b, 1e-3)));
   // Glossy parts: a small crisp streak of light, tinted by the paint, and a faint sheen of sky on
   // what faces up.
   vec3 hv = normalize(l + v);
   float spec = smoothstep(0.972, 0.984, dot(n, hv));
   float glossy = smoothstep(0.55, 0.85, vGloss);
-  lit += mix(vec3(1.0), vColor.rgb, 0.5) * spec * 0.85 * glossy;
+  lit += mix(vec3(1.0), vColor.rgb, 0.5) * spec * 0.55 * glossy;
   lit += smoothstep(0.3, 0.95, n.y) * 0.06 * glossy;
-  vec3 neon = vColor.rgb * ${NEON_GAIN.toFixed(2)} + 0.05;
+  // A little under the world's neon gain: the kart is always close, so its strips cover many pixels,
+  // and at full gain their glow (and the streaks on High) reached past the kart on both sides.
+  vec3 neon = vColor.rgb * ${(NEON_GAIN * 0.78).toFixed(2)} + 0.04;
   gl_FragColor = vec4(mix(lit, neon, clamp(vColor.a, 0.0, 1.0)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -100,6 +113,7 @@ varying vec3 vNormal;
 varying vec3 vToEye;
 varying vec3 vLocal;
 uniform float uTime;
+uniform float uFade;
 // Distance to the nearest edge of a honeycomb of unit cells: 0 on an edge, 0.5 in a cell's middle.
 float comb(vec2 p) {
   const vec2 s = vec2(1.0, 1.7320508);
@@ -137,7 +151,7 @@ void main() {
     // max(): rounding can push the dot product just past 1, and pow() of a negative number is undefined.
     k = 0.05 + 0.95 * pow(max(1.0 - facing, 0.0), 2.2);
   }
-  gl_FragColor = vec4(tint * k, alpha * k);
+  gl_FragColor = vec4(tint * k, alpha * k) * uFade;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #ifdef USE_FOG
@@ -162,7 +176,7 @@ export function createKartMaterials(): KartMaterials {
     name: 'kart-toon',
     vertexShader: VERTEX,
     fragmentShader: TOON_FRAGMENT,
-    uniforms: UniformsUtils.clone(UniformsLib.fog),
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uFade: { value: 1 } },
     fog: true,
     toneMapped: false,
   });
@@ -170,7 +184,7 @@ export function createKartMaterials(): KartMaterials {
     name: 'kart-glow',
     vertexShader: VERTEX,
     fragmentShader: GLOW_FRAGMENT,
-    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: { value: 0 } },
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: { value: 0 }, uFade: { value: 1 } },
     fog: true,
     toneMapped: false,
     transparent: true,

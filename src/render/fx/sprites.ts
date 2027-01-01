@@ -56,6 +56,8 @@ export const SHAPE = {
   wall: 14,
   /** A curled paper streamer along a stretched quad. */
   ribbon: 15,
+  /** A hair of light along a stretched quad: soft across, fading to nothing at both ends. Wind, embers. */
+  wisp: 16,
 } as const;
 
 /** How a kind of particle looks and moves. Styles are constants: spawning never allocates. */
@@ -103,6 +105,9 @@ const P_ROT = 21;
 const P_SPIN = 22;
 const P_SWELL = 23;
 
+/** A sprite's size is capped at this share of its distance from the camera (see the vertex shader). */
+export const NEAR_CAP = 0.2;
+
 const VERTEX = /* glsl */ `
 attribute vec3 iPos;
 attribute vec3 iAxis;
@@ -116,18 +121,44 @@ void main() {
   vec2 corner = position.xy;
   vec4 mv = viewMatrix * vec4(iPos, 1.0);
   vFlip = 1.0;
+  float keep = 1.0;
+  // Nothing small fills the picture: a sprite is never wider than a share of its distance from
+  // the camera (about a fifth of the screen height), so a burst on the player's own kart or a
+  // spark flying past the lens stays a spark. Right at the lens it fades out instead.
+  float depth = max(-mv.z, 0.0);
+  float cap = max(depth, 0.5) * ${NEAR_CAP.toFixed(2)};
+  float nearFade = smoothstep(0.7, 1.8, depth);
   if (dot(iAxis, iAxis) > 1e-8) {
     // Stretched: lie along the axis and turn about it to face the camera.
     vec3 axis = (viewMatrix * vec4(iAxis, 0.0)).xyz;
+    float width = iParams.x;
+    // Sparks and trails only (2 streak, 9 zap): beams, columns and walls keep their world size.
+    if (abs(iParams.y - 2.0) < 0.5 || abs(iParams.y - 9.0) < 0.5) {
+      width = min(width, cap * 0.5);
+      // A spark thrown off a kart carries the kart's speed, and a streak as long as that speed is
+      // a needle across the screen: a particle is never longer than a few times its width, nor
+      // than a share of its distance. (Streaks drawn for one frame, flagged in w, keep their length.)
+      float most = iParams.w > 0.5 ? cap * 8.0 : min(cap, width * 4.5);
+      axis *= min(1.0, most / max(length(axis), 1e-4));
+    }
+    if (abs(iParams.y - 16.0) < 0.5) {
+      // A hair of light: two pixels wide at least however far away, never fat, and as long as it
+      // was thrown (within reason). It thins out before it reaches the speed bar along the bottom
+      // of the screen.
+      width = clamp(width, depth * 0.004, cap * 0.14);
+      axis *= min(1.0, cap * 5.0 / max(length(axis), 1e-4));
+      vec4 mid = projectionMatrix * mv;
+      keep = smoothstep(-0.8, -0.62, mid.y / max(mid.w, 1e-4));
+    }
     vec3 side = cross(axis, mv.xyz);
     side /= max(length(side), 1e-5);
-    mv.xyz += axis * corner.y + side * corner.x * iParams.x;
+    mv.xyz += axis * corner.y + side * corner.x * width;
     // A bubble is drawn as its near skin: in front of what it wraps, never cut by it.
     if (abs(iParams.y - 12.0) < 0.5) mv.xyz *= max(0.2, 1.0 - 1.3 / max(length(mv.xyz), 0.1));
   } else {
     float c = cos(iParams.w);
     float s = sin(iParams.w);
-    float size = iParams.x;
+    float size = min(iParams.x, cap);
     if (abs(iParams.y - 4.0) < 0.5) {
       // Confetti that drifts right up to the camera must not become a wall of colour; and it
       // tumbles: the paper turns edge-on and shows its other face.
@@ -141,7 +172,7 @@ void main() {
     mv.xy += vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * size;
   }
   vUv = position.xy * 2.0;
-  vColor = iColor;
+  vColor = vec4(iColor.rgb, iColor.a * nearFade * keep);
   vKind = iParams.yzw;
   gl_Position = projectionMatrix * mv;
 }
@@ -180,8 +211,8 @@ void main() {
   if (shape < 0.5) {
     // Halo: gone by 90% of the radius, so the quad's edge never shows.
     float g = max(0.0, 1.0 - r / 0.9);
-    a = g * g * (3.0 - 2.0 * g) * 0.9;
-    core = g * g * g * (1.0 - uLight);
+    a = g * g * (3.0 - 2.0 * g) * 0.8;
+    core = g * g * g * 0.35 * (1.0 - uLight);
     solid = mix(0.12, 0.8, uLight);
     // On a pale world a halo is a pool of tinted shade, not a patch of white fog.
     tint = mix(tint, tint * 0.42, uLight);
@@ -201,7 +232,7 @@ void main() {
     vec2 q = abs(p);
     float d = pow(q.x, 0.62) + pow(q.y, 0.62);
     a = smoothstep(1.0, 0.92, d);
-    white = smoothstep(0.8, 0.55, d);
+    white = smoothstep(0.62, 0.3, d) * 0.85;
     edge = smoothstep(0.82, 1.0, d);
     solid = 0.85;
   } else if (shape < 4.5) {
@@ -315,23 +346,29 @@ void main() {
     white = smoothstep(0.55, 0.05, t) * 0.75;
     tint = mix(tint, vec3(0.42, 0.14, 1.0), smoothstep(top - 0.42, top - 0.06, t));
     solid = 0.8;
-  } else {
+  } else if (shape < 15.5) {
     // Streamer: a ribbon curling about the quad's axis; the back of each curl is in shade.
     float ph = p.y * 5.0 + vKind.z;
     float x = abs(p.x - 0.55 * sin(ph));
     a = smoothstep(0.42, 0.36, x) * smoothstep(1.0, 0.92, abs(p.y));
     core = cos(ph) > 0.0 ? 0.0 : -0.5;
     white = cos(ph) > 0.6 ? 0.25 : 0.0;
+  } else {
+    // Wisp: light only, no body. Soft across, and it fades in and out along its length.
+    a = smoothstep(1.0, 0.25, abs(p.x)) * smoothstep(1.0, 0.3, abs(p.y));
+    core = smoothstep(0.5, 0.0, abs(p.x)) * 0.6;
+    solid = 0.0;
   }
   a *= vColor.a;
   float add = vKind.y;
   vec3 col = tint;
   // White-hot centre, saturated skin, darker rim: each sprite is a small lit body, not a smear.
-  if (core >= 0.0) col = mix(col, vec3(1.0), core * add * mix(0.7, 0.32, uLight));
+  if (core >= 0.0) col = mix(col, vec3(1.0), core * add * mix(0.45, 0.28, uLight));
   else col *= 1.0 + core;
   col *= 1.0 - edge * mix(0.32, 0.5, uLight);
   col = mix(col, vec3(1.0), white);
-  col = linearToOutputTexel(vec4(col, 1.0)).rgb;
+  // Just under the glow threshold: one sprite never blooms by itself, a pile of them does a little.
+  col = linearToOutputTexel(vec4(col * 0.94, 1.0)).rgb;
   // Two layers in one: the coloured body covers what is behind it ("solid"), the rest of its
   // light is added on top. On a pale world nearly everything covers, so green stays green on
   // white; paint (add = 0) always covers.
@@ -566,7 +603,8 @@ export class SpriteBatch {
     alpha: number,
     add = 1,
   ): void {
-    this.write(SHAPE.streak, x, y, z, ax, ay, az, width, color, alpha, add, 0);
+    // rotation 1: "keep my length" (see the vertex shader)
+    this.write(SHAPE.streak, x, y, z, ax, ay, az, width, color, alpha, add, 1);
   }
 
   /** Any stretched shape (flame, bubble, column, wall …) along a world-space axis, for this frame only. */
