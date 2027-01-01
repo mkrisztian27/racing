@@ -21,5 +21,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    // Some tests simulate ten minutes of racing; build machines are slow and share their cores.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });
