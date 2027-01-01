@@ -61,6 +61,9 @@
 }
 .nd-home__foot > .nd-btn {
   flex: 1;
+  white-space: nowrap;
+  /* the deck's lines of light run behind these two */
+  background: rgba(7, 10, 34, 0.66);
 }
 
 .nd-title {
@@ -94,8 +97,11 @@
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--dim);
-  text-shadow: 0 1px 6px rgba(7, 10, 26, 0.9);
+  color: #d3dcff;
+  text-shadow:
+    0 1px 2px rgba(7, 10, 26, 0.95),
+    0 0 8px rgba(7, 10, 26, 0.9),
+    0 0 14px rgba(7, 10, 26, 0.7);
 }
 
 /* One column in a window that is not tall: the title gives way first. */
