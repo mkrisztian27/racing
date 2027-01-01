@@ -9,6 +9,7 @@ import { roadBasis, type City } from './city';
 import { hologramBillboard, jumpArch, rooftopTower, spiralTower } from './heights';
 import { crossStreet, finishArch, grandstand, placeOnRoad, signalGantry, type Place } from './street';
 import { tunnelBuilding, tunnelRuns } from './tunnel';
+import { tunnelInterior } from './underpass';
 
 function num(value: number | string | boolean | undefined, fallback: number): number {
   return typeof value === 'number' ? value : fallback;
@@ -31,8 +32,12 @@ export function placeSetPieces(city: City): void {
   const { track } = city;
   const kinds = new Set(track.props.map((p) => p.kind));
 
-  // the track renderer frames both mouths of a tunnel itself: this only builds the block round it
-  for (const [ribbon, s0, s1] of tunnelRuns(track)) tunnelBuilding(city, ribbon, s0, s1);
+  // the track renderer draws the tube and a thin frame at each mouth: this builds the block round
+  // it, the arches in front of the mouths and everything that makes the inside a place
+  for (const [ribbon, s0, s1] of tunnelRuns(track)) {
+    tunnelBuilding(city, ribbon, s0, s1);
+    tunnelInterior(city, ribbon, s0, s1);
+  }
 
   let arcadeRibbon = -1;
   for (const prop of track.props) {

@@ -58,6 +58,93 @@ function roundWalls(
   }
 }
 
+const SECTORS = 48;
+
+/**
+ * The part of the spiral tower the karts drive past, an arm's length from the inside barrier: a
+ * belt of running letters between two fat rounded rails that climbs the shaft with the ramp,
+ * ribs with lamps that flick past, and lantern pods bulging out of the shaft over the road.
+ * `rampY` is the height of the road in each sector round the shaft (NaN where there is none).
+ */
+function rampBand(city: City, o: V3, radius: number, rampY: readonly number[], gap: number): void {
+  const { flat, sign } = city;
+  const low = city.quality === 'low';
+  // nothing reaches past the back of the barrier
+  const proud = Math.max(0.3, Math.min(1.15, gap - 0.8));
+  const has = (k: number): boolean => !Number.isNaN(rampY[((k % SECTORS) + SECTORS) % SECTORS]!);
+  const yOf = (k: number): number => rampY[((k % SECTORS) + SECTORS) % SECTORS]!;
+  let start = 0;
+  while (start < SECTORS && has(start)) start++;
+  if (start === SECTORS) return;
+  const W = (j: number, r: number, y: number): V3 => {
+    const a = (j / SECTORS) * Math.PI * 2;
+    return [o[0] + Math.cos(a) * r, y, o[2] + Math.sin(a) * r];
+  };
+  const row = city.rng.int(4);
+  let k = start + 1;
+  while (k < start + SECTORS) {
+    if (!has(k)) {
+      k++;
+      continue;
+    }
+    let end = k;
+    while (end + 1 < start + SECTORS && has(end + 1)) end++;
+    // heights at the edges between sectors, so the band climbs smoothly
+    const edge = (j: number): number =>
+      j <= k ? yOf(k) - (yOf(Math.min(k + 1, end)) - yOf(k)) / 2 : j > end ? yOf(end) + (yOf(end) - yOf(Math.max(end - 1, k))) / 2 : (yOf(j - 1) + yOf(j)) / 2;
+    const rails: V3[][] = [[], [], [], []];
+    for (let j = k; j <= end + 1; j++) {
+      const y = edge(j);
+      rails[0]!.push(W(j, radius + proud * 0.45, y + 1.85));
+      rails[1]!.push(W(j, radius + proud * 0.55, y + 7.05));
+      rails[2]!.push(W(j, radius + proud * 0.5, y + 2.62));
+      rails[3]!.push(W(j, radius + proud * 0.6, y + 6.2));
+      const out: V3 = [Math.cos((j / SECTORS) * Math.PI * 2), 0, Math.sin((j / SECTORS) * Math.PI * 2)];
+      if (j <= end) {
+        const y1 = edge(j + 1);
+        // a dark board behind the letters, then the letters: they run round the shaft against the climb
+        flat.quad(W(j, radius + 0.1, y + 2.2), W(j + 1, radius + 0.1, y1 + 2.2), W(j + 1, radius + 0.1, y1 + 6.6), W(j, radius + 0.1, y + 6.6), BODY.panel, false, out);
+        sign.withAux([0.23, 3, 1.5], () =>
+          sign.quad(
+            W(j, radius + 0.18, y + 3.15),
+            W(j + 1, radius + 0.18, y1 + 3.15),
+            W(j + 1, radius + 0.18, y1 + 5.65),
+            W(j, radius + 0.18, y + 5.65),
+            scaled(NEON.amber, 0.62),
+            true,
+            undefined,
+            [j / 8, row / 8 + 0.004, (j + 1) / 8, (row + 1) / 8 - 0.004],
+          ),
+        );
+      }
+      if ((j - k) % 4 === 0) {
+        // a rib with a lamp down its face
+        const rib = uprightBasis([o[0], y, o[2]], out);
+        flat.box(rib, -0.55, 0.55, 0.3, 7.7, radius - 0.3, radius + proud * 0.85, BODY.steel);
+        flat.box(rib, -0.16, 0.16, 2.9, 5.9, radius + proud * 0.85, radius + proud * 0.85 + 0.07, (j - k) % 8 === 0 ? NEON.cyan : NEON.magenta, {
+          neon: true,
+        });
+        if ((j - k) % 8 === 4) {
+          // a lantern pod half sunk into the shaft above the ramp: bowl, a band of warm window, dome, finial
+          const pod = uprightBasis([o[0] + out[0] * (radius + 0.9), y + 9.0, o[2] + out[2] * (radius + 0.9)], out);
+          const sides = low ? 8 : 12;
+          flat.lathe(pod, [[0, 0], [1.2, 0.25], [2.0, 1.0], [2.25, 1.8]], sides, BODY.steel);
+          flat.prism(pod, 2.05, 2.05, 1.8, 2.75, sides, [1.0, 0.62, 0.26], true, false);
+          flat.lathe(pod, [[2.3, 2.75], [2.0, 3.35], [1.1, 3.85], [0, 4.0]], sides, BODY.roof);
+          flat.withAux([(j * 0.13) % 1, 3, 0], () => flat.ball(moved(pod, 0, 4.25, 0), 0.32, 6, 3, NEON.magenta, { neon: true }));
+          if (low) halo(city, at(pod, 0, 2.3, 2.3), 6, [1.0, 0.62, 0.26], 0.35);
+        }
+      }
+    }
+    const sides = low ? 5 : 7;
+    flat.tube(rails[0]!, 0.42 + proud * 0.25, sides, BODY.light);
+    flat.tube(rails[1]!, 0.5 + proud * 0.3, sides, BODY.roof);
+    flat.tube(rails[2]!, 0.1, 4, NEON.magenta, true);
+    flat.tube(rails[3]!, 0.1, 4, NEON.cyan, true);
+    k = end + 1;
+  }
+}
+
 /**
  * The tower a spiral ramp winds round: a round shaft with glowing bands, brackets out to the
  * underside of the ramp, and halo rings high above it. `o` is its foot at the level of the
@@ -95,6 +182,10 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
     flat.withAux([k / 3, 1, 0.5], () =>
       flat.torus(b, radius * (0.6 - k * 0.14), 0.4, top + 1.5 + k * 2.2, sides, 4, k === 1 ? NEON.magenta : NEON.cyan, true),
     );
+  // which way the ramp climbs round the shaft, sector by sector: the hero band follows it
+  const nearest = new Array<number>(SECTORS).fill(Infinity);
+  const rampY = new Array<number>(SECTORS).fill(NaN);
+  let rampGap = Infinity;
   // brackets from the shaft to the inside edge of the ramp, every 24 m or so
   let highest = o[1];
   let roadRadius = radius + 12;
@@ -116,6 +207,14 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
       continue;
     highest = Math.max(highest, y);
     roadRadius = Math.max(roadRadius, distance);
+    if (distance < radius + 18) {
+      const sector = Math.floor((((Math.atan2(z, x) / (Math.PI * 2)) % 1) + 1) * SECTORS) % SECTORS;
+      if (distance < nearest[sector]!) {
+        nearest[sector] = distance;
+        rampY[sector] = y;
+        rampGap = Math.min(rampGap, inner - radius);
+      }
+    }
     if (i % every !== 0) continue;
     const arm = uprightBasis([o[0], y - 2.4, o[2]], [x, 0, z]);
     flat.box(arm, -0.7, 0.7, 0, 1.5, radius - 0.5, inner + 1.5, BODY.steel);
@@ -125,6 +224,7 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
       skipBottom: true,
     });
   }
+  rampBand(city, o, radius, rampY, rampGap);
   // fins round the shaft above the ramp, each with a lit edge
   const finFoot = highest - city.floorY + 9;
   for (let k = 0; k < 8 && finFoot < shoulder - 6; k++) {

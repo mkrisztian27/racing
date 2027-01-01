@@ -11,9 +11,11 @@
  *          per 1000 s) · 12 sway (z = metres) · 13 hover (z = metres)
  *   glass  x = building seed · y = how many windows are lit (0..1) · z = window style 0/1/2
  *   sign   0 steady swell · 1 blink in sequence · 2 buzz · 3 ticker (z = speed) ·
- *          4 hologram lettering · 5 eye · 6 drink · 7 arrows · 8 hologram backdrop
+ *          4 hologram lettering · 5 eye · 6 drink · 7 arrows · 8 hologram backdrop ·
+ *          9 a turning fan behind a lit grille
  *   fx     0 halo card (z = size) · 1 beam (u across, v along) · 2 steam card (z = size) ·
- *          3 light pool · 4 horizon glow · 5 searchlight (instanced, z = spread)
+ *          3 light pool · 4 horizon glow · 5 searchlight (instanced, z = spread) ·
+ *          6 a curtain of drips (z = columns)
  */
 import {
   AdditiveBlending,
@@ -45,7 +47,7 @@ export interface Shared {
 
 export function makeShared(fog: number, horizon: number, top: number, floorY: number, roadY: number): Shared {
   const near = new Color(fog);
-  const far = new Color(fog).lerp(new Color(horizon), 0.42);
+  const far = new Color(fog).lerp(new Color(horizon), 0.5);
   const sky = new Color(top).lerp(new Color(fog), 0.5);
   let calm = 0;
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) calm = 1;
@@ -55,7 +57,7 @@ export function makeShared(fog: number, horizon: number, top: number, floorY: nu
     uHazeNear: { value: near },
     uHazeFar: { value: far },
     uHazeSky: { value: sky },
-    uHaze: { value: new Vector4(0.0021, roadY - 14, Math.max(30, roadY - 14 - floorY), 0.88) },
+    uHaze: { value: new Vector4(0.0029, roadY - 14, Math.max(30, roadY - 14 - floorY), 0.88) },
     uRing: { value: new Vector3() },
   };
 }
@@ -87,7 +89,9 @@ float vnoise(vec2 p) {
 vec3 applyHaze(vec3 c, vec3 world, float dist, float keep) {
   float f = 1.0 - exp(-dist * uHaze.x);
   float ground = clamp((uHaze.y - world.y) / uHaze.z, 0.0, 1.0);
-  float g = clamp(f + ground * (0.35 + 0.5 * ground) * smoothstep(15.0, 120.0, dist), 0.0, uHaze.w);
+  // mist lies below eye level too: the feet of far towers sink into a calm band behind the road's edge
+  float low = clamp((cameraPosition.y + 5.0 - world.y) / 55.0, 0.0, 1.0) * smoothstep(60.0, 260.0, dist);
+  float g = clamp(f + ground * (0.35 + 0.5 * ground) * smoothstep(15.0, 120.0, dist) + 0.42 * low, 0.0, uHaze.w);
   vec3 tone = mix(uHazeNear, uHazeFar, smoothstep(0.1, 0.75, f) * (1.0 - 0.6 * ground));
   // high up the air is the colour of the night sky, not of the glowing horizon
   float up = clamp((world.y - cameraPosition.y) / max(dist, 1.0) * 2.4, 0.0, 1.0);
@@ -193,7 +197,10 @@ void main() {
   // tubes have a hot core where they face the eye and their own colour at the edge
   c = mix(c, c * 0.8 + vec3(dot(c, vec3(0.3))) * 0.5, glow * facing * facing * 0.6);
   #endif
-  c = applyHaze(c, vWorld, dist, 1.0 - 0.45 * glow);
+  // only lights near the road stay hot: far neon sinks into the haze with the tower that wears it
+  float farOff = smoothstep(130.0, 480.0, dist);
+  c *= 1.0 - 0.4 * glow * farOff;
+  c = applyHaze(c, vWorld, dist, 1.0 - 0.45 * glow * (1.0 - farOff));
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }
@@ -204,7 +211,9 @@ ${COMMON}
 in vec3 aux;
 out vec3 vColor;
 out vec3 vWorld;
-out vec3 vAux;
+// flat: the building's seed feeds hashes, and a seed that wobbles from pixel to pixel turns
+// windows near a threshold into static
+flat out vec3 vAux;
 out vec2 vUv;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -220,7 +229,7 @@ const GLASS_FRAGMENT = /* glsl */ `
 ${COMMON}
 in vec3 vColor;
 in vec3 vWorld;
-in vec3 vAux;
+flat in vec3 vAux;
 in vec2 vUv;
 const vec3 WARM = vec3(1.0, 0.56, 0.16);
 const vec3 COLD = vec3(0.2, 0.78, 1.0);
@@ -233,7 +242,7 @@ void main() {
   else if (vAux.z > 0.5) g.x *= 0.3;
   vec2 cell = floor(g);
   vec2 f = fract(g);
-  float seed = vAux.x * 57.0;
+  float seed = floor(vAux.x * 57.0 * 32.0 + 0.5) / 32.0;
   float h = hash21(cell + seed);
   float rowH = hash21(vec2(cell.y, seed));
   float litFrac = mix(0.08, 0.8, rowH * rowH) * (0.5 + vAux.y);
@@ -251,15 +260,19 @@ void main() {
   vec2 hi = vec2(0.86, 0.84);
   vec2 m = smoothstep(lo - fw, lo + fw, f) * (1.0 - smoothstep(hi - fw, hi + fw, f));
   float mask = m.x * m.y;
-  float lod = clamp(max(fw.x, fw.y) * 1.5 - 0.25, 0.0, 1.0);
+  // a window smaller than about three pixels is no longer drawn: the wall takes its average light
+  float lod = smoothstep(0.1, 0.36, max(fw.x, fw.y));
   float ch = mix(hash21(cell * 1.37 + seed + 5.0), hash21(vec2(cell.y * 3.1, seed + 2.0)), 0.6);
   vec3 tint = ch < 0.5 ? WARM : (ch < 0.86 ? COLD : PINK);
   float level = 0.42 + 0.5 * hash21(cell + seed + 9.0);
   // a few windows matter: they are hot enough to bloom
-  level *= 1.0 + 1.1 * step(0.94, h);
-  vec3 lit = tint * level;
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
+  // depth: lit windows dim with distance, and only near ones are ever hot
+  float farOff = smoothstep(120.0, 460.0, dist);
+  level *= 1.0 + 1.1 * step(0.94, h) * (1.0 - smoothstep(70.0, 170.0, dist));
+  level *= 1.0 - 0.5 * farOff;
+  vec3 lit = tint * level;
   vec3 V = toCam / dist;
   vec3 pane = PANE;
   float rim = 0.0;
@@ -299,10 +312,13 @@ void main() {
   vec3 wall = WALL * vColor;
   vec3 crisp = mix(wall, mix(pane * vColor, lit, on), mask);
   float share = mix(litFrac, 0.3 * (0.5 + vAux.y), clamp(fw.y * 1.2 - 0.4, 0.0, 1.0));
-  vec3 flat_ = mix(wall, mix(pane * vColor, tint * 0.62, share), 0.46);
+  // far off one building has one colour of light, in bands of a few floors: no confetti
+  float bh = hash11(seed * 1.7 + floor(cell.y * 0.25) * 0.37);
+  vec3 bandTint = bh < 0.55 ? WARM : (bh < 0.9 ? COLD : PINK);
+  vec3 flat_ = mix(wall, mix(pane * vColor, bandTint * 0.62 * (1.0 - 0.5 * farOff), share), 0.46);
   vec3 c = mix(crisp, flat_, lod);
   c += rim * vec3(0.26, 0.12, 0.5) * 0.5;
-  c = applyHaze(c, vWorld, dist, 1.0 - 0.35 * on * mask * (1.0 - lod));
+  c = applyHaze(c, vWorld, dist, 1.0 - 0.35 * on * mask * (1.0 - lod) * (1.0 - farOff));
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }
@@ -406,15 +422,24 @@ void main() {
         // arrows that run
         float run = fract(p.x * 2.5 - uTime * 0.9 * (1.0 - 0.7 * uCalm) + abs(p.y) * 1.6);
         a = smoothstep(0.0, 0.08, run) * (1.0 - smoothstep(0.42, 0.5, run)) * step(abs(p.y), 0.4);
-      } else {
+      } else if (mode < 8.5) {
         // backdrop: a faint raster with a frame that draws itself
         a = 0.16 + 0.1 * step(0.5, fract(p.y * 18.0));
         a += 0.5 * line(box(p, vec2(0.47, 0.44)), 0.008);
+      } else {
+        // a fan turning behind a lit grille
+        float r = length(p) * 2.0;
+        float turn = atan(p.y, p.x) / TAU + uTime * 0.5 * (1.0 - 0.85 * uCalm) + ph;
+        float blade = smoothstep(0.12, 0.3, abs(fract(turn * 5.0) - 0.5));
+        a = line(r - 0.9, 0.035) + line(r - 0.74, 0.015) * 0.6;
+        a += 0.5 * blade * step(r, 0.72) * smoothstep(0.16, 0.2, r);
+        a += 1.0 - smoothstep(0.1, 0.14, r);
+        level = 1.0;
       }
       a = min(a, 1.4);
     }
   }
-  c *= a * level * (0.35 + 0.65 * exp(-dist * 0.0022));
+  c *= a * level * (0.24 + 0.76 * exp(-dist * 0.0034));
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }
@@ -494,6 +519,13 @@ void main() {
   } else if (mode < 3.5) {
     float r = length(vUv - 0.5) * 2.0;
     a = pow(max(1.0 - r, 0.0), 1.7) * (0.85 + 0.15 * sin(uTime * 2.6 + vAux.x * 20.0));
+  } else if (mode > 5.5) {
+    // drips off a lintel: short streaks falling in columns, each at its own pace
+    float column = floor(vUv.x * vAux.z);
+    float hc = hash11(column * 1.3 + vAux.x * 31.0);
+    float across = 1.0 - smoothstep(0.05, 0.16, abs(fract(vUv.x * vAux.z) - 0.5));
+    float fall = fract(vUv.y * 0.8 + uTime * (0.7 + 0.5 * hc) + hc * 7.0);
+    a = across * smoothstep(0.86, 1.0, fall) * step(0.4, hc) * (0.35 + 0.65 * exp(-dist * 0.02));
   } else {
     a = pow(1.0 - vUv.y, 2.2);
     #ifndef LOW
