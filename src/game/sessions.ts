@@ -208,6 +208,8 @@ export function createSessions(shell: Shell): Sessions {
       () => {
         if (shell.race !== runner) return;
         runner.loaded = true;
+        // The race was over before this device had its track: the results are on screen.
+        if (runner.ended) return;
         if (runner.goAt !== null) enterRace();
         else if (s.role !== 'solo') store.update({ loadingText: 'Waiting for the other racers…' });
         s.raceLoaded(setup.raceId);
@@ -215,6 +217,7 @@ export function createSessions(shell: Shell): Sessions {
       (error: unknown) => {
         if (shell.race !== runner) return;
         shell.reportProblem(`could not draw the track: ${String(error)}`);
+        if (runner.ended) return;
         leaveRace();
         shell.toast('That race could not be loaded.');
       },

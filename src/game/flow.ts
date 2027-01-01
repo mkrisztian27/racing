@@ -31,7 +31,8 @@ export function screenForRoom(phase: RoomPhase, mode: Mode, current: Screen, has
     case 'podium':
       return 'podium';
     case 'results':
-      return current === 'results' || current === 'race' ? current : waitingRoom;
+      // A device still loading this race waits for its results too: the race-end handler shows them.
+      return hasRace || current === 'results' || current === 'race' ? current : waitingRoom;
     case 'loading':
     case 'racing':
       if (hasRace) return current;
