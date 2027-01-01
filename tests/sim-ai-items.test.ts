@@ -287,7 +287,8 @@ describe('item button', () => {
     let was = false;
     for (let i = 0; i < 4 * TICK_RATE; i++) {
       world.step();
-      // Nothing in this build consumes the item, so keep the kart on the straight and watch the button.
+      // The first tap uses the item up, so hand it back to watch the following taps.
+      if (k.item === Item.None && k.itemCount === 0) give(k, Item.Turbo);
       if (k.at.s > 200) place(world, k, 60, k.at.d, k.speed);
       if (k.input.item && !was) presses.push(world.time - start);
       was = k.input.item;
