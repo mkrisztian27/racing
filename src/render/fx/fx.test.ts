@@ -1,0 +1,359 @@
+import { Scene, type Mesh, PerspectiveCamera } from 'three';
+import { describe, expect, it } from 'vitest';
+import type { EntityKind, EntityState, KartSetup, RaceSetup, SimEvent } from '@/core/sim';
+import { makeFrame } from '@/core/track';
+import { Item, PILOT_IDS, type Quality } from '@/core/types';
+import { buildTrack } from '@/sim/track/build';
+import { createWorld, type World } from '@/sim/world';
+import { makeOvalDef } from '@/tracks/placeholder';
+import { BUDGETS } from './context';
+import { createEffects } from './index';
+import { CYAN } from './palette';
+import { seedFx } from './random';
+import { RingBatch } from './rings';
+import { SpriteBatch } from './sprites';
+import { SPARK } from './styles';
+
+const track = buildTrack(makeOvalDef('megacity', 'Test Oval', 'megacity'));
+const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 1000);
+
+function makeWorld(karts = 4): World {
+  const list: KartSetup[] = [];
+  for (let i = 0; i < karts; i++) {
+    list.push({
+      id: i,
+      seat: i,
+      name: `K${i}`,
+      pilot: PILOT_IDS[i % PILOT_IDS.length]!,
+      human: i === 0,
+      entrant: `e${i}`,
+      upgrades: [],
+    });
+  }
+  const setup: RaceSetup = {
+    raceId: 1,
+    trackId: 'megacity',
+    laps: 3,
+    speed: 'race',
+    cpu: 'normal',
+    seed: 3,
+    karts: list,
+  };
+  return createWorld(setup, track);
+}
+
+function makeEntity(world: World, id: number, kind: EntityKind, s: number, d = 0): EntityState {
+  const pos = world.track.toWorld(0, s, d, 0, { x: 0, y: 0, z: 0 });
+  return {
+    id,
+    kind,
+    owner: 0,
+    at: { ribbon: 0, s, d, h: 0 },
+    vs: kind === 'bolt' || kind === 'seeker' ? 50 : 0,
+    vd: 0,
+    age: 0.5,
+    ttl: 6,
+    bounces: 0,
+    target: -1,
+    phase: 0,
+    radius: kind === 'comet' ? 9 : kind === 'pulse' ? 20 : 1,
+    pos,
+    prevPos: { ...pos },
+  };
+}
+
+/** One of every SimEvent, aimed at kart 1 and whatever the oval track offers. */
+function everyEvent(world: World): SimEvent[] {
+  const pos = { ...world.karts[1]!.pos };
+  const geyser = world.track.features.find((f) => f.type === 'geyser')!;
+  const boosts = ['pad', 'drift', 'turbo', 'start', 'slip', 'trick', 'warp'] as const;
+  return [
+    { type: 'countdown', n: 3 },
+    ...boosts.map((kind): SimEvent => ({ type: 'boost', kart: 1, kind, tier: 2 })),
+    { type: 'driftStart', kart: 1, dir: 1 },
+    { type: 'driftTier', kart: 1, tier: 3 },
+    { type: 'driftEnd', kart: 1, tier: 3 },
+    { type: 'jump', kart: 1 },
+    { type: 'land', kart: 1, airTime: 0.8 },
+    { type: 'wallHit', kart: 1, strength: 0.7 },
+    { type: 'bump', kart: 1, other: 2, strength: 12 },
+    { type: 'stall', kart: 1 },
+    { type: 'boxTaken', kart: 1, box: 0 },
+    { type: 'itemGot', kart: 1, item: Item.Seeker },
+    { type: 'itemUsed', kart: 1, item: Item.Shield },
+    { type: 'itemUsed', kart: 1, item: Item.Warp },
+    { type: 'entitySpawn', id: 4097, kind: 'bolt', owner: 1 },
+    { type: 'entityGone', id: 4097, kind: 'bolt', why: 'hit', pos },
+    { type: 'entityGone', id: 4098, kind: 'mine', why: 'blocked', pos },
+    { type: 'entityGone', id: 4099, kind: 'seeker', why: 'expired', pos },
+    { type: 'hit', kart: 1, by: 'seeker', attacker: 0 },
+    { type: 'shieldPop', kart: 1 },
+    { type: 'targeted', kart: 1, by: 'comet' },
+    { type: 'pulse', kart: 1, pos },
+    { type: 'cometImpact', pos },
+    { type: 'geyser', feature: geyser.id, kart: 1 },
+    { type: 'fall', kart: 1 },
+    { type: 'respawn', kart: 1 },
+    { type: 'lap', kart: 0, lap: 2, lapTime: 30, best: true },
+    { type: 'finalLap', kart: 0 },
+    { type: 'finish', kart: 0, time: 90, rank: 1 },
+    { type: 'finish', kart: 1, time: 91, rank: 2 },
+    { type: 'rankChange', kart: 1, from: 3, to: 2 },
+    { type: 'raceOver' },
+  ];
+}
+
+describe('SpriteBatch', () => {
+  it('keeps a fixed pool: particles expire, and a full pool reuses the oldest slot', () => {
+    const batch = new SpriteBatch(16, 4);
+    batch.setUp(0, 1, 0);
+    for (let i = 0; i < 40; i++) batch.spawn(SPARK, i, 0, 0, 0, 0, 0, CYAN);
+    batch.step(0.01);
+    expect(batch.aliveCount).toBe(16);
+    batch.step(5);
+    expect(batch.aliveCount).toBe(0);
+    batch.finish();
+    expect(batch.mesh.visible).toBe(false);
+  });
+
+  it('appends immediate sprites after the particles and drops what does not fit', () => {
+    const batch = new SpriteBatch(4, 2);
+    batch.setUp(0, 1, 0);
+    batch.spawn(SPARK, 0, 0, 0, 0, 0, 0, CYAN);
+    batch.step(0.01);
+    for (let i = 0; i < 10; i++) batch.sprite(0, 0, 0, 0, 1, CYAN, 1);
+    batch.finish();
+    expect(batch.drawnCount).toBeLessThanOrEqual(6);
+    expect(batch.mesh.visible).toBe(true);
+    // Immediate sprites last one frame.
+    batch.step(0.01);
+    expect(batch.drawnCount).toBe(1);
+  });
+
+  it('pulls particles along the emitter\u2019s down, not world -Y', () => {
+    const fall = (ux: number, uy: number, uz: number): number[] => {
+      const batch = new SpriteBatch(1, 0);
+      batch.setUp(ux, uy, uz);
+      batch.spawn({ ...SPARK, drag: 0, lifeVar: 0, life: 10 }, 0, 0, 0, 0, 0, 0, CYAN);
+      for (let i = 0; i < 30; i++) batch.step(1 / 60);
+      const data = (batch.mesh.geometry.getAttribute('iPos') as unknown as { data: { array: Float32Array } })
+        .data.array;
+      return [data[0]!, data[1]!, data[2]!];
+    };
+    const onFloor = fall(0, 1, 0);
+    const onCeiling = fall(0, -1, 0);
+    const onWall = fall(1, 0, 0);
+    expect(onFloor[1]).toBeLessThan(-1);
+    expect(onCeiling[1]).toBeGreaterThan(1);
+    expect(onWall[0]).toBeLessThan(-1);
+    expect(Math.abs(onWall[1]!)).toBeLessThan(1e-6);
+  });
+});
+
+describe('RingBatch', () => {
+  it('grows a timed ring, then retires it', () => {
+    const rings = new RingBatch(4, 4);
+    rings.spawn(0, 0, 0, 0, 0, 1, 1, 10, 0.5, 0.1, 1, CYAN);
+    rings.step(0.1);
+    const early = rings.peek(0)!.radius;
+    rings.step(0.5);
+    const late = rings.peek(0)!;
+    expect(late.radius).toBeGreaterThan(early);
+    expect(late.normal).toEqual([0, 0, 1]);
+    rings.step(1);
+    expect(rings.aliveCount).toBe(0);
+  });
+});
+
+describe('createEffects', () => {
+  it('adds a handful of batches to the scene and removes them all on dispose', () => {
+    const scene = new Scene();
+    const fx = createEffects(scene, 'high', false);
+    expect(scene.children.length).toBeLessThanOrEqual(8);
+    expect(fx.stats().drawCalls).toBe(0);
+    fx.dispose();
+    expect(scene.children.length).toBe(0);
+  });
+
+  it.each<Quality>(['low', 'medium', 'high'])(
+    'handles every event at %s quality and stays inside its pools',
+    (quality) => {
+      seedFx(1);
+      const world = makeWorld();
+      const scene = new Scene();
+      const fx = createEffects(scene, quality, false);
+      for (let round = 0; round < 6; round++) {
+        fx.handleEvents(everyEvent(world), world, 0);
+        fx.update(world, 0, 0.5, 1 / 60, camera);
+      }
+      const stats = fx.stats();
+      expect(stats.particles).toBeGreaterThan(20);
+      expect(stats.particles).toBeLessThanOrEqual(BUDGETS[quality].particles);
+      expect(stats.sprites).toBeLessThanOrEqual(BUDGETS[quality].particles + BUDGETS[quality].sprites);
+      expect(stats.rings).toBeGreaterThan(3);
+      // Everything runs out by itself.
+      for (let i = 0; i < 240; i++) fx.update(world, 0, 0.5, 1 / 30, camera);
+      expect(fx.stats().particles).toBe(0);
+      expect(fx.stats().rings).toBe(0);
+      fx.dispose();
+    },
+  );
+
+  it('survives events that name karts, boxes and features that do not exist', () => {
+    const world = makeWorld(2);
+    const fx = createEffects(new Scene(), 'medium', false);
+    const pos = { x: 1, y: 2, z: 3 };
+    const bad: SimEvent[] = [
+      { type: 'boost', kart: 9, kind: 'pad', tier: 0 },
+      { type: 'bump', kart: 0, other: 7, strength: 1 },
+      { type: 'boxTaken', kart: 9, box: 999 },
+      { type: 'geyser', feature: 999, kart: -1 },
+      { type: 'hit', kart: -1, by: 'hazard', attacker: -1 },
+      { type: 'rankChange', kart: 12, from: 1, to: 2 },
+      { type: 'targeted', kart: 99, by: 'seeker' },
+      { type: 'entityGone', id: 5, kind: 'bolt', why: 'hit', pos },
+      { type: 'entitySpawn', id: 5, kind: 'bolt', owner: 0 },
+    ];
+    expect(() => {
+      fx.handleEvents(bad, world, 5);
+      fx.update(world, 5, 0, 1 / 60, camera);
+    }).not.toThrow();
+  });
+
+  it('creates entity visuals as the list changes and drops them when they go', () => {
+    const world = makeWorld();
+    const scene = new Scene();
+    const fx = createEffects(scene, 'high', false);
+    fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().entities).toBe(0);
+
+    const kinds: EntityKind[] = ['bolt', 'seeker', 'mine', 'comet', 'pulse'];
+    kinds.forEach((kind, i) => world.entities.push(makeEntity(world, 100 + i, kind, 40 + i * 10)));
+    fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().entities).toBe(5);
+    for (const kind of ['bolt', 'seeker', 'mine', 'comet']) {
+      const mesh = scene.getObjectByName(`fx-${kind}`) as Mesh & { count: number };
+      expect(mesh.visible).toBe(true);
+      expect(mesh.count).toBe(1);
+    }
+    // sprites, rings and four bodies: everything on screen at once, overlay idle.
+    expect(fx.stats().drawCalls).toBe(6);
+
+    world.entities.splice(0, 2);
+    fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().entities).toBe(3);
+    expect((scene.getObjectByName('fx-bolt') as Mesh).visible).toBe(false);
+
+    world.entities.length = 0;
+    fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().entities).toBe(0);
+    fx.dispose();
+  });
+
+  it('draws an entity between its previous and current position', () => {
+    const world = makeWorld();
+    const scene = new Scene();
+    const fx = createEffects(scene, 'high', false);
+    const mine = makeEntity(world, 7, 'mine', 60);
+    mine.prevPos = { x: mine.pos.x, y: mine.pos.y, z: mine.pos.z + 10 };
+    world.entities.push(mine);
+    const zAt = (alpha: number): number => {
+      fx.update(world, 0, alpha, 1 / 60, camera);
+      const mesh = scene.getObjectByName('fx-mine') as Mesh & { instanceMatrix: { array: Float32Array } };
+      return mesh.instanceMatrix.array[14]!;
+    };
+    const z0 = zAt(0);
+    const z1 = zAt(1);
+    const zHalf = zAt(0.5);
+    expect(z0 - z1).toBeCloseTo(10, 3);
+    expect(zHalf).toBeCloseTo((z0 + z1) / 2, 3);
+    fx.dispose();
+  });
+
+  it('lays rings on the local surface when the road is upside-down', () => {
+    const world = makeWorld();
+    const fx = createEffects(new Scene(), 'high', false);
+    const k = world.karts[1]!;
+    // A kart on a ceiling: its up is world -Y.
+    k.up = { x: 0, y: -1, z: 0 };
+    k.prevUp = { ...k.up };
+    fx.handleEvents([{ type: 'land', kart: 1, airTime: 1 }], world, 0);
+    fx.update(world, 0, 1, 1 / 60, camera);
+    expect(fx.stats().rings).toBe(1);
+    expect(fx.peekRing(0)!.normal).toEqual([0, -1, 0]);
+    fx.dispose();
+  });
+
+  it('stands entity markers on the track frame, not on world up', () => {
+    const world = makeWorld();
+    const fx = createEffects(new Scene(), 'high', false);
+    // The oval's banked north turn: the surface normal there is tilted.
+    const s = track.length * 0.3;
+    const n = track.frameAt(0, s, makeFrame()).n;
+    expect(Math.abs(n.y)).toBeLessThan(0.9999);
+    world.entities.push(makeEntity(world, 9, 'pulse', s));
+    fx.update(world, 0, 1, 1 / 60, camera);
+    const drawn = fx.peekRing(0)!.normal;
+    expect(drawn[0]).toBeCloseTo(n.x, 5);
+    expect(drawn[1]).toBeCloseTo(n.y, 5);
+    expect(drawn[2]).toBeCloseTo(n.z, 5);
+    fx.dispose();
+  });
+
+  it('flashes the screen on a comet impact, but never under reduced motion', () => {
+    const world = makeWorld();
+    const impact: SimEvent[] = [{ type: 'cometImpact', pos: { ...world.karts[0]!.pos } }];
+    const normal = createEffects(new Scene(), 'high', false);
+    normal.handleEvents(impact, world, 0);
+    normal.update(world, 0, 0, 1 / 60, camera);
+    expect(normal.stats().flash).toBeGreaterThan(0.3);
+    expect(normal.stats().overlay).toBe(true);
+
+    const calm = createEffects(new Scene(), 'high', true);
+    calm.handleEvents(impact, world, 0);
+    calm.update(world, 0, 0, 1 / 60, camera);
+    expect(calm.stats().flash).toBe(0);
+    expect(calm.stats().overlay).toBe(false);
+    // The blast itself is still drawn.
+    expect(calm.stats().particles).toBeGreaterThan(10);
+  });
+
+  it('shows speed lines only while the local kart boosts', () => {
+    const world = makeWorld();
+    const fx = createEffects(new Scene(), 'high', false);
+    world.karts[1]!.boostT = 1;
+    for (let i = 0; i < 10; i++) fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().overlay).toBe(false);
+    world.karts[0]!.boostT = 1;
+    for (let i = 0; i < 10; i++) fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().overlay).toBe(true);
+    world.karts[0]!.boostT = 0;
+    world.karts[1]!.boostT = 0;
+    for (let i = 0; i < 240; i++) fx.update(world, 0, 0, 1 / 60, camera);
+    expect(fx.stats().overlay).toBe(false);
+    expect(fx.stats().particles).toBe(0);
+  });
+
+  it('draws fewer particles on low quality than on high', () => {
+    const count = (quality: Quality): number => {
+      seedFx(2);
+      const world = makeWorld();
+      const fx = createEffects(new Scene(), quality, false);
+      fx.handleEvents([{ type: 'finish', kart: 0, time: 80, rank: 1 }], world, 0);
+      fx.update(world, 0, 0, 1 / 60, camera);
+      return fx.stats().particles;
+    };
+    expect(count('low')).toBeLessThan(count('high') * 0.6);
+  });
+
+  it('clears the air when a new race starts', () => {
+    const fx = createEffects(new Scene(), 'high', false);
+    const first = makeWorld();
+    fx.handleEvents([{ type: 'finish', kart: 0, time: 80, rank: 1 }], first, 0);
+    fx.update(first, 0, 0, 1 / 60, camera);
+    expect(fx.stats().particles).toBeGreaterThan(0);
+    const second = makeWorld();
+    fx.update(second, 0, 0, 1 / 60, camera);
+    expect(fx.stats().particles).toBe(0);
+  });
+});
