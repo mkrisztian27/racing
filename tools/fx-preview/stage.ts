@@ -44,15 +44,28 @@ export function tiltedOval(degrees: number): TrackDef {
   };
 }
 
-function roadMesh(track: TrackRuntime): Group {
+/** Stand-ins for the three worlds: what the effects have to read against. */
+export type Backdrop = 'city' | 'space' | 'jungle';
+
+export const BACKDROPS: Record<Backdrop, { sky: number; dark: number; light: number; edges: [number, number] }> = {
+  // Dark neon megacity: navy road, neon kerbs.
+  city: { sky: 0x070a1a, dark: 0x141a38, light: 0x1d2650, edges: [0x29e6ff, 0xff4fd8] },
+  // Orbital station: black space, a white deck.
+  space: { sky: 0x000004, dark: 0xc9cfdd, light: 0xe6e9f2, edges: [0x4dd2ff, 0xffb020] },
+  // Alien jungle: green everywhere, a pale earth road.
+  jungle: { sky: 0x1f6a3a, dark: 0x6e8a4a, light: 0x82a055, edges: [0xd6ff6b, 0xff8a4d] },
+};
+
+function roadMesh(track: TrackRuntime, backdrop: Backdrop): Group {
   const group = new Group();
   const rb = track.main;
   const rows = rb.n + 1;
   const road = new Float32Array(rows * 2 * 3);
   const colors = new Float32Array(rows * 2 * 3);
   const edges: Float32Array[] = [new Float32Array(rows * 2 * 3), new Float32Array(rows * 2 * 3)];
-  const dark = new Color(0x141a38);
-  const light = new Color(0x1d2650);
+  const look = BACKDROPS[backdrop];
+  const dark = new Color(look.dark);
+  const light = new Color(look.light);
   for (let row = 0; row < rows; row++) {
     const i = row % rb.n;
     const w = rb.halfWidth[i]!;
@@ -89,7 +102,7 @@ function roadMesh(track: TrackRuntime): Group {
     strip.setAttribute('position', new BufferAttribute(positions, 3));
     strip.setIndex(index);
     group.add(
-      new Mesh(strip, new MeshBasicMaterial({ color: side === 0 ? 0x29e6ff : 0xff4fd8, side: DoubleSide })),
+      new Mesh(strip, new MeshBasicMaterial({ color: look.edges[side]!, side: DoubleSide })),
     );
   });
   return group;
@@ -115,6 +128,10 @@ const FORMATION: readonly (readonly [number, number])[] = [
   [9, -3.5],
   [13, 3.5],
   [20, 0],
+  [27, -4],
+  [31, 4],
+  [38, -1],
+  [44, 2],
 ];
 
 export interface Driver {
@@ -135,13 +152,15 @@ export class Stage {
   private events: SimEvent[] = [];
   private readonly karts: Mesh[] = [];
   private readonly frame = makeFrame();
+  /** Entities whose clock is stopped, so a showcase can hold one moment of their life. */
+  readonly frozen = new Set<EntityState>();
   private nextEntity = 1;
   private readonly m = new Matrix4();
   private readonly vx = new Vector3();
   private readonly vy = new Vector3();
   private readonly vz = new Vector3();
 
-  constructor(tilt: number, speed: number) {
+  constructor(tilt: number, speed: number, backdrop: Backdrop = 'city') {
     this.track = buildTrack(tiltedOval(tilt));
     const list: KartSetup[] = FORMATION.map((_, i) => ({
       id: i,
@@ -162,7 +181,7 @@ export class Stage {
       karts: list,
     };
     this.world = createWorld(setup, this.track);
-    this.group.add(roadMesh(this.track));
+    this.group.add(roadMesh(this.track, backdrop));
     FORMATION.forEach(([ahead, d], i) => {
       this.drivers.push({ s: 25 + ahead, d, speed, h: 0, vh: 0 });
       const mesh = kartMesh(i);
@@ -274,7 +293,7 @@ export class Stage {
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i]!;
       e.prevPos = { ...e.pos };
-      e.age += dt;
+      if (!this.frozen.has(e)) e.age += dt;
       e.at.s = (e.at.s + e.vs * dt + track.length) % track.length;
       e.at.d += e.vd * dt;
       const half = track.frameAt(0, e.at.s, this.frame).halfWidth - 1;

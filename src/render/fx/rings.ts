@@ -18,8 +18,8 @@ import {
 } from 'three';
 import type { Rgb } from './palette';
 
-const I_STRIDE = 15; // centre 3, normal 3, colour 4, radius, inner, dashes, rotation, fill
-const R_STRIDE = 19;
+const I_STRIDE = 16; // centre 3, normal 3, colour 4, radius, inner, dashes, rotation, fill, wobble
+const R_STRIDE = 20;
 const R_POS = 0;
 const R_NORMAL = 3;
 const R_LIFE = 6;
@@ -33,6 +33,7 @@ const R_ALPHA = 15;
 const R_DASHES = 16;
 const R_SPIN = 17;
 const R_FILL = 18;
+const R_WOBBLE = 19;
 
 /** The quad is a little larger than the ring so the outer glow is not clipped. */
 const MARGIN = 1.2;
@@ -42,11 +43,11 @@ attribute vec3 iCenter;
 attribute vec3 iNormal;
 attribute vec4 iColor;
 attribute vec4 iParams;
-attribute float iFill;
+attribute vec2 iFill;
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vParams;
-varying float vFill;
+varying vec2 vFill;
 void main() {
   vec3 n = normalize(iNormal);
   // Any direction that is not parallel to the normal will do: it only fixes where dashes start.
@@ -68,9 +69,12 @@ const FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vParams;
-varying float vFill;
+varying vec2 vFill;
 void main() {
   float r = length(vUv);
+  float ang = atan(vUv.y, vUv.x);
+  // Wobble: the band ripples in and out round the circle, like a shockwave through jelly.
+  r += vFill.y * (sin(ang * 7.0 + vParams.w * 3.0) * 0.6 + sin(ang * 13.0 - vParams.w * 5.0) * 0.4);
   float inner = vParams.y;
   float mid = (1.0 + inner) * 0.5;
   float half_w = max((1.0 - inner) * 0.5, 0.002);
@@ -79,15 +83,22 @@ void main() {
   float halo = max(0.0, 1.0 - abs(r - mid) / (half_w * 3.0 + 0.04));
   float a = band + halo * halo * 0.45;
   if (vParams.z > 0.5) {
-    float ang = atan(vUv.y, vUv.x) + vParams.w;
-    float dash = abs(fract(ang * vParams.z * 0.1591549) - 0.5) * 2.0;
+    float dash = abs(fract((ang + vParams.w) * vParams.z * 0.1591549) - 0.5) * 2.0;
     a *= smoothstep(0.3, 0.42, dash);
   }
-  a += vFill * (1.0 - smoothstep(inner - 0.05, inner, r));
+  a += max(vFill.x, 0.0) * (1.0 - smoothstep(inner - 0.05, inner, r));
+  // A negative fill is a pool of light instead of a ring: brightest in the middle, gone at the rim.
+  if (vFill.x < 0.0) {
+    float pool = max(0.0, 1.0 - r);
+    a = -vFill.x * pool * pool;
+  }
   a = min(a, 1.0) * vColor.a;
-  vec3 col = mix(vColor.rgb, vec3(1.0), band * 0.25);
+  // Drawn a little over-bright, like the track's neon: saturated where it clips, bloom on High.
+  vec3 col = mix(vColor.rgb, vec3(1.0), band * 0.2) * 1.35;
   col = linearToOutputTexel(vec4(col, 1.0)).rgb;
-  gl_FragColor = vec4(col * a, 0.0);
+  // Markings cover half of the road under them, so they keep their colour on a pale surface;
+  // pools of light only add.
+  gl_FragColor = vec4(col * a, vFill.x < 0.0 ? 0.0 : a * 0.5);
 }
 `;
 
@@ -127,7 +138,7 @@ export class RingBatch {
     this.geometry.setAttribute('iNormal', new InterleavedBufferAttribute(this.buffer, 3, 3));
     this.geometry.setAttribute('iColor', new InterleavedBufferAttribute(this.buffer, 4, 6));
     this.geometry.setAttribute('iParams', new InterleavedBufferAttribute(this.buffer, 4, 10));
-    this.geometry.setAttribute('iFill', new InterleavedBufferAttribute(this.buffer, 1, 14));
+    this.geometry.setAttribute('iFill', new InterleavedBufferAttribute(this.buffer, 2, 14));
     this.geometry.instanceCount = 0;
 
     this.material = new ShaderMaterial({
@@ -181,6 +192,7 @@ export class RingBatch {
     dashes = 0,
     spin = 0,
     fill = 0,
+    wobble = 0,
   ): void {
     const a = this.rings;
     const o = this.cursor * R_STRIDE;
@@ -204,6 +216,7 @@ export class RingBatch {
     a[o + R_DASHES] = dashes;
     a[o + R_SPIN] = spin;
     a[o + R_FILL] = fill;
+    a[o + R_WOBBLE] = wobble;
   }
 
   /** Starts a frame: advances the timed rings and writes the live ones. */
@@ -239,6 +252,7 @@ export class RingBatch {
         a[o + R_DASHES]!,
         a[o + R_SPIN]! * age * a[o + R_MAXLIFE]!,
         a[o + R_FILL]! * (1 - age),
+        a[o + R_WOBBLE]!,
       );
       n++;
     }
@@ -260,8 +274,26 @@ export class RingBatch {
     dashes = 0,
     rotation = 0,
     fill = 0,
+    wobble = 0,
   ): void {
-    this.write(x, y, z, nx, ny, nz, radius, width, color.r, color.g, color.b, alpha, dashes, rotation, fill);
+    this.write(
+      x,
+      y,
+      z,
+      nx,
+      ny,
+      nz,
+      radius,
+      width,
+      color.r,
+      color.g,
+      color.b,
+      alpha,
+      dashes,
+      rotation,
+      fill,
+      wobble,
+    );
   }
 
   private write(
@@ -280,6 +312,7 @@ export class RingBatch {
     dashes: number,
     rotation: number,
     fill: number,
+    wobble: number,
   ): void {
     if (this.written >= this.capacity || radius <= 0.001) return;
     const out = this.instances;
@@ -299,6 +332,8 @@ export class RingBatch {
     out[q + 12] = dashes;
     out[q + 13] = rotation;
     out[q + 14] = fill;
+    // The shader works in units of the radius.
+    out[q + 15] = wobble / radius;
   }
 
   /** Reads back a submitted ring's centre and normal (tests and debugging). */

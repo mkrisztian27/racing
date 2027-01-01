@@ -35,6 +35,10 @@ export const SHAPE = {
   shard: 6,
   ring: 7,
   smoke: 8,
+  /** A jagged line along a stretched quad: electric arcs. */
+  zap: 9,
+  /** A soft-edged puff with a lit top, for cartoon dust and smoke. */
+  puff: 10,
 } as const;
 
 /** How a kind of particle looks and moves. Styles are constants: spawning never allocates. */
@@ -86,7 +90,7 @@ attribute vec4 iColor;
 attribute vec4 iParams;
 varying vec2 vUv;
 varying vec4 vColor;
-varying vec2 vKind;
+varying vec3 vKind;
 void main() {
   vec2 corner = position.xy;
   vec4 mv = viewMatrix * vec4(iPos, 1.0);
@@ -102,13 +106,13 @@ void main() {
     float size = iParams.x;
     // Confetti that drifts right up to the camera must not become a wall of colour.
     if (abs(iParams.y - 4.0) < 0.5) size = min(size, -mv.z * 0.07);
-    // Rank arrows stay a small badge however close the kart is to the camera.
-    if (abs(iParams.y - 5.0) < 0.5) size = min(size, -mv.z * 0.03);
+    // The rank badge stays small however close the kart is to the camera.
+    if (abs(iParams.y - 5.0) < 0.5) size = min(size, -mv.z * 0.06);
     mv.xy += vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * size;
   }
   vUv = corner * 2.0;
   vColor = iColor;
-  vKind = iParams.yz;
+  vKind = iParams.yzw;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -116,7 +120,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 varying vec4 vColor;
-varying vec2 vKind;
+varying vec3 vKind;
 void main() {
   float shape = vKind.x;
   float r = length(vUv);
@@ -143,22 +147,48 @@ void main() {
   } else if (shape < 4.5) {
     a = 1.0;
   } else if (shape < 5.5) {
-    float head = step(abs(vUv.x), (0.95 - vUv.y) * 0.9) * step(0.0, vUv.y);
-    float stem = step(abs(vUv.x), 0.3) * step(-0.9, vUv.y) * step(vUv.y, 0.05);
-    a = max(head, stem);
+    // Rank badge: two stacked chevrons, with a dark keyline so it reads on any background.
+    float y = vUv.y * 1.15;
+    float c1 = abs(abs(vUv.x) * 0.95 + y - 0.55);
+    float c2 = abs(abs(vUv.x) * 0.95 + y + 0.25);
+    float d = min(c1, c2);
+    float inside = step(abs(vUv.x), 0.8);
+    a = smoothstep(0.34, 0.26, d) * inside;
+    core = -1.0 + smoothstep(0.24, 0.16, d);
   } else if (shape < 6.5) {
     a = step(abs(vUv.x), (0.5 - vUv.y * 0.5) * 0.8);
   } else if (shape < 7.5) {
     a = 1.0 - smoothstep(0.0, 0.14, abs(r - 0.8));
     core = a * 0.4;
-  } else {
+  } else if (shape < 8.5) {
     a = smoothstep(1.0, 0.25, r);
+  } else if (shape < 9.5) {
+    // Zap: five random kinks between the two ends of the quad.
+    float seg = (vUv.y * 0.5 + 0.5) * 5.0;
+    // The seed is a whole number; rounding it keeps interpolation error out of the hash.
+    float i = floor(seg) + floor(vKind.z + 0.5);
+    float h0 = fract(i * 0.6180339) - 0.5;
+    float h1 = fract((i + 1.0) * 0.6180339) - 0.5;
+    float ends = 1.0 - vUv.y * vUv.y;
+    float cx = mix(h0, h1, fract(seg)) * 1.4 * ends;
+    float w = max(0.0, 1.0 - abs(vUv.x - cx) * 4.0);
+    a = w * sqrt(ends);
+    core = smoothstep(0.45, 0.9, w);
+  } else {
+    // Puff: a round cloud, paler on top and shaded underneath.
+    a = smoothstep(1.0, 0.3, r);
+    core = -0.3 * smoothstep(0.5, -0.6, vUv.y);
   }
   a *= vColor.a;
-  // White-hot centre, coloured fringe: the cheap half of a neon look.
-  vec3 col = mix(vColor.rgb, vec3(1.0), core * vKind.y * 0.65);
+  // White-hot centre, coloured fringe: the cheap half of a neon look. A negative core darkens
+  // instead (keylines, the shaded side of a puff).
+  vec3 col = core >= 0.0
+    ? mix(vColor.rgb, vec3(1.0), core * vKind.y * 0.65)
+    : vColor.rgb * (1.0 + core * 0.8);
   col = linearToOutputTexel(vec4(col, 1.0)).rgb;
-  gl_FragColor = vec4(col * a, a * (1.0 - vKind.y));
+  // Even a fully additive sprite covers a fifth of what is behind it: against a pale wall or a
+  // bright sky pure addition would clip to white and vanish.
+  gl_FragColor = vec4(col * a, a * (1.0 - vKind.y * 0.8));
 }
 `;
 
@@ -275,7 +305,9 @@ export class SpriteBatch {
     p[o + P_ADD] = style.add;
     p[o + P_DRAG] = style.drag;
     p[o + P_STRETCH] = style.stretch;
-    p[o + P_ROT] = style.spin !== 0 ? rand() * 6.2832 : 0;
+    // Arcs use the slot as a whole-number seed for their kinks.
+    p[o + P_ROT] =
+      style.shape === SHAPE.zap ? Math.floor(rand() * 40) : style.spin !== 0 ? rand() * 6.2832 : 0;
     p[o + P_SPIN] = style.spin * (rand() < 0.5 ? -1 : 1);
   }
 
@@ -360,6 +392,22 @@ export class SpriteBatch {
     add = 1,
   ): void {
     this.write(SHAPE.streak, x, y, z, ax, ay, az, width, color, alpha, add, 0);
+  }
+
+  /** A jagged electric arc along a world-space axis (its full length); `seed` picks its kinks. */
+  zap(
+    x: number,
+    y: number,
+    z: number,
+    ax: number,
+    ay: number,
+    az: number,
+    width: number,
+    color: Rgb,
+    alpha: number,
+    seed: number,
+  ): void {
+    this.write(SHAPE.zap, x, y, z, ax, ay, az, width, color, alpha, 1, seed);
   }
 
   private write(

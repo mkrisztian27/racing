@@ -8,6 +8,7 @@ import { createWorld, type World } from '@/sim/world';
 import { makeOvalDef } from '@/tracks/placeholder';
 import { BUDGETS } from './context';
 import { createEffects } from './index';
+import { buildBody, type BodyKind } from './models';
 import { CYAN } from './palette';
 import { seedFx } from './random';
 import { RingBatch } from './rings';
@@ -162,6 +163,52 @@ describe('RingBatch', () => {
     expect(late.normal).toEqual([0, 0, 1]);
     rings.step(1);
     expect(rings.aliveCount).toBe(0);
+  });
+});
+
+describe('item bodies', () => {
+  // One instance of each, per quality tier: what keeps a busy moment inside its triangle budget.
+  const LIMITS: Record<BodyKind, [low: number, high: number]> = {
+    bolt: [300, 600],
+    seeker: [650, 1150],
+    mine: [580, 1250],
+    comet: [450, 1000],
+    rock: [60, 140],
+  };
+
+  it.each(Object.keys(LIMITS) as BodyKind[])('%s is a baked, shaded model inside its budget', (kind) => {
+    for (const detail of [0, 1] as const) {
+      const geo = buildBody(kind, detail);
+      const pos = geo.getAttribute('position');
+      const color = geo.getAttribute('color');
+      const surf = geo.getAttribute('aSurf');
+      expect(geo.getAttribute('normal').count).toBe(pos.count);
+      expect(color.count).toBe(pos.count);
+      expect(surf.count).toBe(pos.count);
+      expect(pos.count / 3).toBeLessThanOrEqual(LIMITS[kind][detail]);
+      // Every model has one glowing accent and a lit body with shading baked in.
+      let glowing = 0;
+      let darkest = Infinity;
+      let brightest = 0;
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
+        if (surf.getY(i) > 0.5) glowing++;
+        else {
+          const v = Math.max(color.getX(i), color.getY(i), color.getZ(i));
+          darkest = Math.min(darkest, v);
+          brightest = Math.max(brightest, v);
+        }
+      }
+      expect(glowing).toBeGreaterThan(0);
+      expect(glowing).toBeLessThan(pos.count * 0.75);
+      expect(brightest).toBeGreaterThan(darkest * 1.5);
+      geo.dispose();
+    }
+    const low = buildBody(kind, 0);
+    const high = buildBody(kind, 1);
+    expect(low.getAttribute('position').count).toBeLessThan(high.getAttribute('position').count);
+    low.dispose();
+    high.dispose();
   });
 });
 
@@ -332,6 +379,52 @@ describe('createEffects', () => {
     for (let i = 0; i < 240; i++) fx.update(world, 0, 0, 1 / 60, camera);
     expect(fx.stats().overlay).toBe(false);
     expect(fx.stats().particles).toBe(0);
+  });
+
+  it('shows a rank arrow over the local kart only', () => {
+    const shown = (kart: number): number => {
+      const world = makeWorld();
+      const fx = createEffects(new Scene(), 'high', false);
+      fx.handleEvents([{ type: 'rankChange', kart, from: 3, to: 2 }], world, 0);
+      fx.update(world, 0, 1, 1 / 60, camera);
+      const n = fx.stats().sprites;
+      fx.dispose();
+      return n;
+    };
+    expect(shown(0)).toBe(1);
+    expect(shown(1)).toBe(0);
+  });
+
+  it('throws rocks out of a comet impact and stays inside the busy-moment budgets', () => {
+    for (const [quality, calls, triangles] of [
+      ['high', 14, 12000],
+      ['low', 8, 5000],
+    ] as const) {
+      seedFx(4);
+      const world = makeWorld(8);
+      const fx = createEffects(new Scene(), quality, false);
+      const kinds: EntityKind[] = ['mine', 'mine', 'bolt', 'bolt', 'seeker', 'seeker', 'comet'];
+      kinds.forEach((kind, i) => world.entities.push(makeEntity(world, 20 + i, kind, 60 + i * 6)));
+      for (const k of world.karts) {
+        k.boostT = 1;
+        k.driftDir = 1;
+        k.driftTier = 3;
+        k.grounded = true;
+        k.speed = 30;
+      }
+      const pos = { ...world.karts[1]!.pos };
+      for (let i = 0; i < 20; i++) {
+        fx.handleEvents(i === 10 ? [{ type: 'cometImpact', pos }, ...everyEvent(world)] : [], world, 0);
+        fx.update(world, 0, 1, 1 / 60, camera);
+      }
+      const stats = fx.stats();
+      expect(stats.entities).toBe(7);
+      // Seven bodies alone cannot reach this: the rocks are flying.
+      expect(stats.drawCalls).toBeGreaterThanOrEqual(7);
+      expect(stats.drawCalls).toBeLessThanOrEqual(calls);
+      expect(stats.triangles).toBeLessThanOrEqual(triangles);
+      fx.dispose();
+    }
   });
 
   it('draws fewer particles on low quality than on high', () => {

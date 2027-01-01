@@ -8,7 +8,7 @@ import { amount, type FxContext } from './context';
 import { CONFETTI as CONFETTI_COLORS, SMOKE as SMOKE_RGB, WHITE, type Rgb } from './palette';
 import { rand, randRange, randSigned } from './random';
 import type { ParticleStyle } from './sprites';
-import { CONFETTI, DUST, EMBER, FLASH, SHARD, SMOKE, SPARK } from './styles';
+import { CONFETTI, DUST, EMBER, FLASH, SHARD, SMOKE, SPARK, STAR, STREAMER } from './styles';
 
 // Scratch: two unit vectors spanning the plane perpendicular to the last `up` given to planeBasis().
 let ax = 1;
@@ -193,8 +193,10 @@ export function confetti(ctx: FxContext, pos: Vec3, up: Vec3, count: number, rea
     const side = randRange(1, 5);
     const rise = randRange(5, 11);
     const color = CONFETTI_COLORS[(rand() * CONFETTI_COLORS.length) | 0]!;
+    // Mostly paper squares, with streamers and the odd star among them.
+    const kind = i % 7 === 3 ? STREAMER : i % 11 === 5 ? STAR : CONFETTI;
     ctx.sprites.spawn(
-      CONFETTI,
+      kind,
       pos.x + dx * out + up.x * lift,
       pos.y + dy * out + up.y * lift,
       pos.z + dz * out + up.z * lift,
@@ -202,7 +204,7 @@ export function confetti(ctx: FxContext, pos: Vec3, up: Vec3, count: number, rea
       dy * side + up.y * rise,
       dz * side + up.z * rise,
       color,
-      randRange(0.8, 1.3),
+      kind === STAR ? 0.55 : randRange(0.8, 1.3),
     );
   }
 }

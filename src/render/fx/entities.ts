@@ -7,14 +7,14 @@ import type { Vec3 } from '@/core/math';
 import type { IWorld } from '@/core/sim';
 import type { FxContext } from './context';
 import { EntityPainter, type EntityVisual } from './entity-painter';
-import type { BodyKind, BodyPool } from './models';
+import type { BodyKind, BodyPool, Detail } from './models';
 
 const MAX_VISUALS = 64;
 const RECENT = 8;
 
 export class EntityLayer {
   readonly bodies: Record<BodyKind, BodyPool>;
-  private readonly painter = new EntityPainter();
+  private readonly painter: EntityPainter;
   private readonly free: EntityVisual[] = [];
   private readonly active: EntityVisual[] = [];
   private readonly byId = new Map<number, EntityVisual>();
@@ -23,10 +23,34 @@ export class EntityLayer {
   private readonly recentNormal = new Float32Array(RECENT * 3);
   private recentCursor = 0;
 
-  constructor() {
+  constructor(detail: Detail = 1) {
+    this.painter = new EntityPainter(detail);
     this.bodies = this.painter.bodies;
     for (let i = 0; i < MAX_VISUALS; i++)
-      this.free.push({ id: -1, kind: 'bolt', shown: 0, seen: false, trailAcc: 0, nx: 0, ny: 1, nz: 0 });
+      this.free.push({
+        id: -1,
+        kind: 'bolt',
+        shown: 0,
+        seen: false,
+        trailAcc: 0,
+        bounces: 0,
+        squashT: 0,
+        nx: 0,
+        ny: 1,
+        nz: 0,
+      });
+  }
+
+  /** Triangles the bodies will draw this frame. */
+  get triangles(): number {
+    let sum = 0;
+    for (const pool of Object.values(this.bodies)) sum += pool.count * pool.triangles;
+    return sum;
+  }
+
+  /** Rocks thrown out of a comet impact. */
+  throwDebris(at: Vec3, up: Vec3, count: number): void {
+    this.painter.throwDebris(at, up, count);
   }
 
   /** Entities currently being drawn. */
@@ -61,6 +85,7 @@ export class EntityLayer {
     while (this.active.length > 0) this.free.push(this.active.pop()!);
     this.byId.clear();
     this.recentId.fill(-1);
+    this.painter.clearDebris();
   }
 
   update(ctx: FxContext, world: IWorld, alpha: number, dt: number): void {
@@ -78,6 +103,8 @@ export class EntityLayer {
         v.kind = e.kind;
         v.shown = 0;
         v.trailAcc = 0;
+        v.bounces = e.bounces;
+        v.squashT = 0;
         this.active.push(v);
         this.byId.set(e.id, v);
       }

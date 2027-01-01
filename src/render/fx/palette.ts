@@ -30,6 +30,7 @@ export const BLUE = rgb(0x5a8dff);
 export const YELLOW = rgb(0xffe14d);
 export const DUST = rgb(0xb9b4d6);
 export const SMOKE = rgb(0x3a3650);
+export const PALE_VIOLET = rgb(0xf1ddff);
 
 /** Drift charge tiers: none, blue, orange, magenta. */
 export const DRIFT_TIER: readonly Rgb[] = [DUST, CYAN, ORANGE, MAGENTA];

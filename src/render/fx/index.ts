@@ -2,12 +2,12 @@
  * Effects: item entities (bolts, seekers, mines, comet, pulse), particles (sparks, boost flames,
  * dust, hits), speed lines and screen flashes — design §10.
  *
- * Everything is drawn by a handful of pooled batches with fixed capacity (at most seven draw
+ * Everything is drawn by a handful of pooled batches with fixed capacity (at most eight draw
  * calls when every kind of thing is on screen at once):
  *   sprites.ts   every particle and glow            1 draw call
  *   rings.ts     rings lying on the road            1
  *   overlay.ts   speed lines, vignette, flash       1 (only while showing)
- *   models.ts    bolt / seeker / mine / comet       1 each (only while any exist)
+ *   models.ts    bolt / seeker / mine / comet / rock   1 each (only while any exist)
  * Placement always uses the kart's or the track's own frame; nothing assumes world +Y is up.
  */
 import type { Camera, PerspectiveCamera, Scene } from 'three';
@@ -29,6 +29,8 @@ export interface EffectsStats {
   entities: number;
   /** Batches that will issue a draw call this frame. */
   drawCalls: number;
+  /** Triangles those batches will draw: two per sprite and ring, plus the item bodies. */
+  triangles: number;
   overlay: boolean;
   flash: number;
 }
@@ -55,7 +57,7 @@ export function createEffects(scene: Scene, quality: Quality, reducedMotion: boo
   const sprites = new SpriteBatch(budget.particles, budget.sprites);
   const rings = new RingBatch(budget.rings, IMMEDIATE_RINGS);
   const overlay = new ScreenOverlay(reducedMotion);
-  const entities = new EntityLayer();
+  const entities = new EntityLayer(budget.detail);
   const karts = new KartEffects();
   const ctx: FxContext = { sprites, rings, overlay, budget, reducedMotion };
   const meshes = [
@@ -64,6 +66,7 @@ export function createEffects(scene: Scene, quality: Quality, reducedMotion: boo
     entities.bodies.seeker.mesh,
     entities.bodies.mine.mesh,
     entities.bodies.comet.mesh,
+    entities.bodies.rock.mesh,
     sprites.mesh,
     overlay.mesh,
   ];
@@ -107,6 +110,8 @@ export function createEffects(scene: Scene, quality: Quality, reducedMotion: boo
         rings: rings.drawnCount,
         entities: entities.count,
         drawCalls,
+        triangles:
+          (sprites.drawnCount + rings.drawnCount + (overlay.active ? 1 : 0)) * 2 + entities.triangles,
         overlay: overlay.active,
         flash: overlay.flashLevel,
       };

@@ -1,18 +1,33 @@
 /**
  * Effects that follow the karts' state frame by frame: drift marks and sparks, boost flames,
- * slipstream and warp streaks, spin-out stars, the rescue beam, rank arrows and "you are being
- * targeted" rings — and, for the local kart, the screen-space speed lines and vignette.
+ * slipstream wisps, the warp tunnel, off-road dust, spin-out stars, shield glints, the rescue
+ * beam, the local kart's rank arrow and "you are being targeted" rings — and, for the local kart, the screen-space speed lines and vignette.
  *
  * Everything is placed in the kart's own frame (pos, fwd, up, right = fwd × up).
  */
 import { clamp01, cross, damp, lerp, normalize, vec3 } from '@/core/math';
 import type { IWorld, KartState } from '@/core/sim';
-import { MAX_KARTS } from '@/core/types';
+import { Item, MAX_KARTS } from '@/core/types';
 import type { FxContext } from './context';
-import { BLUE, CYAN, DRIFT_TIER, GOLD, GREEN, ICE, MAGENTA, ORANGE, RED, WHITE, type Rgb } from './palette';
+import {
+  BLUE,
+  CYAN,
+  DRIFT_TIER,
+  DUST as DUST_RGB,
+  GOLD,
+  GREEN,
+  ICE,
+  MAGENTA,
+  ORANGE,
+  RED,
+  WARM_WHITE,
+  WHITE,
+  itemColor,
+  type Rgb,
+} from './palette';
 import { rand, randRange, randSigned } from './random';
 import { SHAPE } from './sprites';
-import { FLAME, SKID, SPARK, SPARKLE, WIND } from './styles';
+import { EMBER, FLAME, PUFF, SKID, SPARK, SPARKLE, TWINKLE, WIND } from './styles';
 
 const P = vec3();
 const F = vec3();
@@ -33,6 +48,11 @@ const TARGET_TIME = 1.2;
 const HIT_FLASH_TIME = 0.28;
 /** No more than this many particles per emitter per frame, however long the frame was. */
 const MAX_PER_FRAME = 4;
+const SHIELD_RGB = itemColor(Item.Shield);
+/** Metres between the hoops of the warp tunnel. */
+const HOOP_GAP = 7;
+const KICK_TIME = 0.28;
+const KICK_STAGGER = 0.1;
 
 export class KartEffects {
   private readonly arrowT = new Float32Array(MAX_KARTS);
@@ -41,17 +61,27 @@ export class KartEffects {
   private readonly targetComet = new Uint8Array(MAX_KARTS);
   private readonly hitT = new Float32Array(MAX_KARTS);
   private readonly hitColor: Rgb[] = new Array<Rgb>(MAX_KARTS).fill(WHITE);
+  private readonly boostColor: Rgb[] = new Array<Rgb>(MAX_KARTS).fill(ORANGE);
+  private readonly turboColor: Rgb[] = new Array<Rgb>(MAX_KARTS).fill(ORANGE);
   private readonly skidAcc = new Float32Array(MAX_KARTS);
   private readonly sparkAcc = new Float32Array(MAX_KARTS);
   private readonly flameAcc = new Float32Array(MAX_KARTS);
   private readonly windAcc = new Float32Array(MAX_KARTS);
+  private readonly dustAcc = new Float32Array(MAX_KARTS);
+  private readonly kickT = new Float32Array(MAX_KARTS);
+  private readonly kickSize = new Float32Array(MAX_KARTS);
+  private readonly kickCount = new Uint8Array(MAX_KARTS);
+  private readonly turboTriple = new Uint8Array(MAX_KARTS);
   private boostLevel = 0;
   private warpLevel = 0;
   private slipLevel = 0;
-  private boostTint: Rgb = ORANGE;
+  private local = 0;
   private time = 0;
 
-  /** Shows a small arrow over a kart that just gained (up) or lost (down) a place. */
+  /**
+   * Shows a small arrow over the local kart when it gains (up) or loses (down) a place. Other
+   * karts get none: eight karts trading places would fill the view with badges.
+   */
   showRankArrow(kart: number, gained: boolean): void {
     if (kart < 0 || kart >= MAX_KARTS) return;
     this.arrowT[kart] = ARROW_TIME;
@@ -70,9 +100,36 @@ export class KartEffects {
     this.hitColor[kart] = color;
   }
 
-  /** Colour of the speed lines for the local kart's current boost. */
-  setBoostTint(color: Rgb): void {
-    this.boostTint = color;
+  /** Colour of a kart's current boost: its flames, its wake and (for the local kart) the speed lines. */
+  setBoostTint(kart: number, color: Rgb): void {
+    if (kart < 0 || kart >= MAX_KARTS) return;
+    this.boostColor[kart] = color;
+  }
+
+  /** Remembers which turbo item a kart has just burnt, for the boost that follows. */
+  setTurbo(kart: number, color: Rgb, triple: boolean): void {
+    if (kart < 0 || kart >= MAX_KARTS) return;
+    this.turboColor[kart] = color;
+    this.turboTriple[kart] = triple ? 1 : 0;
+  }
+
+  /** True once, after a Triple Turbo was burnt. */
+  takeTriple(kart: number): boolean {
+    const triple = this.turboTriple[kart] === 1;
+    this.turboTriple[kart] = 0;
+    return triple;
+  }
+
+  /** Hoops of exhaust bursting off the back of a kart as a boost starts. */
+  showKick(kart: number, size: number, count = 1): void {
+    if (kart < 0 || kart >= MAX_KARTS) return;
+    this.kickCount[kart] = count;
+    this.kickSize[kart] = size;
+    this.kickT[kart] = KICK_TIME + KICK_STAGGER * (count - 1);
+  }
+
+  turboTint(kart: number): Rgb {
+    return this.turboColor[kart] ?? ORANGE;
   }
 
   reset(): void {
@@ -83,11 +140,15 @@ export class KartEffects {
     this.sparkAcc.fill(0);
     this.flameAcc.fill(0);
     this.windAcc.fill(0);
+    this.dustAcc.fill(0);
+    this.kickT.fill(0);
+    this.turboTriple.fill(0);
     this.boostLevel = this.warpLevel = this.slipLevel = 0;
   }
 
   update(ctx: FxContext, world: IWorld, localKart: number, alpha: number, dt: number, aspect: number): void {
     this.time += dt;
+    this.local = localKart;
     const karts = world.karts;
     const n = Math.min(karts.length, MAX_KARTS);
     for (let i = 0; i < n; i++) {
@@ -106,7 +167,8 @@ export class KartEffects {
     this.boostLevel = damp(this.boostLevel, boosting ? 1 : 0, boosting ? 14 : 4, dt);
     this.warpLevel = damp(this.warpLevel, warping ? 1 : 0, warping ? 12 : 5, dt);
     this.slipLevel = damp(this.slipLevel, slip, 6, dt);
-    const tint = this.warpLevel > 0.05 ? MAGENTA : this.boostLevel > 0.02 ? this.boostTint : ICE;
+    const boostTint = this.boostColor[localKart] ?? ORANGE;
+    const tint = this.warpLevel > 0.05 ? MAGENTA : this.boostLevel > 0.02 ? boostTint : ICE;
     ctx.overlay.update(
       dt,
       aspect,
@@ -129,9 +191,11 @@ export class KartEffects {
     const sprites = ctx.sprites;
     const density = ctx.budget.density;
     const speed = Math.abs(k.speed);
+    const t = this.time;
 
     if (k.driftDir !== 0 && k.grounded && speed > 3) {
-      const color = DRIFT_TIER[k.driftTier] ?? DRIFT_TIER[0]!;
+      const tier = Math.min(3, Math.max(0, k.driftTier));
+      const color = DRIFT_TIER[tier] ?? DRIFT_TIER[0]!;
       const rate = 34 * density;
       // Each dash overlaps the next (its ends fade), so the two marks read as lines at any rate.
       const dash = (Math.min(3, Math.max(0.5, speed / rate)) * 1.8) / SKID.stretch;
@@ -146,44 +210,177 @@ export class KartEffects {
             F.y * dash,
             F.z * dash,
             color,
+            0.8 + 0.2 * tier,
           );
         }
       }
-      if (k.driftTier > 0) {
-        // Sparks spit from the wheel on the outside of the slide.
+      if (tier > 0) {
+        // The charge shows as a ball of light at each rear wheel that grows with the tier, and
+        // as sparks spat from the wheel on the outside of the slide: few and small at first,
+        // a fountain by the third tier.
         const out = -k.driftDir;
-        for (let j = this.due(this.sparkAcc, i, (14 + 10 * k.driftTier) * density, dt); j > 0; j--) {
-          const lift = randRange(2, 5.5);
+        const flick = 0.8 + 0.2 * Math.sin(t * 50 + i);
+        for (let side = -1; side <= 1; side += 2) {
+          const lead = side === out ? 1 : 0.6;
+          sprites.sprite(
+            SHAPE.glow,
+            P.x - F.x * 1.05 + R.x * 0.75 * side + U.x * 0.18,
+            P.y - F.y * 1.05 + R.y * 0.75 * side + U.y * 0.18,
+            P.z - F.z * 1.05 + R.z * 0.75 * side + U.z * 0.18,
+            (0.7 + 0.55 * tier) * flick * lead,
+            color,
+            0.9,
+          );
+        }
+        const sparkRate = (8 + 14 * tier * tier * 0.5) * density;
+        for (let j = this.due(this.sparkAcc, i, sparkRate, dt); j > 0; j--) {
+          const wheel = tier >= 2 && rand() < 0.35 ? -out : out;
+          const lift = randRange(2, 4 + 1.5 * tier);
           const back = randRange(1, 5);
-          const side = randRange(1, 4) * out;
+          const side = randRange(1, 3 + tier) * wheel;
           sprites.spawn(
             SPARK,
-            P.x - F.x * 1.05 + R.x * 0.75 * out + U.x * 0.12,
-            P.y - F.y * 1.05 + R.y * 0.75 * out + U.y * 0.12,
-            P.z - F.z * 1.05 + R.z * 0.75 * out + U.z * 0.12,
+            P.x - F.x * 1.05 + R.x * 0.75 * wheel + U.x * 0.12,
+            P.y - F.y * 1.05 + R.y * 0.75 * wheel + U.y * 0.12,
+            P.z - F.z * 1.05 + R.z * 0.75 * wheel + U.z * 0.12,
             k.vel.x * 0.55 + U.x * lift - F.x * back + R.x * side,
             k.vel.y * 0.55 + U.y * lift - F.y * back + R.y * side,
             k.vel.z * 0.55 + U.z * lift - F.z * back + R.z * side,
-            color,
+            tier === 3 && rand() < 0.3 ? WHITE : color,
+            0.75 + 0.25 * tier,
           );
+          if (tier === 3 && rand() < 0.35) {
+            sprites.spawn(
+              TWINKLE,
+              P.x - F.x * 1.2 + R.x * 0.75 * wheel + U.x * 0.5,
+              P.y - F.y * 1.2 + R.y * 0.75 * wheel + U.y * 0.5,
+              P.z - F.z * 1.2 + R.z * 0.75 * wheel + U.z * 0.5,
+              k.vel.x * 0.8 + U.x * 2 + R.x * side,
+              k.vel.y * 0.8 + U.y * 2 + R.y * side,
+              k.vel.z * 0.8 + U.z * 2 + R.z * side,
+              WHITE,
+            );
+          }
         }
+      }
+    }
+
+    // Off the road: the rear wheels throw up puffs of dust.
+    if (k.offroad && k.grounded && speed > 6 && k.respawnT <= 0) {
+      for (let j = this.due(this.dustAcc, i, 16 * density, dt); j > 0; j--) {
+        const side = rand() < 0.5 ? -0.7 : 0.7;
+        sprites.spawn(
+          PUFF,
+          P.x - F.x * 1.1 + R.x * side + U.x * 0.2,
+          P.y - F.y * 1.1 + R.y * side + U.y * 0.2,
+          P.z - F.z * 1.1 + R.z * side + U.z * 0.2,
+          k.vel.x * 0.25 + U.x * randRange(1, 3) + R.x * randSigned() * 2,
+          k.vel.y * 0.25 + U.y * randRange(1, 3) + R.y * randSigned() * 2,
+          k.vel.z * 0.25 + U.z * randRange(1, 3) + R.z * randSigned() * 2,
+          DUST_RGB,
+          randRange(0.8, 1.3),
+        );
       }
     }
 
     const warping = k.warpT > 0;
     if (k.boostT > 0 || warping) {
-      for (let j = this.due(this.flameAcc, i, 46 * density, dt); j > 0; j--) {
+      const tint = warping ? MAGENTA : (this.boostColor[i] ?? ORANGE);
+      // The harder the boost, the bigger the flames.
+      const power = clamp01((k.boostMul - 1) / 0.5) * 0.5 + 0.75;
+      const flick = 0.82 + 0.18 * Math.sin(t * 53 + i * 1.7);
+      const len = (1.5 + 0.7 * power) * flick * clamp01((k.boostT + k.warpT) / 0.25);
+      // Two jets that stay on the exhausts: a coloured tongue around a white-hot core.
+      for (let side = -1; side <= 1; side += 2) {
+        const ox = P.x - F.x * 1.3 + R.x * 0.38 * side + U.x * 0.45;
+        const oy = P.y - F.y * 1.3 + R.y * 0.38 * side + U.y * 0.45;
+        const oz = P.z - F.z * 1.3 + R.z * 0.38 * side + U.z * 0.45;
+        sprites.streak(
+          ox - F.x * len * 0.5,
+          oy - F.y * len * 0.5,
+          oz - F.z * len * 0.5,
+          -F.x * len,
+          -F.y * len,
+          -F.z * len,
+          0.5 * power,
+          tint,
+          0.95,
+        );
+        sprites.streak(
+          ox - F.x * len * 0.3,
+          oy - F.y * len * 0.3,
+          oz - F.z * len * 0.3,
+          -F.x * len * 0.6,
+          -F.y * len * 0.6,
+          -F.z * len * 0.6,
+          0.24 * power,
+          WARM_WHITE,
+          0.95,
+        );
+        sprites.sprite(SHAPE.glow, ox, oy, oz, 1.5 * power * flick, tint, 0.7 * ctx.budget.halo);
+      }
+      // Shock diamonds: hoops sliding back down the plume, shrinking as they go. They ride with
+      // the kart, so the chase camera never flies through one.
+      if (!ctx.reducedMotion && (i === this.local || density >= 0.75)) {
+        for (let j = 0; j < 3; j++) {
+          const f = (t * 4.5 + j / 3) % 1;
+          const d = 1.45 + f * len * 1.2;
+          ctx.rings.ring(
+            P.x - F.x * d + U.x * 0.45,
+            P.y - F.y * d + U.y * 0.45,
+            P.z - F.z * d + U.z * 0.45,
+            F.x,
+            F.y,
+            F.z,
+            0.72 * power * (1 - f * 0.55),
+            0.1,
+            tint,
+            (1 - f) * 0.8,
+          );
+        }
+      }
+      // Embers shaken loose from the plume.
+      for (let j = this.due(this.flameAcc, i, 26 * density, dt); j > 0; j--) {
         const side = rand() < 0.5 ? -0.38 : 0.38;
-        const color = warping ? MAGENTA : rand() < 0.5 ? ORANGE : GOLD;
+        const pick = rand();
         sprites.spawn(
-          FLAME,
-          P.x - F.x * 1.35 + R.x * side + U.x * 0.45,
-          P.y - F.y * 1.35 + R.y * side + U.y * 0.45,
-          P.z - F.z * 1.35 + R.z * side + U.z * 0.45,
-          k.vel.x * 0.6 - F.x * 5 + R.x * randSigned(),
-          k.vel.y * 0.6 - F.y * 5 + R.y * randSigned(),
-          k.vel.z * 0.6 - F.z * 5 + R.z * randSigned(),
-          color,
+          pick < 0.6 ? FLAME : EMBER,
+          P.x - F.x * 1.5 + R.x * side + U.x * 0.45,
+          P.y - F.y * 1.5 + R.y * side + U.y * 0.45,
+          P.z - F.z * 1.5 + R.z * side + U.z * 0.45,
+          k.vel.x * 0.78 - F.x * 3 + R.x * randSigned() * 1.5 + U.x * randSigned(),
+          k.vel.y * 0.78 - F.y * 3 + R.y * randSigned() * 1.5 + U.y * randSigned(),
+          k.vel.z * 0.78 - F.z * 3 + R.z * randSigned() * 1.5 + U.z * randSigned(),
+          pick < 0.4 ? tint : pick < 0.8 ? GOLD : WARM_WHITE,
+          pick < 0.6 ? power : 0.5,
+        );
+      }
+    }
+
+    // The kick of a boost starting: hoops bursting off the exhausts (three for a Triple Turbo).
+    const kick = this.kickT[i]!;
+    if (kick > 0) {
+      this.kickT[i] = kick - dt;
+      const size = this.kickSize[i]!;
+      const count = this.kickCount[i]!;
+      const elapsed = KICK_TIME + KICK_STAGGER * (count - 1) - kick;
+      const tint = this.boostColor[i] ?? ORANGE;
+      for (let j = 0; j < count; j++) {
+        const age = (elapsed - j * KICK_STAGGER) / KICK_TIME;
+        if (age < 0 || age > 1) continue;
+        const ease = 1 - (1 - age) * (1 - age);
+        const d = 1.4 + ease * 1.6;
+        ctx.rings.ring(
+          P.x - F.x * d + U.x * 0.5,
+          P.y - F.y * d + U.y * 0.5,
+          P.z - F.z * d + U.z * 0.5,
+          F.x,
+          F.y,
+          F.z,
+          size * (0.35 + 0.95 * ease),
+          0.2 * (1 - age) + 0.04,
+          j % 2 === 0 ? tint : WARM_WHITE,
+          1 - age,
         );
       }
     }
@@ -213,6 +410,52 @@ export class KartEffects {
         );
       }
     }
+
+    if (warping) this.warpTunnel(ctx, k, i);
+  }
+
+  /** Warp Drive: the kart drawn out into streaks, flying through hoops of light. */
+  private warpTunnel(ctx: FxContext, k: KartState, i: number): void {
+    const sprites = ctx.sprites;
+    const fade = clamp01(k.warpT / 0.4);
+    // Streaks off the four corners and the roof, as if the kart were smeared along its path.
+    const len = 7;
+    for (let j = 0; j < 5; j++) {
+      const sx = j === 4 ? 0 : j % 2 === 0 ? -0.7 : 0.7;
+      const sy = j === 4 ? 1.1 : j < 2 ? 0.3 : 0.8;
+      const flick = 0.75 + 0.25 * Math.sin(this.time * 37 + j * 2.1 + i);
+      sprites.streak(
+        P.x - F.x * (0.6 + len * 0.5) + R.x * sx + U.x * sy,
+        P.y - F.y * (0.6 + len * 0.5) + R.y * sx + U.y * sy,
+        P.z - F.z * (0.6 + len * 0.5) + R.z * sx + U.z * sy,
+        -F.x * len * flick,
+        -F.y * len * flick,
+        -F.z * len * flick,
+        j === 4 ? 0.5 : 0.32,
+        j % 2 === 0 ? MAGENTA : CYAN,
+        0.8 * fade,
+      );
+    }
+    if (ctx.reducedMotion) return;
+    // The tunnel: hoops standing across the path, sweeping back past the kart.
+    const slide = (this.time * 55) % HOOP_GAP;
+    for (let j = 0; j < 5; j++) {
+      const d = (j - 1) * HOOP_GAP + HOOP_GAP - slide;
+      // Bright as a hoop passes the kart, gone by the time it is far ahead or behind.
+      const near = 1 - Math.min(1, Math.abs(d - 6) / 22);
+      ctx.rings.ring(
+        P.x + F.x * d + U.x * 0.9,
+        P.y + F.y * d + U.y * 0.9,
+        P.z + F.z * d + U.z * 0.9,
+        F.x,
+        F.y,
+        F.z,
+        3.0,
+        0.22,
+        j % 2 === 0 ? MAGENTA : CYAN,
+        0.75 * near * fade,
+      );
+    }
   }
 
   private markers(ctx: FxContext, k: KartState, i: number, dt: number): void {
@@ -220,23 +463,57 @@ export class KartEffects {
     const t = this.time;
 
     if (k.spinT > 0) {
-      // Three stars circling above the victim's head, in the kart's own horizontal plane.
-      for (let j = 0; j < 3; j++) {
-        const ang = t * 7 + j * 2.0944;
-        const c = Math.cos(ang) * 0.85;
-        const s = Math.sin(ang) * 0.85;
+      // Dizzy stars: a ring of them circling above the victim, in the kart's own horizontal
+      // plane, big and small in turn, each bobbing on its own beat.
+      for (let j = 0; j < 4; j++) {
+        const ang = t * 7 + j * 1.5708;
+        const c = Math.cos(ang) * 0.9;
+        const s = Math.sin(ang) * 0.9;
+        const bob = 2.15 + Math.sin(t * 9 + j * 1.9) * 0.12;
+        const big = j % 2 === 0;
         sprites.sprite(
           SHAPE.star,
-          P.x + U.x * 2.15 + R.x * c + F.x * s,
-          P.y + U.y * 2.15 + R.y * c + F.y * s,
-          P.z + U.z * 2.15 + R.z * c + F.z * s,
-          0.75,
-          GOLD,
+          P.x + U.x * bob + R.x * c + F.x * s,
+          P.y + U.y * bob + R.y * c + F.y * s,
+          P.z + U.z * bob + R.z * c + F.z * s,
+          big ? 0.8 : 0.5,
+          big ? GOLD : WARM_WHITE,
           1,
           0.3,
           t * 4 + j,
         );
       }
+    }
+
+    if (k.shieldT > 0) {
+      // The bubble itself belongs to the kart model; this is the light sliding over it and the
+      // pool of light it throws on the road.
+      const fade = clamp01(k.shieldT / 0.6);
+      const a = t * 2.4 + i;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const h = 1.45 + 0.35 * Math.sin(t * 1.7 + i);
+      sprites.sprite(
+        SHAPE.star,
+        P.x + U.x * h + R.x * c * 1.05 + F.x * s * 1.25,
+        P.y + U.y * h + R.y * c * 1.05 + F.y * s * 1.25,
+        P.z + U.z * h + R.z * c * 1.05 + F.z * s * 1.25,
+        0.55,
+        WHITE,
+        0.9 * fade,
+        1,
+        t * 1.5,
+      );
+      sprites.sprite(
+        SHAPE.glow,
+        P.x + U.x * (2.3 - h * 0.5) - R.x * c * 1.1 - F.x * s * 1.3,
+        P.y + U.y * (2.3 - h * 0.5) - R.y * c * 1.1 - F.y * s * 1.3,
+        P.z + U.z * (2.3 - h * 0.5) - R.z * c * 1.1 - F.z * s * 1.3,
+        0.7,
+        SHIELD_RGB,
+        0.8 * fade,
+      );
+      ctx.rings.ring(P.x, P.y, P.z, U.x, U.y, U.z, 2.1, 0.12, SHIELD_RGB, 0.55 * fade, 0, 0, 0.1);
     }
 
     const hit = this.hitT[i]!;
@@ -267,7 +544,8 @@ export class KartEffects {
     }
 
     if (k.respawnT > 0) {
-      // Rescue beam: a column along the kart's up, whichever way that points.
+      // Rescue beam: a column along the kart's up, whichever way that points, with hoops of
+      // light climbing it and a landing ring turning on the road.
       const pulse = 0.75 + 0.25 * Math.sin(t * 18);
       const h = 16;
       sprites.streak(
@@ -277,9 +555,9 @@ export class KartEffects {
         U.x * h,
         U.y * h,
         U.z * h,
-        2.6,
+        2.8,
         CYAN,
-        0.5 * pulse,
+        0.45 * pulse,
       );
       sprites.streak(
         P.x + U.x * h * 0.5,
@@ -292,7 +570,22 @@ export class KartEffects {
         WHITE,
         0.7 * pulse,
       );
-      ctx.rings.ring(P.x, P.y, P.z, U.x, U.y, U.z, 1.7, 0.22, CYAN, 0.9, 8, t * 5);
+      for (let j = 0; j < 3; j++) {
+        const rise = ctx.reducedMotion ? (j + 0.5) / 3 : (t * 0.9 + j / 3) % 1;
+        ctx.rings.ring(
+          P.x + U.x * rise * 6,
+          P.y + U.y * rise * 6,
+          P.z + U.z * rise * 6,
+          U.x,
+          U.y,
+          U.z,
+          1.5 - rise * 0.5,
+          0.14,
+          j === 1 ? WHITE : CYAN,
+          (1 - rise) * 0.9,
+        );
+      }
+      ctx.rings.ring(P.x, P.y, P.z, U.x, U.y, U.z, 1.9, 0.24, CYAN, 0.9, 8, t * 5, 0.12);
       if (rand() < dt * 26 * ctx.budget.density) {
         sprites.spawn(
           SPARKLE,
@@ -302,7 +595,7 @@ export class KartEffects {
           U.x * 6,
           U.y * 6,
           U.z * 6,
-          CYAN,
+          rand() < 0.5 ? CYAN : WHITE,
         );
       }
     }
@@ -310,21 +603,24 @@ export class KartEffects {
     const arrow = this.arrowT[i]!;
     if (arrow > 0) {
       this.arrowT[i] = arrow - dt;
-      const age = 1 - arrow / ARROW_TIME;
-      const gained = this.arrowUp[i] === 1;
-      // Gained a place: the arrow rises. Lost one: it sinks.
-      const lift = 2.4 + (gained ? age : -age) * 0.4;
-      sprites.sprite(
-        SHAPE.arrow,
-        P.x + U.x * lift,
-        P.y + U.y * lift,
-        P.z + U.z * lift,
-        0.45,
-        gained ? GREEN : RED,
-        Math.min(1, arrow * 4),
-        0.15,
-        gained ? 0 : Math.PI,
-      );
+      if (i === this.local) {
+        const age = 1 - arrow / ARROW_TIME;
+        const gained = this.arrowUp[i] === 1;
+        // Gained a place: the badge rises. Lost one: it sinks. It pops in and fades out.
+        const lift = 2.5 + (gained ? age : -age) * 0.45;
+        const pop = Math.min(1, age * 9);
+        sprites.sprite(
+          SHAPE.arrow,
+          P.x + U.x * lift,
+          P.y + U.y * lift,
+          P.z + U.z * lift,
+          0.62 * (0.6 + 0.4 * pop),
+          gained ? GREEN : RED,
+          Math.min(1, arrow * 4),
+          0.15,
+          gained ? 0 : Math.PI,
+        );
+      }
     }
 
     const target = this.targetT[i]!;

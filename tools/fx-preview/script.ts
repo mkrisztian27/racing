@@ -44,7 +44,20 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
       boost(2, 'turbo');
       boost(3, 'trick');
     },
+    'use-turbo': () => {
+      useItem(0, Item.Turbo);
+      boost(0, 'turbo');
+    },
+    'use-triple': () => {
+      useItem(0, Item.TripleTurbo);
+      boost(0, 'turbo');
+      stage.kart(0).boostMul = 1.5;
+    },
     // driving
+    offroad: () => {
+      stage.kart(0).offroad = true;
+      stage.kart(2).offroad = true;
+    },
     'drift-start': () => {
       stage.kart(0).driftDir = 1;
       stage.kart(0).driftTier = 0;
@@ -112,6 +125,17 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
       stage.kart(0).spinT = 1.1;
       stage.emit({ type: 'hit', kart: 0, by: 'bolt', attacker: 1 });
     },
+    'hits-all': () => {
+      const by = ['bolt', 'mine', 'comet', 'seeker', 'pulse'] as const;
+      by.forEach((kind, i) => {
+        stage.kart(i + 1).spinT = 1.1;
+        stage.emit({ type: 'hit', kart: i + 1, by: kind, attacker: 0 });
+      });
+    },
+    'shield-local': () => {
+      stage.kart(0).shieldT = 8;
+      useItem(0, Item.Shield);
+    },
     'targeted-seeker': () => stage.emit({ type: 'targeted', kart: 1, by: 'seeker' }),
     'targeted-comet': () => stage.emit({ type: 'targeted', kart: 3, by: 'comet' }),
     // entities
@@ -146,6 +170,29 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
       useItem(0, Item.Pulse);
       stage.emit({ type: 'pulse', kart: 0, pos: { ...k.pos } });
     },
+    // showcase: each item body held still in front of the camera
+    'show-mine': () => {
+      stage.spawn('mine', 0, 15, -4.5, { ttl: 40, radius: 1.3, age: 1 });
+    },
+    'show-seeker': () => {
+      stage.spawn('seeker', 0, 15, 0, { vs: speed, ttl: 40, target: 3, radius: 1.1 });
+    },
+    'show-bolt': () => {
+      stage.spawn('bolt', 0, 15, 4.5, { vs: speed, ttl: 40, radius: 1 });
+    },
+    'ahead-items': () => {
+      stage.spawn('mine', 0, 22, -1.8, { ttl: 40, radius: 1.3, age: 1 });
+      stage.spawn('seeker', 0, 15, 1.8, { vs: speed, ttl: 40, target: 3, radius: 1.1 });
+      stage.spawn('bolt', 0, 12, 0, { vs: speed, ttl: 40, radius: 1 });
+    },
+    'show-comet': () => {
+      // Held a moment before it lands: 8 m up, a little way back along the road.
+      const e = stage.spawn('comet', 0, 30, 0, { ttl: 3, age: 2.88, phase: 1, target: -1, radius: 9 });
+      stage.frozen.add(e);
+    },
+    'bolt-bounce': () => {
+      if (lastBolt) lastBolt.bounces++;
+    },
     'comet-impact': () => stage.emit({ type: 'cometImpact', pos: { ...stage.kart(3).pos } }),
     // track and race
     geyser: () => {
@@ -176,6 +223,13 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
 /** Scripted scenarios: [seconds, action]. */
 export const SCENES: Record<string, [number, string][]> = {
   idle: [],
+  showcase: [
+    [0.0, 'show-mine'],
+    [0.0, 'show-seeker'],
+    [0.0, 'show-bolt'],
+  ],
+  'showcase-comet': [[0.0, 'show-comet']],
+  ahead: [[0.0, 'ahead-items']],
   boosts: [
     [0.1, 'boost-turbo'],
     [0.1, 'boost-others'],
@@ -213,6 +267,17 @@ export const SCENES: Record<string, [number, string][]> = {
     [1.9, 'mine-hit'],
   ],
   comet: [[0.1, 'comet']],
+  turbo: [[0.1, 'use-turbo']],
+  start: [[0.1, 'boost-start']],
+  triple: [[0.1, 'use-triple']],
+  hits: [[0.1, 'hits-all']],
+  bounce: [
+    [0.1, 'bolt'],
+    [0.5, 'bolt-bounce'],
+  ],
+  offroad: [[0.0, 'offroad']],
+  shield: [[0.1, 'shield-local']],
+  rank: [[0.1, 'rank-local']],
   pulse: [[0.1, 'pulse']],
   geyser: [[0.25, 'geyser']],
   rescue: [

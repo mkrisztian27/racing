@@ -103,14 +103,15 @@ export const SKID = style({
   alpha: 0.85,
   stretch: 1,
 });
-/** Thruster flame puff. */
+/** A tongue of flame torn off a thruster plume: short, fast, stretched along its flight. */
 export const FLAME = style({
-  shape: SHAPE.glow,
-  life: 0.28,
-  size0: 0.8,
-  size1: 0.12,
+  shape: SHAPE.streak,
+  life: 0.2,
+  size0: 0.42,
+  size1: 0.08,
   drag: 1.2,
   gravity: -2,
+  stretch: 0.04,
 });
 /** Thin line of air rushing past. */
 export const WIND = style({
@@ -142,4 +143,57 @@ export const SPRAY = style({
   size1: 0.15,
   drag: 0.6,
   gravity: 16,
+});
+/** Cartoon cloud: landing puffs, off-road dust, skid smoke. Opaque, shaded, swells as it fades. */
+export const PUFF = style({
+  shape: SHAPE.puff,
+  add: 0,
+  life: 0.6,
+  lifeVar: 0.25,
+  size0: 0.6,
+  size1: 2.1,
+  alpha: 0.5,
+  drag: 3.4,
+  gravity: -1.2,
+});
+/** A ring of light that snaps outward and is gone: the "pop" of a pickup. */
+export const RING_POP = style({
+  shape: SHAPE.ring,
+  life: 0.3,
+  lifeVar: 0,
+  size0: 0.9,
+  size1: 3.6,
+  alpha: 0.95,
+});
+/** A short jagged arc thrown off by something electric. */
+export const ARC = style({
+  shape: SHAPE.zap,
+  life: 0.2,
+  lifeVar: 0.4,
+  size0: 0.9,
+  size1: 0.5,
+  drag: 5,
+  stretch: 0.11,
+});
+/** A twinkle that hangs in the air: drift charge, shield glints. */
+export const TWINKLE = style({
+  shape: SHAPE.star,
+  add: 1,
+  life: 0.4,
+  size0: 0.55,
+  size1: 0.05,
+  drag: 3,
+  gravity: -1,
+  spin: 6,
+});
+/** Paper streamer: a long ribbon that flutters down among the confetti. */
+export const STREAMER = style({
+  shape: SHAPE.streak,
+  add: 0,
+  life: 2.2,
+  size0: 0.16,
+  size1: 0.12,
+  drag: 1.9,
+  gravity: 5,
+  stretch: 0.22,
 });
