@@ -1,0 +1,75 @@
+/**
+ * A complete, idle KartState for looking at kart models without a simulation: the preview page
+ * and the tests start from this and switch on the states they want to see.
+ */
+import type { KartState } from '@/core/sim';
+import { Item, type PilotId } from '@/core/types';
+
+export function sampleKartState(id: number, pilot: PilotId, seat: number): KartState {
+  const vec = (x: number, y: number, z: number) => ({ x, y, z });
+  const at = () => ({ ribbon: 0, s: 0, d: 0, h: 0 });
+  return {
+    id,
+    setup: { id, seat, name: pilot, pilot, human: false, entrant: `cpu:${id}`, upgrades: [] },
+    mods: {
+      topSpeed: 1,
+      accel: 1,
+      turn: 1,
+      weight: 1,
+      driftCharge: 1,
+      boostDuration: 1,
+      spinDuration: 1,
+      slipCharge: 1,
+      offroadPenalty: 1,
+      boxRadius: 1,
+      itemRankShift: 0,
+      startBoost: false,
+      startShield: false,
+      recycle: 0,
+    },
+    control: 'ai',
+    pos: vec(0, 0, 0),
+    vel: vec(0, 0, 0),
+    fwd: vec(0, 0, -1),
+    up: vec(0, 1, 0),
+    prevPos: vec(0, 0, 0),
+    prevFwd: vec(0, 0, -1),
+    prevUp: vec(0, 1, 0),
+    at: at(),
+    grounded: true,
+    airTime: 0,
+    speed: 0,
+    steer: 0,
+    yawRate: 0,
+    offroad: false,
+    driftDir: 0,
+    driftCharge: 0,
+    driftTier: 0,
+    hopT: 0,
+    boostT: 0,
+    boostMul: 1,
+    spinT: 0,
+    invulnT: 0,
+    shieldT: 0,
+    stallT: 0,
+    warpT: 0,
+    respawnT: 0,
+    slipT: 0,
+    trickArmed: false,
+    item: Item.None,
+    itemCount: 0,
+    rouletteT: 0,
+    progress: 0,
+    maxProgress: 0,
+    lap: 1,
+    lapStartTime: 0,
+    lastLapTime: 0,
+    bestLapTime: 0,
+    finished: false,
+    finishTime: 0,
+    rank: id + 1,
+    wrongWay: false,
+    lastSafe: at(),
+    input: { steer: 0, throttle: 0, brake: 0, drift: false, item: false, lookBack: false },
+  };
+}
