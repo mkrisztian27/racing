@@ -54,10 +54,20 @@ describe('the how-to card', () => {
     expect(keys.items).toMatch(/E or Enter/);
     expect(keys.tip).toMatch(/Esc pauses, Q looks back/);
     const bound: [string, string][] = [
-      ['ArrowLeft', 'left'], ['KeyA', 'left'], ['ArrowRight', 'right'], ['KeyD', 'right'],
-      ['ArrowUp', 'accel'], ['KeyW', 'accel'], ['ArrowDown', 'brake'], ['KeyS', 'brake'],
-      ['ShiftLeft', 'drift'], ['Space', 'drift'], ['KeyE', 'item'], ['Enter', 'item'],
-      ['KeyQ', 'lookBack'], ['Escape', 'pause'],
+      ['ArrowLeft', 'left'],
+      ['KeyA', 'left'],
+      ['ArrowRight', 'right'],
+      ['KeyD', 'right'],
+      ['ArrowUp', 'accel'],
+      ['KeyW', 'accel'],
+      ['ArrowDown', 'brake'],
+      ['KeyS', 'brake'],
+      ['ShiftLeft', 'drift'],
+      ['Space', 'drift'],
+      ['KeyE', 'item'],
+      ['Enter', 'item'],
+      ['KeyQ', 'lookBack'],
+      ['Escape', 'pause'],
     ];
     for (const [code, action] of bound) expect(keyAction(code, '')).toBe(action);
   });
@@ -70,7 +80,10 @@ describe('the how-to card', () => {
     expect(pad.tip).toMatch(/Start pauses/);
     const press = (...on: number[]) => ({
       axes: [0, 0],
-      buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: on.includes(i), value: on.includes(i) ? 1 : 0 })),
+      buttons: Array.from({ length: 16 }, (_, i) => ({
+        pressed: on.includes(i),
+        value: on.includes(i) ? 1 : 0,
+      })),
     });
     expect(readPad(press(PAD.A), neutralPad()).throttle).toBe(1);
     expect(readPad(press(PAD.RT), neutralPad()).throttle).toBe(1);
@@ -107,7 +120,7 @@ describe('the how-to card', () => {
 
 describe('Steering help', () => {
   it('says in one short line what it does, the same in Settings and on the how-to card', () => {
-    expect(STEER_HELP_HINT).toBe('Keeps you away from walls and edges');
+    expect(STEER_HELP_HINT).toBe('New here? This keeps you on the road');
     // The how-to card is read in ten seconds: the switch adds a name and one line, no more.
     expect(STEER_HELP_HINT.split(/\s+/).length).toBeLessThanOrEqual(8);
     const source = (file: string): string => {
@@ -115,7 +128,9 @@ describe('Steering help', () => {
       return readFileSync(decodeURIComponent(pathname), 'utf8');
     };
     for (const file of ['settings.ts', 'howto.ts']) {
-      expect(source(file), file).toMatch(/toggle\('Steering help', \(on\) => [\w.]+\(\{ steerAssist: on \}\)\)/);
+      expect(source(file), file).toMatch(
+        /toggle\('Steering help', \(on\) => [\w.]+\(\{ steerAssist: on \}\)\)/,
+      );
       expect(source(file), file).toMatch(/STEER_HELP_HINT/);
       expect(source(file), file).toMatch(/help\.set\((state\.settings|s)\.steerAssist\)/);
     }

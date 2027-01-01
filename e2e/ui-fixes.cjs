@@ -213,7 +213,7 @@ async function main() {
       // Steering help: a switch that is off, says what it does, and sets the setting the race reads.
       const help = laptop.locator('.nd-settings [role="switch"][aria-label="Steering help"]');
       assert.equal(await help.getAttribute('aria-checked'), 'false', 'Steering help is off by default');
-      assert.match(await laptop.textContent('.nd-settings'), /Keeps you away from walls and edges/);
+      assert.match(await laptop.textContent('.nd-settings'), /This keeps you on the road/);
       await help.click();
       assert.ok((await calls(laptop)).includes('setSettings({"steerAssist":true})'));
       assert.equal(await help.getAttribute('aria-checked'), 'true');
