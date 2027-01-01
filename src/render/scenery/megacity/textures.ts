@@ -1,4 +1,4 @@
-/** The three small generated textures of the city: tower windows, made-up sign glyphs, the streets far below. */
+/** The small generated textures of the city: made-up sign glyphs, the streets far below, a spectator. */
 import {
   DataTexture,
   LinearFilter,
@@ -11,6 +11,13 @@ import {
 import type { Rng } from '@/core/rng';
 
 const SIZE = 256;
+
+const WINDOW_TINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [255, 190, 96],
+  [110, 232, 255],
+  [255, 110, 214],
+  [232, 240, 255],
+];
 
 function finish(data: Uint8Array, crisp: boolean): DataTexture {
   const t = new DataTexture(data, SIZE, SIZE, RGBAFormat);
@@ -32,38 +39,34 @@ function put(data: Uint8Array, x: number, y: number, r: number, g: number, b: nu
   data[i + 3] = 255;
 }
 
-const WINDOW_TINTS: ReadonlyArray<readonly [number, number, number]> = [
-  [255, 190, 96],
-  [110, 232, 255],
-  [255, 110, 214],
-  [232, 240, 255],
-];
-
-/** One tile is 16 windows by 16 floors. Whole floors are dark or brightly lit, as offices are. */
-export function makeWindowTexture(rng: Rng): DataTexture {
-  const data = new Uint8Array(SIZE * SIZE * 4);
-  const cell = 16;
-  for (let row = 0; row < SIZE / cell; row++) {
-    const kind = rng.next();
-    const lit = kind < 0.22 ? 0.05 : kind > 0.88 ? 0.85 : 0.36;
-    const floorTint = rng.weighted([5, 3, 1.2, 1.5]);
-    for (let column = 0; column < SIZE / cell; column++) {
-      const on = rng.chance(lit);
-      const tint = WINDOW_TINTS[rng.chance(0.7) ? floorTint : rng.weighted([5, 3, 1.2, 1.5])]!;
-      const level = 0.62 + 0.38 * rng.next();
-      for (let y = 0; y < cell; y++) {
-        for (let x = 0; x < cell; x++) {
-          const glass = x >= 3 && x <= 12 && y >= 4 && y <= 12;
-          if (glass && on)
-            put(data, column * cell + x, row * cell + y, tint[0] * level, tint[1] * level, tint[2] * level);
-          else if (glass) put(data, column * cell + x, row * cell + y, 17, 21, 54);
-          else if (y <= 1) put(data, column * cell + x, row * cell + y, 24, 27, 70);
-          else put(data, column * cell + x, row * cell + y, 36, 40, 96);
-        }
-      }
+/**
+ * One spectator: a round head over rounded shoulders, white on nothing. The crowd is drawn as
+ * points, and this turns each square point into a little figure.
+ */
+export function makeFigureTexture(): DataTexture {
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size - 0.5;
+      const v = (y + 0.5) / size;
+      const head = Math.hypot(u, v - 0.74) < 0.2;
+      // shoulders: a half capsule standing on the bottom edge
+      const body = v < 0.5 && Math.hypot(u, Math.max(0, v - 0.24)) < 0.27 + (v < 0.24 ? 0.03 : 0);
+      const shade = head ? 255 : 215;
+      const i = (y * size + x) * 4;
+      data[i] = shade;
+      data[i + 1] = shade;
+      data[i + 2] = shade;
+      data[i + 3] = head || body ? 255 : 0;
     }
   }
-  return finish(data, true);
+  const t = new DataTexture(data, size, size, RGBAFormat);
+  t.colorSpace = SRGBColorSpace;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 export const GLYPH_CELLS = 8;

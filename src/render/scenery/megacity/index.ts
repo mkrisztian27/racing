@@ -1,27 +1,21 @@
 /**
- * Neon Heights: a night megacity seen from an elevated speedway. Towers in three layers with lit
- * windows and neon trim, billboards in an alphabet nobody reads, streams of flying traffic,
- * searchlights, a ringed planet, and streets glowing in the haze far below (design §6.7, §10).
+ * Neon Heights: a night megacity in the rain, seen from an elevated speedway. Towers with
+ * setbacks, fins and crowns in three layers, landmark towers at the end of the straights, a
+ * monorail, an airship, a giant hologram koi, billboards in an alphabet nobody reads, streams of
+ * flying traffic, searchlights, steam, and streets glowing in the haze far below.
  *
- * Everything static is merged into a handful of meshes by material; everything that moves is an
- * instanced mesh whose buffers are rewritten in update().
+ * Everything static is merged into a handful of meshes by material; what moves is either moved by
+ * the vertex shader (lifts, the train, lanterns, drones) or is an instanced mesh whose buffers
+ * are rewritten in update(). All materials come from shaders.ts and share one clock.
  */
-import {
-  AdditiveBlending,
-  DoubleSide,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  type Camera,
-  type Material,
-  type Texture,
-} from 'three';
+import { Group, Mesh, type Camera, type Material, type Texture } from 'three';
 import { Rng } from '@/core/rng';
 import type { Quality } from '@/core/types';
 import type { Scenery, SceneryContext } from '../types';
 import {
   buildBeacons,
   buildCrowd,
+  buildGlowDome,
   buildPlanet,
   buildSearchlights,
   buildStreets,
@@ -30,23 +24,20 @@ import {
 } from './ambient';
 import { Batch } from './batch';
 import { SKY, type City } from './city';
+import { placeLandmarks } from './landmarks';
 import { placeSetPieces } from './layout';
 import { buildRain } from './rain';
-import { cornerChevrons, lampMasts, pylons, roadsideHolograms } from './roadside';
-import { buildFarRing, buildTowers, planLanes } from './skyline';
-import { makeGlyphTexture, makeStreetTexture, makeWindowTexture } from './textures';
+import { cornerChevrons, lampMasts, pylons, roadsideDecks, roadsideHolograms } from './roadside';
+import { WRAP, makeMaterials, makeShared } from './shaders';
+import { buildFarRing, buildSkyBridges, buildTowers, planLanes } from './skyline';
+import { makeFigureTexture, makeGlyphTexture, makeStreetTexture } from './textures';
+import { buildAirship, buildKoi, buildMonorail } from './transit';
 
 const DENSITY: Record<Quality, number> = { low: 0.4, medium: 0.7, high: 1 };
 /** How many pieces the static city is cut into (columns × rows) so the part behind the camera is culled. */
 const CHUNKS: Record<Quality, readonly [number, number]> = { low: [2, 1], medium: [2, 2], high: [3, 2] };
 /** Rain streaks round the camera. */
 const RAIN: Record<Quality, number> = { low: 160, medium: 300, high: 460 };
-/** Sign groups pulse at these rates (radians per second) and depths. */
-const PULSE: ReadonlyArray<readonly [number, number, number]> = [
-  [2.1, 0.16, 0],
-  [3.3, 0.22, 1.7],
-  [1.3, 0.3, 3.1],
-];
 
 export function buildMegacityScenery(ctx: SceneryContext): Scenery {
   const { track, quality } = ctx;
@@ -77,19 +68,26 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
     towers: new Batch(true),
     flat: new Batch(),
     far: new Batch(true),
-    signs: [new Batch(true), new Batch(true), new Batch(true)],
+    sign: new Batch(true),
+    fx: new Batch(true),
+    movers: new Batch(),
+    tops: [],
     beacons: [],
     roofs: [],
     lanes: [],
+    orbits: [],
+    airship: null,
+    hero: null,
     keepouts: [],
     crowd: [],
     floorY: bounds.minY - 130,
     bounds,
   };
 
-  const windows = makeWindowTexture(rng.fork());
   const glyphs = makeGlyphTexture(rng.fork());
   const streets = makeStreetTexture(rng.fork());
+  const shared = makeShared(SKY.fog, SKY.horizon, SKY.top, city.floorY, bounds.minY);
+  const mats = makeMaterials(quality, shared, glyphs);
 
   planLanes(city);
   placeSetPieces(city);
@@ -97,13 +95,18 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
   lampMasts(city);
   cornerChevrons(city);
   roadsideHolograms(city);
+  roadsideDecks(city);
+  const monorail = buildMonorail(city, shared);
+  placeLandmarks(city);
   buildTowers(city);
+  buildSkyBridges(city);
   buildFarRing(city);
 
   const group = new Group();
   group.name = 'megacity-scenery';
-  const materials: Material[] = [];
-  const textures: Texture[] = [windows, glyphs, streets];
+  const materials: Material[] = [...mats.all];
+  const figure = makeFigureTexture();
+  const textures: Texture[] = [glyphs, streets, figure];
   const keep = <T extends Material>(m: T): T => {
     materials.push(m);
     return m;
@@ -134,63 +137,44 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
   const streetSheet = buildStreets(city, streets);
   materials.push(streetSheet.material as Material);
   group.add(streetSheet);
-  addStatic(
-    city.far,
-    keep(
-      new MeshBasicMaterial({
-        map: windows,
-        vertexColors: true,
-        toneMapped: false,
-        fog: false,
-        side: DoubleSide,
-      }),
-    ),
-    'far',
-    false,
-  );
-  addStatic(
-    city.towers,
-    keep(new MeshBasicMaterial({ map: windows, vertexColors: true, toneMapped: false })),
-    'towers',
-    true,
-  );
-  addStatic(city.flat, keep(new MeshBasicMaterial({ vertexColors: true, toneMapped: false })), 'city', true);
-  const signMaterials = city.signs.map((batch, k) => {
-    const material = keep(
-      new MeshBasicMaterial({
-        map: glyphs,
-        vertexColors: true,
-        toneMapped: false,
-        transparent: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-        side: DoubleSide,
-      }),
-    );
-    // signs are light hanging in the air: karts may pass near them, and they hide nothing
-    for (const mesh of addStatic(batch, material, `signs${k}`, false)) mesh.userData.ignoreRoadCheck = true;
-    return material;
-  });
+  addStatic(city.far, mats.glass, 'far', false);
+  addStatic(city.towers, mats.glass, 'towers', true);
+  addStatic(city.flat, mats.body, 'city', true);
+  // what the vertex shader carries round the city (the train) must never be culled by where it was built
+  for (const mesh of addStatic(city.movers, mats.body, 'movers', false)) mesh.frustumCulled = false;
+  // signs and soft light hang in the air: karts may pass through them, and they hide nothing
+  for (const mesh of addStatic(city.sign, mats.sign, 'signs', false)) {
+    mesh.userData.ignoreRoadCheck = true;
+    mesh.frustumCulled = false;
+  }
+  for (const mesh of addStatic(city.fx, mats.fx, 'fx', false)) {
+    mesh.userData.ignoreRoadCheck = true;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+  }
 
-  const animated: Animated[] = [buildPlanet()];
-  for (const part of [buildTraffic(city), buildSearchlights(city), buildBeacons(city), ...buildCrowd(city)])
+  const calm = shared.uCalm.value > 0.5;
+  const animated: Animated[] = [buildPlanet(), buildGlowDome(city, mats)];
+  for (const part of [
+    buildTraffic(city, mats),
+    buildSearchlights(city, mats),
+    buildBeacons(city, calm),
+    ...buildCrowd(city, figure, calm),
+    buildAirship(city, mats),
+    buildKoi(city, mats),
+  ])
     if (part) animated.push(part);
   if (track.def.scenery.params?.rain === true) animated.push(buildRain(track, rng.fork(), RAIN[quality]));
   for (const part of animated) group.add(part.object);
+  void monorail;
 
   return {
     group,
     sky: { top: SKY.top, horizon: SKY.horizon, fog: SKY.fog, fogDensity: SKY.fogDensity },
     update(time: number, dt: number, camera: Camera): void {
+      // one clock for every shader, wrapped so it keeps its precision through a long session
+      shared.uTime.value = ((time % WRAP) + WRAP) % WRAP;
       for (let k = 0; k < animated.length; k++) animated[k]!.update(time, dt, camera);
-      for (let k = 0; k < signMaterials.length; k++) {
-        const pulse = PULSE[k]!;
-        // a slow swell with a short flicker now and then, as tired neon does
-        const flicker = Math.sin(time * 23 + pulse[2]) > 0.96 ? 0.55 : 1;
-        signMaterials[k]!.color.setScalar(
-          (1 - pulse[1] + pulse[1] * Math.sin(time * pulse[0] + pulse[2])) * flicker,
-        );
-      }
     },
     dispose(): void {
       group.traverse((o) => {

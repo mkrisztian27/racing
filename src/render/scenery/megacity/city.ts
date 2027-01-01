@@ -30,11 +30,18 @@ export const BODY = {
 
 export const SKY = { top: 0x04051a, horizon: 0x9a2d96, fog: 0x1a1245, fogDensity: 0.0026 };
 
+/** Low has no bloom: there the lights that matter get a halo card instead. */
+export function wantsHalo(city: City): boolean {
+  return city.quality === 'low';
+}
+
 /** A circle in plan that towers must keep out of (a set piece stands there). */
 export interface Keepout {
   x: number;
   z: number;
   r: number;
+  /** True when what stands there is low (a stand, a roof): the monorail may pass over it. */
+  low: boolean;
 }
 
 export interface Beacon {
@@ -53,6 +60,15 @@ export interface Roof {
   clearance: number;
 }
 
+export interface TowerTop {
+  x: number;
+  z: number;
+  half: number;
+  top: number;
+  roadY: number;
+  clearance: number;
+}
+
 /** A straight stream of flying traffic. Towers are kept below or out of it. */
 export interface Lane {
   /** The lane runs along x (axis 0) or z (axis 2) at this cross coordinate and height. */
@@ -61,6 +77,19 @@ export interface Lane {
   y: number;
   from: number;
   to: number;
+}
+
+export interface Orbit {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  /** Metres per second; negative runs the other way. */
+  speed: number;
+  /** Towers keep this far below and beside the circuit. */
+  room: number;
+  /** False for a route that only reserves air (the airship's). */
+  cars: boolean;
 }
 
 export interface City {
@@ -75,11 +104,23 @@ export interface City {
   flat: Batch;
   /** The far silhouette ring: textured, not fogged. */
   far: Batch;
-  /** Additive glyph signs in three groups that pulse out of step. */
-  signs: Batch[];
+  /** Additive glyph signs and holograms: one mesh, animated per sign by the shader. */
+  sign: Batch;
+  /** Soft additive light: halo cards, beams, steam, light pools. */
+  fx: Batch;
+  /** Bodies the vertex shader moves a long way (the monorail train): never culled. */
+  movers: Batch;
+  /** Tower roofs standing above the road: sky-bridges and rooftop extras are hung on these. */
+  tops: TowerTop[];
   beacons: Beacon[];
   roofs: Roof[];
   lanes: Lane[];
+  /** Circuits flying cars fly round a landmark, banking. */
+  orbits: Orbit[];
+  /** The airship's circle, reserved before the towers are planned. */
+  airship: Orbit | null;
+  /** Where the hero hologram swims: the top of the arcade tower. */
+  hero: { x: number; y: number; z: number } | null;
   keepouts: Keepout[];
   /** Crowd lights: x, y, z, r, g, b per point. */
   crowd: number[];
@@ -201,12 +242,13 @@ export function roadCrossing(track: TrackRuntime, p: V3, radius: number, minGap:
   return best;
 }
 
-export function keepout(city: City, p: V3, r: number): void {
-  city.keepouts.push({ x: p[0], z: p[2], r });
+export function keepout(city: City, p: V3, r: number, low = false): void {
+  city.keepouts.push({ x: p[0], z: p[2], r, low });
 }
 
-export function inKeepout(city: City, x: number, z: number, r: number): boolean {
-  for (const k of city.keepouts) if (Math.hypot(k.x - x, k.z - z) < k.r + r) return true;
+export function inKeepout(city: City, x: number, z: number, r: number, tallOnly = false): boolean {
+  for (const k of city.keepouts)
+    if (!(tallOnly && k.low) && Math.hypot(k.x - x, k.z - z) < k.r + r) return true;
   return false;
 }
 
@@ -222,11 +264,17 @@ export function glyphLine(
   letters: number,
   color: V3,
   group = -1,
+  mode = 0,
+  param = 0,
+  phase = -1,
 ): void {
   const n = Math.max(1, Math.min(GLYPH_CELLS, Math.round(letters)));
   const row = city.rng.int(GLYPH_ROWS);
   const first = city.rng.int(GLYPH_CELLS - n + 1);
-  const batch = city.signs[group < 0 ? city.rng.int(city.signs.length) : group % city.signs.length]!;
+  const batch = city.sign;
+  const before = batch.aux;
+  const shared = signPhase(city, group);
+  batch.aux = [phase >= 0 ? phase : shared, mode, param];
   const uv = [
     first / GLYPH_CELLS,
     row / GLYPH_CELLS,
@@ -243,6 +291,77 @@ export function glyphLine(
     undefined,
     uv,
   );
+  batch.aux = before;
+}
+
+/** Parts of one sign share a phase (same group): they flicker together. */
+function signPhase(city: City, group: number): number {
+  const roll = city.rng.next();
+  if (group < 0) return roll;
+  const x = (group + 1) * 0.6180339887;
+  return x - Math.floor(x);
+}
+
+/**
+ * A shader-drawn hologram picture on an upright panel (sign modes 5 to 8: eye, drink, arrows,
+ * backdrop). `flipU` mirrors it.
+ */
+export function pictogram(
+  city: City,
+  b: Basis,
+  width: number,
+  height: number,
+  mode: number,
+  color: V3,
+  group = -1,
+  flipU = false,
+): void {
+  const batch = city.sign;
+  batch.withAux([signPhase(city, group), mode, 0], () =>
+    batch.quad(
+      at(b, -width / 2, -height / 2, 0),
+      at(b, width / 2, -height / 2, 0),
+      at(b, width / 2, height / 2, 0),
+      at(b, -width / 2, height / 2, 0),
+      color,
+      true,
+      undefined,
+      flipU ? [1, 0, 0, 1] : [0, 0, 1, 1],
+    ),
+  );
+}
+
+/** A soft round halo that always faces the camera (for the lights that matter, mostly on Low). */
+export function halo(city: City, p: V3, size: number, color: V3, strength = 0.5): void {
+  city.fx.withAux([city.rng.next(), 0, size], () =>
+    city.fx.quad(p, p, p, p, [color[0] * strength, color[1] * strength, color[2] * strength], true),
+  );
+}
+
+/** A pool of light lying on a surface: `b` is its middle, the pool spans ±rx along r and ±rz along f. */
+export function lightPool(city: City, b: Basis, rx: number, rz: number, color: V3, strength = 0.3): void {
+  city.fx.withAux([city.rng.next(), 3, 0], () =>
+    city.fx.quad(
+      at(b, -rx, 0, -rz),
+      at(b, rx, 0, -rz),
+      at(b, rx, 0, rz),
+      at(b, -rx, 0, rz),
+      [color[0] * strength, color[1] * strength, color[2] * strength],
+      true,
+    ),
+  );
+}
+
+/** A beam of light from a0..a1 (its narrow end) widening to b0..b1: u runs across, v along. */
+export function beam(city: City, a0: V3, a1: V3, b1: V3, b0: V3, color: V3, strength = 0.25): void {
+  city.fx.withAux([city.rng.next(), 1, 0], () =>
+    city.fx.quad(a0, a1, b1, b0, [color[0] * strength, color[1] * strength, color[2] * strength], true),
+  );
+}
+
+/** A plume of steam rising from a point. */
+export function steam(city: City, p: V3, size: number, color: V3 = [0.16, 0.2, 0.34]): void {
+  city.fx.withAux([city.rng.next(), 2, size], () => city.fx.quad(p, p, p, p, color, true));
 }
 
 /** One cell of the glyph sheet (an icon or a fill) on an upright panel. `flipU` mirrors it. */
@@ -256,8 +375,13 @@ export function glyphCell(
   color: V3,
   group = -1,
   flipU = false,
+  mode = 0,
+  phase = -1,
 ): void {
-  const batch = city.signs[group < 0 ? city.rng.int(city.signs.length) : group % city.signs.length]!;
+  const batch = city.sign;
+  const before = batch.aux;
+  const shared = signPhase(city, group);
+  batch.aux = [phase >= 0 ? phase : shared, mode, 0];
   // fills are sampled well inside their cell so the neighbour never bleeds in
   const inset = row === FILL_ROW ? 0.02 : 0;
   const u0 = cell / GLYPH_CELLS + inset;
@@ -278,6 +402,7 @@ export function glyphCell(
     undefined,
     uv,
   );
+  batch.aux = before;
 }
 
 export function icon(
@@ -288,8 +413,10 @@ export function icon(
   color: V3,
   group = -1,
   flipU = false,
+  mode = 0,
+  phase = -1,
 ): void {
-  glyphCell(city, b, size, size, ICON_ROW, which, color, group, flipU);
+  glyphCell(city, b, size, size, ICON_ROW, which, color, group, flipU, mode, phase);
 }
 
 /** A neon picture frame around an upright panel (four thin bars, lying just proud of it). */
