@@ -404,7 +404,8 @@ describe('road context', () => {
       for (const one of [g, pads, body]) one.dispose();
     }
     // Halo Station and Glowmoss Canyon have stretches where a kart can fall off
-    expect(openVertices.orbital).toBeGreaterThan(150);
+    // (on Halo Station only the inside of the hull sweep is open since its outside got a rail)
+    expect(openVertices.orbital).toBeGreaterThan(60);
     expect(openVertices.alien).toBeGreaterThan(150);
   });
 });
