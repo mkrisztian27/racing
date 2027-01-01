@@ -61,26 +61,29 @@ function shelters(track: TrackRuntime): Box[] {
 
 export function buildRain(track: TrackRuntime, rng: Rng, streaks: number): Animated {
   const batch = new Batch();
-  const tint: V3 = [0.24, 0.34, 0.52];
+  const tint: V3 = [0.2, 0.3, 0.5];
   for (let k = 0; k < streaks; k++) {
     const angle = rng.next() * Math.PI * 2;
     const radius = Math.sqrt(NEAR * NEAR + rng.next() * (FAR * FAR - NEAR * NEAR));
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
     const y = rng.next() * HEIGHT;
-    const length = rng.range(1.4, 2.6);
+    const length = rng.range(1.6, 3.2) * (radius < 8 ? 1.3 : 1);
     // each streak is a sliver turned to face the middle, and wider the further out it falls
-    const w = 0.006 + radius * 0.0022;
+    const w = 0.005 + radius * 0.0016;
     const dx = -Math.sin(angle) * w;
     const dz = Math.cos(angle) * w;
+    // three depths of rain: the nearest streaks are the longest and the brightest (parallax)
+    const layer = radius < 8 ? 1.25 : radius < 14 ? 0.8 : 0.5;
+    const head: V3 = [tint[0] * layer, tint[1] * layer, tint[2] * layer];
     for (const oy of [y - HEIGHT, y]) {
-      batch.quad(
+      batch.gradientQuad(
         [x - dx, oy, z - dz],
         [x + dx, oy, z + dz],
         [x + dx + LEAN * length, oy + length, z + dz],
         [x - dx + LEAN * length, oy + length, z - dz],
-        tint,
-        true,
+        head,
+        [0, 0, 0],
       );
     }
   }
@@ -99,10 +102,27 @@ export function buildRain(track: TrackRuntime, rng: Rng, streaks: number): Anima
   // rain falls on the road too; it is far too thin to hide anything
   mesh.userData.ignoreRoadCheck = true;
   const boxes = shelters(track);
+  // the streaks lean against the way the camera travels: at speed the rain comes at you
+  mesh.matrixAutoUpdate = false;
+  let lastX = 0;
+  let lastZ = 0;
+  let leanX = 0;
+  let leanZ = 0;
+  let primed = false;
   return {
     object: mesh,
-    update(time, _dt, camera) {
+    update(time, dt, camera) {
       const { x, y, z } = camera.position;
+      if (primed && dt > 1e-4) {
+        const blend = Math.min(1, dt * 4);
+        const vx = Math.max(-40, Math.min(40, (x - lastX) / dt));
+        const vz = Math.max(-40, Math.min(40, (z - lastZ) / dt));
+        leanX += ((0.6 * vx) / SPEED - leanX) * blend;
+        leanZ += ((0.6 * vz) / SPEED - leanZ) * blend;
+      }
+      primed = true;
+      lastX = x;
+      lastZ = z;
       let dry = false;
       for (let k = 0; k < boxes.length; k++) {
         const b = boxes[k]!;
@@ -111,7 +131,10 @@ export function buildRain(track: TrackRuntime, rng: Rng, streaks: number): Anima
       mesh.visible = !dry;
       const fallen = time * SPEED;
       // the copies span [-HEIGHT, HEIGHT) round the origin: keep the camera within half a period of it
-      mesh.position.set(x, y + HEIGHT / 2 - (((fallen % HEIGHT) + HEIGHT) % HEIGHT), z);
+      const py = y + HEIGHT / 2 - (((fallen % HEIGHT) + HEIGHT) % HEIGHT);
+      // a shear: every metre of height slides the streak back along the camera's travel
+      mesh.matrix.set(1, leanX, 0, x - leanX * (y - py), 0, 1, 0, py, 0, leanZ, 1, z - leanZ * (y - py), 0, 0, 0, 1);
+      mesh.matrixWorldNeedsUpdate = true;
     },
   };
 }

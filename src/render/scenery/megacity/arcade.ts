@@ -3,22 +3,26 @@
  * it above 7 m or outside the walls), and the block of shopfronts the alley bends round.
  */
 import { EDGE_WALL } from '@/core/track';
-import { at, moved, scaled, turned, type V3 } from './batch';
+import { at, moved, roundRect, scaled, turned, type Basis, type V3 } from './batch';
 import {
   BODY,
   NEON,
   NEON_LIST,
   glyphCell,
   glyphLine,
+  halo,
   icon,
   keepout,
   makeNearRoad,
   nearestRoad,
   neonFrame,
   roadBasis,
+  steam,
   uprightBasis,
+  wantsHalo,
   type City,
 } from './city';
+import { koiProjector } from './transit';
 import { walls } from './skyline';
 import type { Place } from './street';
 import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_DIAMOND } from './textures';
@@ -71,9 +75,31 @@ export function arcadeAlley(city: City, ribbon: number): void {
   const rb = track.ribbons[ribbon]!;
   const spacing = 11 / (0.55 + 0.45 * city.density);
   let k = 0;
+  let previous: { b: Basis; dl: number; dr: number } | null = null;
+  // pipes run along the outside of both walls, clipped to the frames' posts
+  for (const side of [-1, 1] as const) {
+    let run: V3[] = [];
+    const flush = (): void => {
+      if (run.length > 1) {
+        flat.tube(run, 0.22, 5, BODY.light);
+        flat.tube(run.map((q) => [q[0], q[1] + 0.5, q[2]] as V3), 0.12, 4, side < 0 ? NEON.magenta : NEON.cyan, true);
+      }
+      run = [];
+    };
+    for (let s = 2; s < rb.length - 2; s += 4) {
+      const f = roadBasis(track, ribbon, s);
+      const q = at(f.b, side * ((side < 0 ? f.left : f.right) + 0.75), 3.3, 0);
+      if ((side < 0 ? f.edgeL : f.edgeR) !== EDGE_WALL || nearestRoad(track, q[0], q[2], probe).clearance < 0.45) flush();
+      else run.push(q);
+    }
+    flush();
+  }
   for (let s = spacing / 2; s < rb.length; s += spacing, k++) {
     const f = roadBasis(track, ribbon, s);
-    if (f.edgeL !== EDGE_WALL || f.edgeR !== EDGE_WALL) continue;
+    if (f.edgeL !== EDGE_WALL || f.edgeR !== EDGE_WALL) {
+      previous = null;
+      continue;
+    }
     const p: Place = { b: f.b, left: f.left, right: f.right };
     const dl = postSpot(city, p, -1, 0.8, 1.6);
     const dr = postSpot(city, p, 1, 0.8, 1.6);
@@ -92,15 +118,61 @@ export function arcadeAlley(city: City, ribbon: number): void {
       for (let j = 0; j < 3; j++)
         glyphLine(city, moved(blade, 0, (j - 1) * 1.5, 0), 1.2, 1.35, 1, colors[side < 0 ? 0 : 1]!, k);
     }
-    if (dl < 0 || dr < 0) continue;
+    // a food stall outside the wall wherever there is room for one: booth, awning, sign, steam
+    for (const side of [-1, 1] as const) {
+      if ((k + (side < 0 ? 0 : 1)) % 2 !== 0) continue;
+      const edge = side < 0 ? p.left : p.right;
+      const centre = at(b, side * (edge + 3), 0, 3.5);
+      if (nearestRoad(track, centre[0], centre[2], probe).clearance < 2.9) continue;
+      const stall: Basis = { o: centre, r: b.r, u: b.u, f: b.f };
+      const tint = colors[side < 0 ? 0 : 1]!;
+      flat.extrude(moved(stall, 0, -1.2, 0), roundRect(1.7, 1.9, 0.45, 1), 0, 3.9, BODY.steel, { grade: [0.5, 1.05] });
+      flat.extrude(moved(stall, 0, 2.7, 0), roundRect(2.5, 2.6, 0.5, 1), 0, 0.9, scaled(tint, 0.42), { taper: 0.62 });
+      flat.box(stall, -side * 1.75, -side * 1.95, 1.0, 1.25, -1.6, 1.6, tint, { neon: true });
+      flat.box(stall, -side * 1.72, -side * 1.8, 1.4, 2.5, -1.3, 1.3, [1.5, 1.2, 0.7], { neon: true });
+      glyphLine(city, turned(moved(stall, 0, 4.4, 0), (-side * Math.PI) / 2), 3.4, 1.3, 3, NEON.white, 200 + k, 2);
+      steam(city, at(stall, 0, 3.7, 0), 1.9, [0.2, 0.2, 0.3]);
+      if (wantsHalo(city)) halo(city, at(stall, -side * 1.9, 2, 0), 6, tint, 0.3);
+    }
+    if (dl < 0 || dr < 0) {
+      previous = null;
+      continue;
+    }
     flat.box(b, -dl, dr, 7.7, 8.25, -0.2, 0.2, BODY.steel);
     const lanterns = 5;
     for (let j = 0; j < lanterns; j++) {
       const d = -dl + ((dl + dr) * (j + 0.5)) / lanterns;
-      flat.box(b, d - 0.38, d + 0.38, 7.1, 7.7, -0.38, 0.38, j % 2 === 0 ? colors[0]! : colors[1]!, {
-        neon: true,
+      // paper lanterns: round, ribbed, swinging a little on the bar
+      flat.withAux([rng.next(), 12, 0.07], () => {
+        flat.ball(moved(b, d, 7.42, 0), 0.4, 6, 3, j % 2 === 0 ? colors[0]! : colors[1]!, { neon: true, flatten: 0.8 });
+        flat.box(b, d - 0.12, d + 0.12, 7.08, 7.16, -0.12, 0.12, BODY.dark);
       });
     }
+    // strings of small lanterns from the last frame to this one, sagging between them
+    if (previous) {
+      for (const third of [0.25, 0.75]) {
+        const a0 = at(previous.b, -previous.dl + (previous.dl + previous.dr) * third, 8.75, 0);
+        const a1 = at(b, -dl + (dl + dr) * third, 8.75, 0);
+        const cable: V3[] = [];
+        for (let j = 0; j <= 6; j++) {
+          const t = j / 6;
+          cable.push([
+            a0[0] + (a1[0] - a0[0]) * t,
+            a0[1] + (a1[1] - a0[1]) * t - Math.sin(Math.PI * t) * 0.55,
+            a0[2] + (a1[2] - a0[2]) * t,
+          ]);
+        }
+        flat.tube(cable, 0.05, 3, BODY.panel);
+        for (let j = 1; j < 6; j++) {
+          const q = cable[j]!;
+          const tint = NEON_LIST[(j + k) % 3]!;
+          flat.withAux([rng.next(), 12, 0.1], () =>
+            flat.ball({ o: [q[0], q[1] - 0.42, q[2]], r: b.r, u: b.u, f: b.f }, 0.26, 5, 2, tint, { neon: true, flatten: 1.25 }),
+          );
+        }
+      }
+    }
+    previous = { b, dl, dr };
     if (k % 2 === 0) {
       const panel = turned(moved(b, rng.range(-1, 1), 9.6, 0), Math.PI);
       flat.box(panel, -2.9, 2.9, -1.1, 1.1, -0.15, 0.15, BODY.panel);
@@ -169,13 +241,8 @@ export function arcadeCore(city: City, ribbon: number, s: number): void {
     neonFrame(flat, face, shaft * 2 - 0.8, 6, 0.3, NEON_LIST[k % 3]!);
     glyphLine(city, moved(face, 0, 0, 0.3), shaft * 1.7, 4.6, 2, NEON.white, k);
   }
-  city.beacons.push({
-    p: at(tower, 0, 53.5, 0),
-    color: NEON.red,
-    size: 2,
-    period: 1.8,
-    phase: 0.3,
-    duty: 0.5,
-  });
+  // the roof is the projector of the great hologram that swims round this tower
+  city.hero = { x: c[0], y: c[1] + 3.4 + 52, z: c[2] };
+  koiProjector(city, moved(tower, 0, 52, 0), shaft * 0.75);
   keepout(city, c, radius + 14);
 }

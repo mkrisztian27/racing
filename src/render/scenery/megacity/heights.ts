@@ -3,15 +3,19 @@
  * the arch over its lip, and free-standing hologram billboards.
  */
 import { SURF_GAP, SURF_TUNNEL, makeTrackPos } from '@/core/track';
-import { at, moved, scaled, turned, type Basis, type V3 } from './batch';
+import { at, moved, polygon, roundRect, scaled, turned, type Basis, type V3 } from './batch';
 import {
   BODY,
   NEON,
   NEON_LIST,
-  glyphCell,
+  beam,
   glyphLine,
+  halo,
   icon,
   keepout,
+  lightPool,
+  pictogram,
+  wantsHalo,
   roadBasis,
   uprightBasis,
   type City,
@@ -19,7 +23,7 @@ import {
 import { antenna, landingPad, tank, vent } from './rooftops';
 import { band, walls } from './skyline';
 import type { Place } from './street';
-import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_CHEVRON, ICON_CHEVRON_UP, ICON_RING } from './textures';
+import { ICON_ARROW_DOWN, ICON_CHEVRON, ICON_CHEVRON_UP, ICON_RING } from './textures';
 
 const TILE_W = 44;
 const TILE_H = 58;
@@ -83,6 +87,11 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
     flat.prism(b, radius + 0.3, radius + 0.3, h, h + 0.9, sides, NEON_LIST[k % 2]!, true, false);
   flat.prism(b, radius * 0.72 + 0.3, radius * 0.72 + 0.3, top - 2, top - 0.8, sides, NEON.amber, true, false);
 
+  // a crown of rings round the cap, each pulsing in turn
+  for (let k = 0; k < 3; k++)
+    flat.withAux([k / 3, 1, 0.5], () =>
+      flat.torus(b, radius * (0.6 - k * 0.14), 0.4, top + 1.5 + k * 2.2, sides, 4, k === 1 ? NEON.magenta : NEON.cyan, true),
+    );
   // brackets from the shaft to the inside edge of the ramp, every 24 m or so
   let highest = o[1];
   let roadRadius = radius + 12;
@@ -111,6 +120,15 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
       neon: true,
       skipTop: true,
       skipBottom: true,
+    });
+  }
+  // fins round the shaft above the ramp, each with a lit edge
+  const finFoot = highest - city.floorY + 9;
+  for (let k = 0; k < 8 && finFoot < shoulder - 6; k++) {
+    const fin = turned(b, (k / 8) * Math.PI * 2 + 0.2);
+    flat.box(fin, -0.5, 0.5, finFoot, shoulder + 4.5, radius - 0.4, radius + 2.6, BODY.steel);
+    flat.box(fin, -0.25, 0.25, finFoot + 1, shoulder + 4, radius + 2.6, radius + 2.9, k % 2 === 0 ? NEON.cyan : NEON.magenta, {
+      neon: true,
     });
   }
   // halos: two flat rings of light well above the top of the ramp, the wider one right over it
@@ -149,8 +167,18 @@ export function rooftopTower(
   const { track, flat, rng } = city;
   track.locateGlobal({ x: o[0], y: o[1], z: o[2] }, locate);
   const ribbon = locate.ribbon;
-  const mid = roadBasis(track, ribbon, locate.s);
-  const s0 = locate.s - length / 2;
+  // the roof reaches the very edge the karts land on, wherever the track now puts it: the gap is
+  // found from the road as built, not taken from the prop
+  let s0 = locate.s - length / 2;
+  const s1 = locate.s + length / 2;
+  if (role === 'landing')
+    for (let s = s0 + 8; s > s0 - 12; s -= 0.5)
+      if ((roadBasis(track, ribbon, s).surface & SURF_GAP) !== 0) {
+        s0 = s + 0.75;
+        break;
+      }
+  length = s1 - s0;
+  const mid = roadBasis(track, ribbon, (s0 + s1) / 2);
   let roofY = Infinity;
   for (let s = s0; s <= s0 + length; s += 2) roofY = Math.min(roofY, roadBasis(track, ribbon, s).b.o[1]);
   roofY -= 0.75;
@@ -223,12 +251,30 @@ export function rooftopTower(
     const near = mid.half + 5;
     const room = hx - near - 2;
     if (room < 3) continue;
-    const spot = (d: number, a: number): Basis => moved(top, side * (near + d * room), 0, a * (hz - 3));
+    const spot = (d: number, a: number): Basis => moved(top, side * (near + d * room * 0.6), 0, a * (hz - 3));
     tank(city, spot(rng.range(0.1, 0.4), rng.range(-0.8, -0.3)), 2.2, 3.4);
     vent(city, spot(rng.range(0.5, 0.9), rng.range(-0.2, 0.3)), 2.4, 1.8, 1.8);
     if (side < 0) antenna(city, spot(0.85, rng.range(0.5, 0.9)), 12);
     else landingPad(city, spot(0.55, 0.55), Math.min(room * 0.42, hz * 0.34));
     vent(city, spot(rng.range(0.1, 0.3), rng.range(0.6, 0.9)), 1.4, 1.4, 1.2);
+  }
+  if (role === 'takeoff') {
+    // a giant arrow board along each edge of the roof: three chevrons that chase toward the jump
+    for (const side of [-1, 1] as const) {
+      const lat = side * (hx - 1.4);
+      for (const a of [-5.5, 5.5]) flat.box(top, lat - 0.3, lat + 0.3, 0, 7, a - 0.3, a + 0.3, BODY.steel, { skipBottom: true });
+      const board: Basis = { o: at(top, lat, 9.6, 0), r: top.f, u: scaled(top.r, -side), f: top.u };
+      flat.extrude(board, roundRect(8, 3.1, 0.9, 2), -0.3, 0.3, BODY.panel, { capBottom: true, grade: [1, 1] });
+      for (let k = 0; k < 3; k++) {
+        const x = (k - 1) * 4.7;
+        flat.withAux([1 - k / 3, 1, 0.5], () => {
+          flat.extrude(board, [[x - 1.5, 2.3], [x, 2.3], [x + 1.9, 0], [x + 0.4, 0]], 0.3, 0.75, NEON.amber, { neon: true });
+          flat.extrude(board, [[x + 0.4, 0], [x + 1.9, 0], [x, -2.3], [x - 1.5, -2.3]], 0.3, 0.75, NEON.amber, { neon: true });
+        });
+      }
+      lightPool(city, moved(top, lat - side * 4, 0.1, 0), 5, 9, NEON.amber, 0.12);
+      if (wantsHalo(city)) halo(city, at(top, lat, 9.6, 0), 18, NEON.amber, 0.16);
+    }
   }
   // arrows on the wall the karts fly toward
   if (role === 'landing') {
@@ -236,7 +282,7 @@ export function rooftopTower(
     for (const d of [-9, 0, 9]) icon(city, moved(wall, d, 0, 0), 6.5, ICON_CHEVRON_UP, NEON.green, 0);
     glyphLine(city, moved(wall, 0, -7.5, 0), 22, 3.6, 5, NEON.white, 1);
   }
-  keepout(city, at(base, 0, 0, 0), Math.hypot(hx, hz) + 3);
+  keepout(city, at(base, 0, 0, 0), Math.hypot(hx, hz) + 3, true);
 }
 
 /** The arch over the lip of a jump: tall, hollow, all arrows. Its beam is 11 m above the road. */
@@ -263,41 +309,64 @@ export function jumpArch(city: City, p: Place): void {
 }
 
 /**
- * A free-standing hologram: lettering and scan lines hanging in the air over a projector on a
- * mast. The basis origin is the middle of the picture and +f is the way it faces.
+ * A free-standing hologram: a picture of scan lines hanging in the rain over a projector bar on a
+ * mast, with the cone of the projector's light under it. The basis origin is the middle of the
+ * picture and +f is the way it faces. Each one shows lettering with a ticker, or a picture that
+ * moves: an eye that blinks, a drink that fills, arrows that run.
  */
 export function hologramBillboard(city: City, b: Basis, width = 16, height = 8): void {
   const { flat, rng } = city;
   const color = NEON_LIST[rng.int(3)]!;
-  const group = rng.int(3);
-  const foot = at(b, 0, -height / 2 - 1.2, 0);
+  const group = 60 + rng.int(40);
+  const foot = at(b, 0, -height / 2 - 1.6, 0);
   const mast = uprightBasis(foot, b.f);
-  flat.box(mast, -0.7, 0.7, -(foot[1] - city.floorY), 0, -0.7, 0.7, BODY.steel, {
-    skipBottom: true,
-    skipTop: true,
-  });
-  flat.box(b, -width / 2, width / 2, -height / 2 - 1.2, -height / 2 - 0.5, -0.9, 0.9, BODY.dark);
-  flat.box(b, -width / 2, width / 2, -height / 2 - 0.5, -height / 2 - 0.25, -0.5, 0.5, color, { neon: true });
-  // a dark plate behind the picture: light alone cannot be read against a wall of lit windows
-  flat.box(b, -width / 2, width / 2, -height / 2, height / 2, -0.4, -0.2, BODY.panel);
-  glyphCell(city, b, width, height, FILL_ROW, FILL_SCAN, scaled(color, 0.16), group);
-  glyphLine(
+  const drop = foot[1] - city.floorY;
+  // mast: a tapered column with a collar, a yoke and the projector bar with its lenses
+  flat.extrude(moved(mast, 0, -drop, 0), polygon(1.5, 6), 0, drop - 1.2, BODY.steel, { taper: 0.55, grade: [0.3, 1] });
+  flat.extrude(moved(mast, 0, -4.2, 0), polygon(1.25, 6), 0, 0.6, color, { neon: true, capTop: false });
+  flat.extrude(moved(mast, 0, -1.4, 0), polygon(0.8, 6), 0, 1.2, BODY.light, { taper: 1.9 });
+  const bar: Basis = { o: at(b, -width / 2, -height / 2 - 1.1, 0), r: b.f, u: b.r, f: b.u };
+  flat.extrude(bar, roundRect(0.95, 0.55, 0.3, 2), 0, width, BODY.dark, { capBottom: true, grade: [1, 1] });
+  const lenses = 5;
+  for (let k = 0; k < lenses; k++)
+    flat.withAux([k / lenses, 3, 0], () =>
+      flat.ball(moved(b, (k - (lenses - 1) / 2) * (width / lenses), -height / 2 - 0.62, 0), 0.42, 6, 2, color, {
+        neon: true,
+        dome: true,
+      }),
+    );
+  // the cone of light from the bar up into the picture
+  const cone = scaled(color, 1 / 1.7);
+  beam(
     city,
-    moved(b, 0, height * 0.15, 0.1),
-    width * 0.84,
-    height * 0.46,
-    3 + rng.int(2),
-    NEON.white,
-    group,
+    at(b, -width * 0.42, -height / 2 - 0.5, 0.05),
+    at(b, width * 0.42, -height / 2 - 0.5, 0.05),
+    at(b, width * 0.52, height * 0.45, 0.05),
+    at(b, -width * 0.52, height * 0.45, 0.05),
+    cone,
+    0.2,
   );
-  glyphLine(city, moved(b, -width * 0.1, -height * 0.27, 0.1), width * 0.6, height * 0.17, 6, color, group);
-  icon(
-    city,
-    moved(b, width * 0.36, -height * 0.27, 0.1),
-    height * 0.24,
-    rng.pick([ICON_RING, ICON_ARROW_DOWN]),
-    NEON.amber,
-    group,
-  );
-  keepout(city, at(b, 0, 0, 0), width / 2 + 3);
+  pictogram(city, b, width, height, 8, scaled(color, 0.55), group);
+  const kind = rng.weighted([2, 1, 1, 1]);
+  if (kind === 0) {
+    glyphLine(city, moved(b, 0, height * 0.15, 0.1), width * 0.84, height * 0.46, 3 + rng.int(2), NEON.white, group, 4);
+    glyphLine(city, moved(b, -width * 0.1, -height * 0.27, 0.1), width * 0.6, height * 0.17, 6, color, group, 3, 0.7);
+    icon(
+      city,
+      moved(b, width * 0.36, -height * 0.27, 0.1),
+      height * 0.24,
+      rng.pick([ICON_RING, ICON_ARROW_DOWN]),
+      NEON.amber,
+      group,
+      false,
+      4,
+    );
+  } else {
+    const size = height * 0.86;
+    pictogram(city, moved(b, -width * 0.22, 0, 0.1), size, size, 4 + kind, NEON.white, group);
+    glyphLine(city, moved(b, width * 0.22, height * 0.16, 0.1), width * 0.44, height * 0.36, 2, color, group, 4);
+    glyphLine(city, moved(b, width * 0.22, -height * 0.22, 0.1), width * 0.44, height * 0.16, 4, NEON.amber, group, 3, 0.9);
+  }
+  if (wantsHalo(city)) halo(city, at(b, 0, 0, 0.3), width * 1.3, color, 0.16);
+  keepout(city, at(b, 0, 0, 0), width / 2 + 3, true);
 }

@@ -119,7 +119,7 @@ describe('megacity scenery', () => {
 
   // TODO(scenery): after the rooftop jump moved, a tower wall crosses the corridor at the underpass
   // entrance (near 213, 2, 50). Un-skip once tower placement re-checks itself against the road.
-  it.skip('has no wall, deck or beam passing through the driving corridor', () => {
+  it('has no wall, deck or beam passing through the driving corridor', () => {
     const scenery = buildMegacityScenery({ track, quality: 'high' });
     expect(surfaceIntrusions(track, scenery.group)).toEqual([]);
     scenery.dispose();
