@@ -167,13 +167,23 @@ export interface RoomAuthority {
   setProfile(playerId: string, patch: { name?: string; pilot?: PilotId }): void;
   setSettings(patch: Partial<RaceSettings>): void;
 
-  /** lobby/results/draft → loading. Builds the grid and every kart's setup for the next race. */
+  /**
+   * → 'loading'. Builds the grid and every kart's setup for the next race. Call it from the lobby
+   * (first or single race) and whenever advance() has just returned 'loading' (next cup race).
+   * A human's kart has `entrant` = that player's id.
+   */
   beginRace(seed: number): RaceSetup;
   /** loading → racing. */
   raceStarted(): void;
   /** racing → results. Awards cup points. */
   endRace(results: RaceResult[]): void;
-  /** results → draft | next race (returns a setup via beginRace by the caller) | podium | lobby. */
+  /**
+   * Moves on and returns the new phase:
+   *   results → 'lobby' (single race) | 'draft' (cup, more races to come) | 'podium' (cup finished)
+   *   draft (all picks made) → 'loading' — the caller must then call beginRace()
+   *   podium → 'lobby'
+   * In any other situation nothing changes and the current phase is returned.
+   */
   advance(nowMs: number): RoomPhase;
   /** A draft pick. Returns false if it is not that entrant's turn or the card is taken. */
   pick(entrantId: string, card: number): boolean;
