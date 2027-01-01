@@ -1,0 +1,164 @@
+/* HUD layouts other than the base (a laptop): big screens, touch devices, phones on their side and upright. */
+
+/* ---- large screens: a little bigger, to be read from further away ---- */
+
+@media (min-width: 1000px) and (min-height: 600px) {
+  .nd-hud {
+    --h-text: 17px;
+  }
+}
+
+/* ---- touch devices: the Pause button owns the top right corner ---- */
+
+@media (pointer: coarse) {
+  .nd-hud-map {
+    right: calc(max(24px, var(--safe-right, 0px) + 12px) + 44px + 10px);
+  }
+}
+
+/* ---- short landscape phones ---- */
+
+@media (max-height: 480px) {
+  .nd-hud {
+    --h-place: 50px;
+    --h-item: 52px;
+    --h-map: 88px;
+    --h-text: 13px;
+  }
+
+  .nd-hud-row {
+    gap: 10px;
+  }
+
+  .nd-hud-placebox {
+    gap: 4px;
+  }
+
+  .nd-hud-lap {
+    padding: 3px 8px 3px 6px;
+  }
+
+  .nd-hud-meter {
+    width: 190px;
+    bottom: var(--h-bottom);
+  }
+
+  .nd-hud-meter-bar {
+    height: 10px;
+  }
+
+  /* The feed must end before the alerts in the middle begin. */
+  .nd-hud-left {
+    max-width: min(38%, 270px);
+  }
+
+  .nd-hud-finish {
+    top: 4%;
+  }
+
+  /* Eight rows do not fit under the banner on a 340 px screen: two columns of four. */
+  .nd-hud.is-finished .nd-hud-standings {
+    top: 37%;
+    grid-template-columns: repeat(2, minmax(0, 210px));
+    grid-auto-flow: column;
+    grid-template-rows: repeat(4, auto);
+  }
+
+  .nd-hud.is-spectating:not(.is-finished) .nd-hud-standings {
+    grid-template-columns: minmax(0, 160px);
+    font-size: 0.82em;
+    gap: 2px;
+  }
+
+  .nd-hud.is-spectating:not(.is-finished) .nd-hud-standing {
+    padding: 2px 7px;
+  }
+}
+
+/* ---- upright phones ---- */
+
+@media (orientation: portrait) {
+  .nd-hud {
+    --h-place: 56px;
+    --h-item: 56px;
+    --h-map: 96px;
+    --h-text: 13px;
+  }
+
+  .nd-hud-left {
+    max-width: 62%;
+  }
+
+  /* The item slot goes under the place: beside it, it would run into the clock. */
+  .nd-hud-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nd-hud-itembox {
+    align-items: flex-start;
+    width: auto;
+  }
+
+  /* The map sits below the Pause button instead of beside it. */
+  .nd-hud-map {
+    right: var(--h-right);
+    top: calc(var(--h-top) + 54px);
+  }
+
+  /* The bottom belongs to the thumbs here, so the meter joins the clock. */
+  .nd-hud-meter {
+    top: calc(var(--h-top) + 34px);
+    bottom: auto;
+    width: 150px;
+    gap: 5px;
+  }
+
+  .nd-hud-meter-speed {
+    display: none;
+  }
+
+  .nd-hud-meter-bar {
+    height: 9px;
+  }
+
+  .nd-hud-pip {
+    width: 9px;
+    height: 9px;
+  }
+
+  .nd-hud-centre {
+    gap: 22px;
+  }
+
+  /* Below the feed and the map, in the last of the sky. */
+  .nd-hud-alerts {
+    top: 39%;
+  }
+
+  .nd-hud-finish {
+    top: 27%;
+  }
+
+  .nd-hud-finish-title {
+    font-size: 50px;
+  }
+
+  .nd-hud.is-finished .nd-hud-standings {
+    top: 43%;
+    grid-template-columns: minmax(0, 250px);
+  }
+
+  /* Below the clock's row, which spans the narrow screen. */
+  .nd-hud.is-spectating:not(.is-finished) .nd-hud-standings {
+    top: calc(var(--h-top) + 92px);
+    grid-template-columns: minmax(0, 150px);
+    font-size: 0.82em;
+  }
+}
+
+@media (orientation: portrait) and (pointer: fine) {
+  .nd-hud-map {
+    top: var(--h-top);
+  }
+}

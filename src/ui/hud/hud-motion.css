@@ -1,0 +1,188 @@
+/* HUD animations. The -a / -b pairs are identical: switching between them restarts one. */
+
+.nd-hud-place[data-pop='a'] {
+  animation: nd-hud-pop-a 0.35s ease-out;
+}
+.nd-hud-place[data-pop='b'] {
+  animation: nd-hud-pop-b 0.35s ease-out;
+}
+
+.nd-hud-item[data-pop='a'] {
+  animation: nd-hud-pop-a 0.4s ease-out;
+}
+.nd-hud-item[data-pop='b'] {
+  animation: nd-hud-pop-b 0.4s ease-out;
+}
+
+@keyframes nd-hud-pop-a {
+  0% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes nd-hud-pop-b {
+  0% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes nd-hud-count-a {
+  0% {
+    transform: translate(-50%, -50%) scale(1.9);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+  75% {
+    transform: translate(-50%, -50%) scale(0.96);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 0.35;
+  }
+}
+@keyframes nd-hud-count-b {
+  0% {
+    transform: translate(-50%, -50%) scale(1.9);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+  75% {
+    transform: translate(-50%, -50%) scale(0.96);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 0.35;
+  }
+}
+
+@keyframes nd-hud-name-a {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes nd-hud-name-b {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes nd-hud-feed {
+  0% {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  5% {
+    opacity: 1;
+    transform: none;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes nd-hud-banner {
+  0% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+  10% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes nd-hud-drop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes nd-hud-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes nd-hud-throb {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes nd-hud-shake {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+@keyframes nd-hud-roll {
+  0% {
+    transform: translateY(-38%);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(38%);
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-hud-wrongway,
+  .nd-hud-warning,
+  .nd-hud-host,
+  .nd-hud.is-rolling .nd-hud-item,
+  .nd-hud.is-rolling .nd-hud-item-icon {
+    animation: none;
+  }
+}

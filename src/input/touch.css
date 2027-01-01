@@ -1,0 +1,367 @@
+/* On-screen driving controls. Everything here is input: no scrolling, zooming, selecting or menus. */
+
+.nd-touch {
+  /* System gestures own the side edges and the bottom centre: controls keep clear of both. */
+  --t-left: max(24px, calc(var(--safe-left, 0px) + 12px));
+  --t-right: max(24px, calc(var(--safe-right, 0px) + 12px));
+  --t-bottom: max(20px, calc(var(--safe-bottom, 0px) + 12px));
+  --t-top: max(10px, var(--safe-top, 0px));
+  --t-drift: 104px;
+  --t-item: 76px;
+  --t-brake: 64px;
+  --t-arrow: 84px;
+  --tier-color: #ff4fd8;
+
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: none;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: var(--font, system-ui, sans-serif);
+}
+
+.nd-touch.is-on {
+  display: block;
+}
+
+.nd-touch[data-tier='1'] {
+  --tier-color: #35e6ff;
+}
+.nd-touch[data-tier='2'] {
+  --tier-color: #ffe14d;
+}
+.nd-touch[data-tier='3'] {
+  --tier-color: #ff4fd8;
+}
+
+.nd-touch-zone,
+.nd-tbtn,
+.nd-touch-tilt {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.nd-touch:not([data-scheme='pad']) .nd-touch-zone,
+.nd-touch:not([data-scheme='pad']) .nd-touch-slider {
+  display: none;
+}
+
+/* ---- steering slider: rests as a faint hint, then jumps under the thumb ---- */
+
+.nd-touch-slider {
+  position: absolute;
+  /* Resting place: lower left, clear of the edge. Script moves it under the thumb while steering. */
+  left: calc(var(--t-left) + 92px);
+  bottom: calc(var(--t-bottom) + 50px);
+  width: 0;
+  height: 0;
+  opacity: 0.4;
+  transition: opacity 0.15s;
+}
+
+.nd-touch-slider::before {
+  content: '';
+  position: absolute;
+  left: -92px;
+  top: -34px;
+  width: 184px;
+  height: 68px;
+  border-radius: 34px;
+  border: 2px solid rgba(53, 230, 255, 0.55);
+  background: rgba(7, 12, 36, 0.35);
+  box-shadow: inset 0 0 18px rgba(53, 230, 255, 0.18);
+}
+
+.nd-touch-slider.is-active {
+  left: 0;
+  top: 0;
+  bottom: auto;
+  opacity: 1;
+}
+
+.nd-touch-knob {
+  position: absolute;
+  left: -30px;
+  top: -30px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #06122a;
+  background: radial-gradient(circle at 35% 30%, #c9f8ff, #35e6ff 60%, #159ac4);
+  box-shadow:
+    0 0 16px rgba(53, 230, 255, 0.7),
+    0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.nd-touch-knob svg {
+  width: 22px;
+  height: 22px;
+  margin: 0 -2px;
+}
+
+/* ---- buttons ---- */
+
+.nd-tbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  background: rgba(7, 12, 36, 0.5);
+  border: 3px solid var(--btn-color);
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--btn-color) 55%, transparent),
+    inset 0 0 16px color-mix(in srgb, var(--btn-color) 30%, transparent);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  transition:
+    transform 0.06s,
+    background-color 0.06s;
+}
+
+/* A thumb that lands a little off still hits: the touch area is larger than the drawing. */
+.nd-tbtn::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+}
+
+.nd-tbtn.is-down {
+  transform: scale(0.93);
+  background: color-mix(in srgb, var(--btn-color) 55%, rgba(7, 12, 36, 0.6));
+}
+
+.nd-tbtn-drift {
+  --btn-color: var(--tier-color);
+  right: var(--t-right);
+  bottom: var(--t-bottom);
+  width: var(--t-drift);
+  height: var(--t-drift);
+  font-size: 19px;
+}
+
+/* Drift is the button hit most and hardest: its touch area runs into the corner. */
+.nd-tbtn-drift::after {
+  inset: -10px calc(-1 * var(--t-right)) calc(-1 * var(--t-bottom)) -10px;
+  border-radius: 40% 0 0 0;
+}
+
+.nd-touch:not([data-tier='0']) .nd-tbtn-drift {
+  box-shadow:
+    0 0 26px var(--tier-color),
+    inset 0 0 22px color-mix(in srgb, var(--tier-color) 55%, transparent);
+}
+
+.nd-tbtn-item {
+  --btn-color: var(--item-color, #ffb020);
+  right: calc(var(--t-right) + 20px);
+  bottom: calc(var(--t-bottom) + var(--t-drift) + 16px);
+  width: var(--t-item);
+  height: var(--t-item);
+}
+
+.nd-tbtn-item.is-empty {
+  --btn-color: rgba(200, 215, 255, 0.45);
+  box-shadow: none;
+}
+
+.nd-tbtn-item.is-empty::before {
+  content: 'ITEM';
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+.nd-tbtn-item.is-rolling::before {
+  content: '?';
+  font-size: 36px;
+  font-style: normal;
+  animation: nd-touch-roll 0.28s linear infinite;
+}
+
+.nd-tbtn-icon {
+  display: flex;
+  width: 70%;
+  height: 70%;
+}
+
+.nd-tbtn-item.is-empty .nd-tbtn-icon,
+.nd-tbtn-item.is-rolling .nd-tbtn-icon {
+  display: none;
+}
+
+.nd-tbtn-icon svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
+}
+
+.nd-tbtn-count {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-style: normal;
+  background: #0a0f2c;
+  border: 2px solid var(--btn-color);
+}
+
+.nd-tbtn-count:empty {
+  display: none;
+}
+
+.nd-tbtn-brake {
+  --btn-color: #ff5d73;
+  right: calc(var(--t-right) + var(--t-drift) + 18px);
+  bottom: var(--t-bottom);
+  width: var(--t-brake);
+  height: var(--t-brake);
+  font-size: 11px;
+}
+
+.nd-tbtn-accel {
+  --btn-color: #7dff6b;
+  display: none;
+  right: calc(var(--t-right) + var(--t-drift) + 14px);
+  bottom: calc(var(--t-bottom) + var(--t-brake) + 18px);
+  width: 72px;
+  height: 72px;
+  font-size: 18px;
+}
+
+.nd-touch.has-accel .nd-tbtn-accel {
+  display: flex;
+}
+
+.nd-tbtn-left,
+.nd-tbtn-right {
+  --btn-color: #35e6ff;
+  display: none;
+  bottom: calc(var(--t-bottom) + 6px);
+  width: var(--t-arrow);
+  height: var(--t-arrow);
+  border-radius: 26px;
+  color: #c9f8ff;
+}
+
+.nd-tbtn-left::after,
+.nd-tbtn-right::after {
+  border-radius: 30px;
+}
+
+.nd-tbtn-left {
+  left: var(--t-left);
+}
+
+.nd-tbtn-right {
+  left: calc(var(--t-left) + var(--t-arrow) + 18px);
+}
+
+.nd-tbtn-left svg,
+.nd-tbtn-right svg {
+  width: 46%;
+  height: 46%;
+}
+
+/* Arrows: the "buttons" scheme, and the tilt scheme until tilt readings arrive. */
+.nd-touch[data-scheme='buttons'] .nd-tbtn-left,
+.nd-touch[data-scheme='buttons'] .nd-tbtn-right,
+.nd-touch[data-scheme='tilt']:not(.tilt-on) .nd-tbtn-left,
+.nd-touch[data-scheme='tilt']:not(.tilt-on) .nd-tbtn-right {
+  display: flex;
+}
+
+.nd-tbtn-pause {
+  --btn-color: rgba(200, 215, 255, 0.55);
+  top: var(--t-top);
+  right: var(--t-right);
+  width: 44px;
+  height: 44px;
+  border-width: 2px;
+  box-shadow: none;
+  color: #dbe6ff;
+}
+
+.nd-tbtn-pause svg {
+  width: 50%;
+  height: 50%;
+}
+
+.nd-touch-tilt {
+  display: none;
+  left: var(--t-left);
+  bottom: calc(var(--t-bottom) + var(--t-arrow) + 22px);
+  padding: 10px 16px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #06122a;
+  background: #35e6ff;
+  box-shadow: 0 0 16px rgba(53, 230, 255, 0.6);
+}
+
+.nd-touch[data-scheme='tilt'].tilt-ask .nd-touch-tilt {
+  display: block;
+}
+
+@keyframes nd-touch-roll {
+  0% {
+    transform: translateY(-30%);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(30%);
+    opacity: 0.2;
+  }
+}
+
+/* Short landscape phones: slightly smaller, so Item clears the minimap. */
+@media (max-height: 360px) {
+  .nd-touch {
+    --t-drift: 96px;
+    --t-item: 70px;
+    --t-arrow: 76px;
+  }
+}
+
+/*
+ * Upright phones are narrow: beside Drift, Brake would sit on the bottom centre (the system's home
+ * gesture) and over the kart. The three buttons stack up the right-hand edge instead.
+ */
+@media (orientation: portrait) {
+  .nd-tbtn-brake {
+    right: calc(var(--t-right) + 26px);
+    bottom: calc(var(--t-bottom) + var(--t-drift) + var(--t-item) + 32px);
+  }
+
+  .nd-tbtn-accel {
+    bottom: calc(var(--t-bottom) + 60px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-tbtn,
+  .nd-touch-slider {
+    transition: none;
+  }
+  .nd-tbtn-item.is-rolling::before {
+    animation: none;
+  }
+}

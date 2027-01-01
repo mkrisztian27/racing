@@ -1,44 +1,130 @@
 /**
- * Input entry point. PLACEHOLDER: keyboard only. The real module (design §5.2 — keyboard, gamepad
- * and touch controls) replaces this file's body; keep the factory.
+ * Player input: keyboard, gamepad, touch and tilt, merged into one InputState per frame
+ * (design §5.2 and §18.2). The device-specific parts live in the files next to this one.
  */
 import type { InputState } from '@/core/input';
+import { neutralInput } from '@/core/input';
 import type { InputManager, InputOptions, TouchHudState } from '@/core/view';
+import { GamepadSource, type PadLike } from './gamepad';
+import { KeyboardState } from './keyboard';
+import { applyAutoAccel, strongest } from './merge';
+import { TiltSensor } from './tilt-sensor';
+import { createTouchControls } from './touch';
 
-export function createInput(_root: HTMLElement): InputManager {
-  const down = new Set<string>();
-  const onDown = (e: KeyboardEvent): void => {
-    down.add(e.code);
-    if (e.code === 'Escape') manager.onPause?.();
-  };
-  const onUp = (e: KeyboardEvent): void => {
-    down.delete(e.code);
-  };
-  const onBlur = (): void => down.clear();
-  window.addEventListener('keydown', onDown);
-  window.addEventListener('keyup', onUp);
-  window.addEventListener('blur', onBlur);
+/**
+ * True when fingers are the device's main way in. A laptop with a touch screen has a fine main
+ * pointer and stays a keyboard device; a phone with a paired mouse still reports a coarse one.
+ */
+export function detectTouch(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (window.matchMedia('(pointer: coarse)').matches) return true;
+  return navigator.maxTouchPoints > 0 && window.matchMedia('(hover: none)').matches;
+}
 
-  const has = (...codes: string[]): boolean => codes.some((c) => down.has(c));
-  const manager: InputManager = {
-    isTouch: false,
-    setOptions(_options: Partial<InputOptions>) {},
-    setRaceControlsVisible(_visible: boolean) {},
-    setTouchHud(_state: TouchHudState) {},
-    read(out: InputState, _dt: number): InputState {
-      out.steer = (has('ArrowRight', 'KeyD') ? 1 : 0) - (has('ArrowLeft', 'KeyA') ? 1 : 0);
-      out.throttle = has('ArrowUp', 'KeyW') ? 1 : 0;
-      out.brake = has('ArrowDown', 'KeyS') ? 1 : 0;
-      out.drift = has('ShiftLeft', 'ShiftRight', 'Space');
-      out.item = has('KeyE', 'Enter');
-      out.lookBack = has('KeyQ');
-      return out;
+/** Typing a name must not drive the kart. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.isContentEditable ||
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT'
+  );
+}
+
+function readGamepads(): readonly (PadLike | null)[] {
+  try {
+    return typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+  } catch {
+    return []; // blocked by a permissions policy (an embedding page)
+  }
+}
+
+export function createInput(root: HTMLElement): InputManager {
+  const isTouch = detectTouch();
+  const options: InputOptions = { autoAccel: isTouch, touchScheme: 'pad', steerAssist: false };
+  const keys = new KeyboardState();
+  const pads = new GamepadSource();
+  const tilt = new TiltSensor();
+  const touch = createTouchControls(root);
+  const fromKeys = neutralInput();
+  const listeners = new AbortController();
+  const on = { signal: listeners.signal };
+  let raceControls = false;
+
+  const firePause = (): void => manager.onPause?.();
+
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      // Shortcuts belong to the browser (Ctrl+W, Alt+Left, Cmd+R): never treat them as driving.
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+      const action = keys.press(event.code, event.key);
+      if (!action) return;
+      if (action === 'pause' && !event.repeat) firePause();
+      // During a race the keys are the game's: Space must not press a focused button, arrows must
+      // not scroll. In the menus they keep their normal meaning.
+      if (raceControls) event.preventDefault();
     },
+    on,
+  );
+  window.addEventListener('keyup', (event) => keys.release(event.code, event.key), on);
+  // No key-up arrives for keys let go while the window is elsewhere.
+  window.addEventListener('blur', () => keys.clear(), on);
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) keys.clear();
+    },
+    on,
+  );
+
+  function syncTouch(): void {
+    touch.setScheme(options.touchScheme);
+    touch.setAutoAccel(options.autoAccel);
+    const tilting = options.touchScheme === 'tilt' && raceControls && isTouch;
+    if (tilting) tilt.start();
+    else tilt.stop();
+    touch.setTilt({ active: tilt.active, needsPermission: tilting && tilt.needsPermission });
+    touch.setVisible(raceControls && isTouch);
+  }
+  tilt.onChange = syncTouch;
+  touch.onPause = firePause;
+  touch.onTiltRequest = () => void tilt.requestPermission();
+  syncTouch();
+
+  const manager: InputManager = {
+    isTouch,
     onPause: null,
+    setOptions(patch: Partial<InputOptions>) {
+      Object.assign(options, patch);
+      syncTouch();
+    },
+    setRaceControlsVisible(visible: boolean) {
+      raceControls = visible;
+      syncTouch();
+    },
+    setTouchHud(state: TouchHudState) {
+      touch.setHud(state);
+    },
+    read(out: InputState, dt: number): InputState {
+      keys.read(fromKeys, dt);
+      const pad = pads.poll(readGamepads(), firePause);
+      const fingers = touch.state;
+      out.steer = strongest(fromKeys.steer, pad.steer, fingers.steer(), tilt.steer);
+      out.throttle = Math.max(fromKeys.throttle, pad.throttle, fingers.isDown('accel') ? 1 : 0);
+      out.brake = Math.max(fromKeys.brake, pad.brake, fingers.isDown('brake') ? 1 : 0);
+      out.drift = fromKeys.drift || pad.drift || fingers.isDown('drift');
+      out.item = fromKeys.item || pad.item || fingers.isDown('item');
+      out.lookBack = fromKeys.lookBack;
+      return applyAutoAccel(out, options.autoAccel);
+    },
     dispose() {
-      window.removeEventListener('keydown', onDown);
-      window.removeEventListener('keyup', onUp);
-      window.removeEventListener('blur', onBlur);
+      listeners.abort();
+      tilt.onChange = null;
+      tilt.stop();
+      touch.dispose();
+      manager.onPause = null;
     },
   };
   return manager;
