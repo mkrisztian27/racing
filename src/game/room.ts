@@ -1,20 +1,50 @@
 /**
  * The rules behind a room: who sits where, race settings, building the grid, cup points and the
- * upgrade draft (design §5.1, §6.4, §6.8). Pure logic — no networking, no timers, no DOM.
- * PLACEHOLDER: single races only (no cup, no draft, no reconnect seats). The real authority
- * replaces the body; keep the exported names.
+ * upgrade draft (design §5.1, §6.4, §6.8, §9.5). Pure logic — no networking, no timers, no DOM,
+ * no Math.random. The host's session drives it and mirrors `state` to the guests.
+ *
+ * Two lists, on purpose:
+ *  - `state.players` are the devices in the room. Dropping out of the lobby removes a player;
+ *    dropping at any other time keeps the seat, marked disconnected, until the room is next in
+ *    the lobby.
+ *  - `state.cup.entrants` are the racers of a cup, fixed when the cup starts and kept in standings
+ *    order. A person's entrant has the player's id; it stays in the cup even if the player leaves
+ *    for good, and a computer driver then drives its kart.
+ * Every method tolerates being called at the wrong time or with nonsense: it changes nothing.
  */
-import { RANDOM_NAMES } from '@/core/catalog';
-import { MAX_PLAYERS, type LobbyPlayer, type LobbyState, type RaceSettings, type RoomAuthority, type RoomPhase } from '@/core/net';
-import type { KartSetup, RaceResult, RaceSetup } from '@/core/sim';
-import { MAX_KARTS, PILOT_IDS, type PilotId } from '@/core/types';
+import { cleanName } from '@/core/catalog';
+import type { CupState, LobbyPlayer, LobbyState, RaceSettings, RoomAuthority, RoomPhase } from '@/core/net';
+import type { RaceSetup } from '@/core/sim';
+import { CPU_LEVELS, SPEED_CLASSES, TRACK_IDS } from '@/core/types';
 import { getTrackDef } from '@/tracks';
+import { isLastRace, newCup, scoreRace } from './room/cup';
+import { isDraftDone, openDraft, settleDraft, takeCard, type DraftClock } from './room/draft';
+import { catchUpGrid, cpuCountFor, kartsFor, lineUp, openingGrid } from './room/grid';
+import { bySeat, freeSeat, isConnected, isPilot, isPlayerId, makePlayer, successionOf } from './room/players';
+import { cleanSeed, hashText, mixSeed } from './room/seed';
 
-/** Test and debug overrides (URL flags, design §7.4). */
+/** Test and debug overrides (URL flags, design §7.4) and the room's links to the outside. */
 export interface RoomOptions {
   laps?: number;
   /** Number of computer drivers, 0..7 (default: fill the grid when settings.fillCpu is on). */
   cpuCount?: number;
+  /**
+   * Seed for the random choices that do not belong to one race (draft boards, cards taken for
+   * someone, names for the nameless). Default: derived from the room code.
+   */
+  seed?: number;
+  /**
+   * The host clock in ms. pick() carries no time, so without this the next picker's timer starts
+   * from the time of the latest advance()/update() call (up to one update interval early).
+   */
+  now?: () => number;
+  /**
+   * Take over a room that is already running (host handover): start from this mirrored state
+   * instead of an empty lobby. Pass `raceId` too, so race numbers keep counting up.
+   */
+  resume?: LobbyState;
+  /** The number of the last race the room ran (with `resume`). */
+  raceId?: number;
 }
 
 export const DEFAULT_RACE_SETTINGS: RaceSettings = {
@@ -25,22 +55,105 @@ export const DEFAULT_RACE_SETTINGS: RaceSettings = {
   fillCpu: true,
 };
 
-export function createRoomAuthority(roomCode: string, settings: Partial<RaceSettings> = {}, options: RoomOptions = {}): RoomAuthority {
-  let raceId = 0;
-  let state: LobbyState = {
-    roomCode,
-    phase: 'lobby',
-    players: [],
-    settings: { ...DEFAULT_RACE_SETTINGS, ...settings },
-    cup: null,
-    succession: [],
-    generation: 0,
+/** `base` with the valid fields of `patch` applied; the same object if nothing changes. */
+function patchSettings(base: RaceSettings, patch: Partial<RaceSettings> | null | undefined): RaceSettings {
+  if (!patch || typeof patch !== 'object') return base;
+  const known = <T>(list: readonly T[], value: unknown, fallback: T): T =>
+    (list as readonly unknown[]).includes(value) ? (value as T) : fallback;
+  const next: RaceSettings = {
+    mode: known(['single', 'cup'] as const, patch.mode, base.mode),
+    track: known(TRACK_IDS, patch.track, base.track),
+    speed: known(SPEED_CLASSES, patch.speed, base.speed),
+    cpu: known(CPU_LEVELS, patch.cpu, base.cpu),
+    fillCpu: typeof patch.fillCpu === 'boolean' ? patch.fillCpu : base.fillCpu,
   };
-  const change = (patch: Partial<LobbyState>): void => {
-    state = { ...state, ...patch };
-    state.succession = state.players.filter((p) => p.connected).map((p) => p.id);
+  const same =
+    next.mode === base.mode &&
+    next.track === base.track &&
+    next.speed === base.speed &&
+    next.cpu === base.cpu &&
+    next.fillCpu === base.fillCpu;
+  return same ? base : next;
+}
+
+/** The part of the state that the phase transitions move. */
+type Stage = Pick<LobbyState, 'phase' | 'players' | 'cup'>;
+
+export function createRoomAuthority(
+  roomCode: string,
+  settings: Partial<RaceSettings> = {},
+  options: RoomOptions = {},
+): RoomAuthority {
+  const roomSeed = cleanSeed(options.seed ?? hashText(roomCode));
+  let raceId = Math.max(0, Math.floor(cleanSeed(options.raceId)));
+  /** Seed of the latest race: makes the draft after it differ from cup to cup. */
+  let raceSeed = 0;
+  let lastNow = 0;
+  let state: LobbyState = options.resume
+    ? { ...options.resume, roomCode, succession: successionOf(options.resume.players) }
+    : {
+        roomCode,
+        phase: 'lobby',
+        players: [],
+        settings: { ...patchSettings(DEFAULT_RACE_SETTINGS, settings) },
+        cup: null,
+        succession: [],
+        generation: 0,
+      };
+
+  /** The one place the state changes: a fresh object, announced once. */
+  const commit = (patch: Partial<LobbyState>): void => {
+    const players = patch.players ?? state.players;
+    state = { ...state, ...patch, succession: successionOf(players) };
     authority.onChange?.(state);
   };
+
+  const seen = (nowMs: number): number => {
+    if (Number.isFinite(nowMs)) lastNow = nowMs;
+    return lastNow;
+  };
+  const clock = (): number => seen(options.now ? options.now() : lastNow);
+
+  const draftClock = (cup: CupState, players: readonly LobbyPlayer[], now: number): DraftClock => ({
+    now,
+    seed: mixSeed(roomSeed, raceSeed, cup.raceIndex),
+    picksAlone: (entrant) => !entrant.human || !isConnected(players, entrant.id),
+  });
+
+  /** The cup after a change of players or of time during a draft; untouched outside a draft. */
+  const settled = (stage: Stage, now: number): CupState | null =>
+    stage.phase === 'draft' && stage.cup
+      ? settleDraft(stage.cup, draftClock(stage.cup, stage.players, now))
+      : stage.cup;
+
+  const toLobby = (stage: Stage): Stage => ({
+    phase: 'lobby',
+    players: stage.players.filter((p) => p.connected),
+    cup: null,
+  });
+
+  /** The transition advance() makes from `stage`, or `stage` itself when there is none. */
+  const moveOn = (stage: Stage, now: number): Stage => {
+    const { phase, cup } = stage;
+    if (phase === 'results') {
+      if (!cup) return toLobby(stage);
+      if (isLastRace(cup)) return { ...stage, phase: 'podium', cup: { ...cup, finished: true } };
+      const next = { ...cup, raceIndex: cup.raceIndex + 1 };
+      const draft: Stage = {
+        ...stage,
+        phase: 'draft',
+        cup: openDraft(next, draftClock(next, stage.players, now).seed, now),
+      };
+      return { ...draft, cup: settled(draft, now) };
+    }
+    if (phase === 'draft' && cup && isDraftDone(cup))
+      return { ...stage, phase: 'loading', cup: { ...cup, draft: null } };
+    if (phase === 'podium') return toLobby(stage);
+    return stage;
+  };
+
+  const settingsLocked = (): boolean =>
+    state.phase === 'loading' || state.phase === 'racing' || (state.cup !== null && !state.cup.finished);
 
   const authority: RoomAuthority = {
     get state() {
@@ -49,80 +162,138 @@ export function createRoomAuthority(roomCode: string, settings: Partial<RaceSett
     onChange: null,
 
     addPlayer(player) {
-      if (state.players.some((p) => p.id === player.id)) return 'ok';
-      if (state.players.length >= MAX_PLAYERS) return 'full';
-      let seat = 0;
-      while (state.players.some((p) => p.seat === seat)) seat++;
-      const entry: LobbyPlayer = { ...player, seat, connected: true };
-      change({ players: [...state.players, entry] });
+      if (!player || !isPlayerId(player.id)) return 'full';
+      if (state.players.some((p) => p.id === player.id)) {
+        authority.restorePlayer(player.id);
+        return 'ok';
+      }
+      const seat = freeSeat(state.players, state.cup, player.id);
+      if (seat < 0) return 'full';
+      commit({ players: bySeat([...state.players, makePlayer(player, seat, state.players, roomSeed)]) });
       return 'ok';
     },
+
     dropPlayer(playerId) {
-      change({ players: state.players.filter((p) => p.id !== playerId) });
+      const player = state.players.find((p) => p.id === playerId);
+      if (!player) return;
+      if (state.phase === 'lobby') return authority.removePlayer(playerId);
+      if (!player.connected) return;
+      const players = state.players.map((p) => (p === player ? { ...p, connected: false } : p));
+      commit({ players, cup: settled({ ...state, players }, clock()) });
     },
-    restorePlayer() {
-      return false;
+
+    restorePlayer(playerId) {
+      const player = state.players.find((p) => p.id === playerId);
+      if (!player) return false;
+      if (!player.connected)
+        commit({ players: state.players.map((p) => (p === player ? { ...p, connected: true } : p)) });
+      return true;
     },
+
     removePlayer(playerId) {
-      change({ players: state.players.filter((p) => p.id !== playerId) });
+      if (!state.players.some((p) => p.id === playerId)) return;
+      const players = state.players.filter((p) => p.id !== playerId);
+      commit({ players, cup: settled({ ...state, players }, clock()) });
     },
+
     setProfile(playerId, patch) {
-      change({ players: state.players.map((p) => (p.id === playerId ? { ...p, ...patch } : p)) });
+      const player = state.players.find((p) => p.id === playerId);
+      if (!player || !patch || typeof patch !== 'object') return;
+      const name = cleanName(patch.name) || player.name;
+      const pilot = isPilot(patch.pilot) ? patch.pilot : player.pilot;
+      if (name === player.name && pilot === player.pilot) return;
+      const cup = state.cup;
+      commit({
+        players: state.players.map((p) => (p === player ? { ...p, name, pilot } : p)),
+        // The racer in a running cup is the same person: the standings and the next grid follow.
+        cup: cup && {
+          ...cup,
+          entrants: cup.entrants.map((e) => (e.human && e.id === playerId ? { ...e, name, pilot } : e)),
+        },
+      });
     },
+
     setSettings(patch) {
-      change({ settings: { ...state.settings, ...patch } });
+      if (settingsLocked()) return;
+      const next = patchSettings(state.settings, patch);
+      if (next !== state.settings) commit({ settings: next });
     },
 
     beginRace(seed): RaceSetup {
-      raceId++;
-      const humans = state.players.slice(0, MAX_KARTS);
-      const room = MAX_KARTS - humans.length;
-      const cpuCount = Math.max(0, Math.min(room, options.cpuCount ?? (state.settings.fillCpu ? room : 0)));
-      const taken = new Set<PilotId>(humans.map((p) => p.pilot));
-      const spare = PILOT_IDS.filter((p) => !taken.has(p));
-      const freeSeats: number[] = [];
-      for (let s = 0; s < MAX_KARTS; s++) if (!humans.some((p) => p.seat === s)) freeSeats.push(s);
-      const karts: KartSetup[] = [];
-      // Computer drivers take the front of the grid; people start behind them.
-      for (let i = 0; i < cpuCount; i++) {
-        karts.push({
-          id: karts.length,
-          seat: freeSeats[i] ?? i,
-          name: RANDOM_NAMES[i % RANDOM_NAMES.length]!,
-          pilot: spare.length > 0 ? spare[i % spare.length]! : PILOT_IDS[i % PILOT_IDS.length]!,
-          human: false,
-          entrant: `cpu:${i}`,
-          upgrades: [],
-        });
+      const now = clock();
+      const raceSeedNow = cleanSeed(seed);
+      // Expected from the lobby or right after a draft. From anywhere else, do what advance()
+      // would have done first, so a caller that skips a step still gets a sensible race: a draft
+      // left open is finished with a card taken for everyone who had not picked.
+      let stage: Stage = state;
+      if (stage.phase === 'results') stage = moveOn(stage, now);
+      if (stage.phase === 'draft' && stage.cup) {
+        stage = moveOn(
+          { ...stage, cup: settleDraft(stage.cup, draftClock(stage.cup, stage.players, now), true) },
+          now,
+        );
       }
-      for (const p of humans) {
-        karts.push({ id: karts.length, seat: p.seat, name: p.name, pilot: p.pilot, human: true, entrant: p.id, upgrades: [] });
-      }
-      change({ phase: 'loading' });
-      return {
-        raceId,
-        trackId: state.settings.track,
-        laps: options.laps ?? getTrackDef(state.settings.track).laps,
-        speed: state.settings.speed,
-        cpu: state.settings.cpu,
-        seed,
-        karts,
+      if (stage.phase === 'podium') stage = moveOn(stage, now);
+
+      const { settings } = state;
+      const fresh = (): ReturnType<typeof lineUp> => {
+        const humans = stage.players.filter((p) => p.connected).length;
+        return lineUp(stage.players, cpuCountFor(humans, settings.fillCpu, options.cpuCount), raceSeedNow);
       };
+      let cup = stage.cup;
+      if (stage.phase === 'lobby') cup = settings.mode === 'cup' ? newCup(fresh()) : null;
+      // No cup outside the lobby means a single race is being run again (a restart).
+      const entrants = cup ? cup.entrants : fresh();
+      const grid = !cup || cup.raceIndex === 0 ? openingGrid(entrants, raceSeedNow) : catchUpGrid(entrants);
+      const trackId = (cup && cup.tracks[cup.raceIndex]) ?? settings.track;
+      const laps = options.laps ?? getTrackDef(trackId).laps;
+
+      raceId++;
+      raceSeed = raceSeedNow;
+      const setup: RaceSetup = {
+        raceId,
+        trackId,
+        laps,
+        speed: settings.speed,
+        cpu: settings.cpu,
+        seed: raceSeedNow,
+        karts: kartsFor(grid, stage.players),
+      };
+      commit({ phase: 'loading', players: stage.players, cup });
+      return setup;
     },
+
     raceStarted() {
-      if (state.phase === 'loading') change({ phase: 'racing' });
+      if (state.phase === 'loading') commit({ phase: 'racing' });
     },
-    endRace(_results: RaceResult[]) {
-      if (state.phase === 'racing' || state.phase === 'loading') change({ phase: 'results' });
+
+    endRace(results) {
+      // 'loading' too: a race can be called off before the countdown ends.
+      if (state.phase !== 'racing' && state.phase !== 'loading') return;
+      commit({ phase: 'results', cup: state.cup && scoreRace(state.cup, results) });
     },
-    advance(_nowMs): RoomPhase {
-      if (state.phase === 'results' || state.phase === 'podium' || state.phase === 'draft') change({ phase: 'lobby' });
+
+    advance(nowMs): RoomPhase {
+      const next = moveOn(state, seen(nowMs));
+      if (next !== state) commit(next);
       return state.phase;
     },
-    pick() {
-      return false;
+
+    pick(entrantId, card) {
+      const cup = state.cup;
+      const draft = cup?.draft;
+      if (state.phase !== 'draft' || !cup || !draft || draft.order[draft.turn] !== entrantId) return false;
+      const now = clock();
+      const taken = takeCard(cup, card, now);
+      if (!taken) return false;
+      commit({ cup: settled({ ...state, cup: taken }, now) });
+      return true;
     },
-    update() {},
+
+    update(nowMs) {
+      const cup = settled(state, seen(nowMs));
+      if (cup !== state.cup) commit({ cup });
+    },
   };
   return authority;
 }
