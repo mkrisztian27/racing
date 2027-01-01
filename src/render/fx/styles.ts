@@ -12,8 +12,8 @@ export const SPARK = style({
   shape: SHAPE.streak,
   life: 0.42,
   lifeVar: 0.4,
-  size0: 0.26,
-  size1: 0.05,
+  size0: 0.15,
+  size1: 0.04,
   drag: 1.6,
   gravity: 22,
   stretch: 0.06,
@@ -130,15 +130,31 @@ export const FLAME = style({
   gravity: -2,
   stretch: 0.035,
 });
-/** A strand of air curling past a kart in a slipstream. */
+/**
+ * A streak of air rushing past a kart in a slipstream: a hair of light two or three pixels wide and
+ * a couple of metres long (its speed times the stretch), faint, gone in a fifth of a second.
+ */
 export const WIND = style({
-  shape: SHAPE.streak,
-  life: 0.32,
+  shape: SHAPE.wisp,
+  life: 0.2,
   lifeVar: 0.2,
-  size0: 0.1,
-  size1: 0.03,
-  alpha: 0.8,
-  stretch: 0.11,
+  size0: 0.03,
+  size1: 0.02,
+  alpha: 0.35,
+  stretch: 0.2,
+});
+/** The same on the tier without a glow pass: fewer of them, so each is a little stronger. */
+export const WIND_LOW = style({ ...WIND, alpha: 0.5 });
+/** A spark shaken loose from a boost flame: small, soft, drawn out along its flight, quickly gone. */
+export const BOOST_SPARK = style({
+  shape: SHAPE.wisp,
+  life: 0.32,
+  lifeVar: 0.25,
+  size0: 0.12,
+  size1: 0.05,
+  drag: 1.2,
+  gravity: -2,
+  stretch: 0.022,
 });
 /** Rising sparkle inside a rescue beam or above a pickup. */
 export const SPARKLE = style({
@@ -174,6 +190,8 @@ export const PUFF = style({
   gravity: -1.2,
   swell: 1,
 });
+/** The same cloud at half the size: what a landing or a hit throws up right beside a kart. */
+export const PUFF_SMALL = style({ ...PUFF, size0: 0.22, size1: 0.6, life: 0.4 });
 /** A fat ring of light that snaps outward and is gone: the "pop" of a hit or a pickup. */
 export const RING_POP = style({
   shape: SHAPE.ring,

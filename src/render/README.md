@@ -117,8 +117,16 @@ the screen effects are tuned together around it:
 - **One owner for everything on a kart.** The model (`karts/`) draws what is part of the machine:
   one flame per nozzle (on a boost the longer boost flame takes the cruising flame's place), tail
   lamps, the shield bubble, the held item over the pilot. The effects layer (`fx/`) draws what
-  leaves the kart: drift sparks and marks, embers, rings on the road, bursts. Nothing is drawn by
-  both.
+  leaves the kart: drift sparks and marks, boost sparks and the flame's pool of light on the road,
+  slipstream and warp streaks, rings on the road, bursts. Nothing is drawn by both. Warp Drive adds
+  nothing to the model: thin streaks start behind its rear face, so the kart keeps its colours.
+- **Rivals never hide it.** `core/kartLayer.ts` thins out (screen-door discard, so it works on Low)
+  any rival whose middle is less than 3.6 m in front of the camera (15 % left at 2.2 m, gone under
+  0.9 m) and any nearer rival whose box overlaps the followed kart on the screen (25 % left); its
+  shadow and name tag fade with it. `KartVisual.setFade()` is the hook.
+- **The boost flame is hot on every tier.** The chase camera looks straight up the flame, so on
+  Medium and High a small bright heart sits in each nozzle and feeds the glow pass; the flame is
+  tilted 12° down to lay a streak on the road and swells for 0.15 s at ignition. Low keeps its halo.
 - **Nothing buries it.** Kart paint is held under the glow threshold (only neon strips and the
   heart of the boost flame feed the glow), the chain adds no glow of its own on a boost, effect
   sprites are capped at a fifth of their distance from the camera and stay a hair under the
@@ -152,10 +160,10 @@ the screen effects are tuned together around it:
 
 ## Camera modes
 
-`chase` (4.4 m back, 1.9 m up in the kart frame for a medium kart, 6 % nearer a light one and 15 %
+`chase` (4.2 m back, 1.9 m up in the kart frame for a medium kart, 6 % nearer a light one and 15 %
 farther from a heavy one (`chaseOffset`), looking at a point 8 m ahead and 0.35 m above the
 road: the player's kart fills about a fifth of a laptop's width and the horizon lies 40% down the
-picture; it follows the velocity, pulls back 0.8 m and widens the field of view 62→74 on a boost,
+picture; it follows the velocity, pulls back 0.45 m and widens the field of view 62→69 on a boost,
 shakes on hits unless `reducedMotion`; it stays at least 1.6 m above the road under it and 0.45 m
 inside a wall, fading that out as the kart leaves the ground, and swings round at most 3.4 rad/s),
 `lookBack`, `intro` (a 6 s flyover of the last half

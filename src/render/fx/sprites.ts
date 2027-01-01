@@ -56,6 +56,8 @@ export const SHAPE = {
   wall: 14,
   /** A curled paper streamer along a stretched quad. */
   ribbon: 15,
+  /** A hair of light along a stretched quad: soft across, fading to nothing at both ends. Wind, embers. */
+  wisp: 16,
 } as const;
 
 /** How a kind of particle looks and moves. Styles are constants: spawning never allocates. */
@@ -119,6 +121,7 @@ void main() {
   vec2 corner = position.xy;
   vec4 mv = viewMatrix * vec4(iPos, 1.0);
   vFlip = 1.0;
+  float keep = 1.0;
   // Nothing small fills the picture: a sprite is never wider than a share of its distance from
   // the camera (about a fifth of the screen height), so a burst on the player's own kart or a
   // spark flying past the lens stays a spark. Right at the lens it fades out instead.
@@ -137,6 +140,15 @@ void main() {
       // than a share of its distance. (Streaks drawn for one frame, flagged in w, keep their length.)
       float most = iParams.w > 0.5 ? cap * 8.0 : min(cap, width * 4.5);
       axis *= min(1.0, most / max(length(axis), 1e-4));
+    }
+    if (abs(iParams.y - 16.0) < 0.5) {
+      // A hair of light: two pixels wide at least however far away, never fat, and as long as it
+      // was thrown (within reason). It thins out before it reaches the speed bar along the bottom
+      // of the screen.
+      width = clamp(width, depth * 0.004, cap * 0.14);
+      axis *= min(1.0, cap * 5.0 / max(length(axis), 1e-4));
+      vec4 mid = projectionMatrix * mv;
+      keep = smoothstep(-0.8, -0.62, mid.y / max(mid.w, 1e-4));
     }
     vec3 side = cross(axis, mv.xyz);
     side /= max(length(side), 1e-5);
@@ -160,7 +172,7 @@ void main() {
     mv.xy += vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * size;
   }
   vUv = position.xy * 2.0;
-  vColor = vec4(iColor.rgb, iColor.a * nearFade);
+  vColor = vec4(iColor.rgb, iColor.a * nearFade * keep);
   vKind = iParams.yzw;
   gl_Position = projectionMatrix * mv;
 }
@@ -334,13 +346,18 @@ void main() {
     white = smoothstep(0.55, 0.05, t) * 0.75;
     tint = mix(tint, vec3(0.42, 0.14, 1.0), smoothstep(top - 0.42, top - 0.06, t));
     solid = 0.8;
-  } else {
+  } else if (shape < 15.5) {
     // Streamer: a ribbon curling about the quad's axis; the back of each curl is in shade.
     float ph = p.y * 5.0 + vKind.z;
     float x = abs(p.x - 0.55 * sin(ph));
     a = smoothstep(0.42, 0.36, x) * smoothstep(1.0, 0.92, abs(p.y));
     core = cos(ph) > 0.0 ? 0.0 : -0.5;
     white = cos(ph) > 0.6 ? 0.25 : 0.0;
+  } else {
+    // Wisp: light only, no body. Soft across, and it fades in and out along its length.
+    a = smoothstep(1.0, 0.25, abs(p.x)) * smoothstep(1.0, 0.3, abs(p.y));
+    core = smoothstep(0.5, 0.0, abs(p.x)) * 0.6;
+    solid = 0.0;
   }
   a *= vColor.a;
   float add = vKind.y;

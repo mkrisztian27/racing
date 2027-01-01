@@ -80,7 +80,7 @@ export interface ChassisLayout {
   engine: V3;
   /** Height of the floating item icon. */
   iconY: number;
-  /** Half the body width and length, for the shield bubble and the warp shell. */
+  /** Half the body width and length, for the shield bubble and the warp streaks. */
   halfWidth: number;
   halfLength: number;
   /** Centre of the steering yoke. */
@@ -373,9 +373,16 @@ function flames(g: GeoBuilder, c: KartColors, x: number, y: number, nozzleZ: num
   diamonds(0.66, hot, Bone.Flame, g.lod === 2 ? 3 : g.lod + 1);
   // The boost flame: the one thing on the kart that may feed the glow pass, and only along its
   // heart, so the glow is a streak behind the nozzle and never a ball round the kart.
-  plume(r * 0.84, 1.3, '#ff6a1c', 0.62, Bone.Boost, sides - 1);
-  if (g.lod > 0) plume(r * 0.4, 0.95, '#ffd27a', 0.5, Bone.Boost, sides - 2);
+  plume(r * 0.84, 1.3, '#ff6a1c', g.lod > 0 ? 1.2 : 0.62, Bone.Boost, sides - 1);
+  if (g.lod > 0) plume(r * 0.4, 0.95, '#ffd27a', 1.5, Bone.Boost, sides - 2);
   if (g.lod > 0) diamonds(1.3, '#ffe9a8', Bone.Boost, g.lod);
+  // The chase camera looks straight up the flame, whose walls are then edge-on and dim: a hot
+  // heart sits in the nozzle's mouth, orange at its rim and pale gold in the middle, bright enough
+  // to feed the glow pass and no wider than the nozzle. (Low has its halo ball instead.)
+  if (g.lod > 0) {
+g.gem(0.25, { color: '#ff6a1c', glow: 1.0, soft: true, at: [x, y, nozzleZ + 0.1], scale: [1, 1, 0.5], bone: Bone.Boost, mirror });
+    g.gem(0.15, { color: '#ffe9a8', glow: 1.7, soft: true, at: [x, y, nozzleZ + 0.12], scale: [1, 1, 0.5], bone: Bone.Boost, mirror });
+  }
   // Low has no glow pass: one soft ball of light on each flame, behind the nozzle ring so that it
   // does not bleach it. (halo() builds nothing on the other tiers.)
   g.halo(r * 1.4, { color: c.accent, glow: 0.15, at: [x, y, nozzleZ + 0.3], bone: Bone.Flame, mirror });

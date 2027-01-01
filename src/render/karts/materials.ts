@@ -61,7 +61,14 @@ varying vec4 vColor;
 varying float vGloss;
 varying vec3 vNormal;
 varying vec3 vToEye;
+uniform float uFade;
 void main() {
+  // A rival between the camera and the player's kart is thinned out pixel by pixel (no blending,
+  // so it costs nothing and works on the tier without buffers).
+  if (uFade < 0.999) {
+    float screen = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (screen >= uFade) discard;
+  }
   vec3 n = normalize(vNormal);
   vec3 v = normalize(vToEye);
   vec3 l = normalize(vec3(0.4, 0.78, 0.5));
@@ -106,6 +113,7 @@ varying vec3 vNormal;
 varying vec3 vToEye;
 varying vec3 vLocal;
 uniform float uTime;
+uniform float uFade;
 // Distance to the nearest edge of a honeycomb of unit cells: 0 on an edge, 0.5 in a cell's middle.
 float comb(vec2 p) {
   const vec2 s = vec2(1.0, 1.7320508);
@@ -143,7 +151,7 @@ void main() {
     // max(): rounding can push the dot product just past 1, and pow() of a negative number is undefined.
     k = 0.05 + 0.95 * pow(max(1.0 - facing, 0.0), 2.2);
   }
-  gl_FragColor = vec4(tint * k, alpha * k);
+  gl_FragColor = vec4(tint * k, alpha * k) * uFade;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #ifdef USE_FOG
@@ -168,7 +176,7 @@ export function createKartMaterials(): KartMaterials {
     name: 'kart-toon',
     vertexShader: VERTEX,
     fragmentShader: TOON_FRAGMENT,
-    uniforms: UniformsUtils.clone(UniformsLib.fog),
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uFade: { value: 1 } },
     fog: true,
     toneMapped: false,
   });
@@ -176,7 +184,7 @@ export function createKartMaterials(): KartMaterials {
     name: 'kart-glow',
     vertexShader: VERTEX,
     fragmentShader: GLOW_FRAGMENT,
-    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: { value: 0 } },
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: { value: 0 }, uFade: { value: 1 } },
     fog: true,
     toneMapped: false,
     transparent: true,

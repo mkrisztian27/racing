@@ -36,7 +36,7 @@ import {
 } from './palette';
 import { rand, randRange, randSigned } from './random';
 import { SHAPE } from './sprites';
-import { DRIFT_SPARK, EMBER, FLAME, PUFF, RING_POP, SKID, SPARKLE, TWINKLE, WIND } from './styles';
+import { BOOST_SPARK, DRIFT_SPARK, PUFF, RING_POP, SKID, SPARKLE, TWINKLE, WIND, WIND_LOW } from './styles';
 
 /** Where the effects attach on a kart: the published layout plus what the thrusters are. */
 interface Attach extends ChassisLayout {
@@ -93,6 +93,8 @@ const MAX_PER_FRAME = 4;
 const SHIELD_RGB = itemColor(Item.Shield);
 /** The halo colours of the item boxes on Low: the colours of their glass. */
 const BOX_HALO: readonly Rgb[] = [CYAN, MAGENTA];
+/** Slipstream air: a pale cyan (#7fe9ff). */
+const WIND_TINT: Rgb = { r: 0.212, g: 0.815, b: 1 };
 /** Metres between the hoops of the warp tunnel. */
 const HOOP_GAP = 7;
 
@@ -371,50 +373,76 @@ export class KartEffects {
     const warping = k.warpT > 0;
     const nozzles = L.nozzleX === 0 ? 1 : 2;
     if (k.boostT > 0 || warping) {
-      // The flame itself belongs to the kart model. What this layer adds is what leaves it: a few
-      // embers shaken loose behind the tip, small and in the boost's colour.
+      // The flame itself belongs to the kart model. What this layer adds is what leaves it: small
+      // soft sparks shaken loose behind the tip, and the flame's light lying on the road.
       const tint = warping ? MAGENTA : (this.boostColor[i] ?? ORANGE);
       const reach = 1.1 + 0.9 * clamp01((k.boostMul - 1) / 0.5);
-      for (let j = this.due(this.flameAcc, i, 14 * density, dt); j > 0; j--) {
+      const drop = Math.max(0.12, L.nozzle[1] - reach * 0.2);
+      for (let j = this.due(this.flameAcc, i, 26 * density, dt); j > 0; j--) {
         const side = nozzles === 1 ? 0 : rand() < 0.5 ? -1 : 1;
         sprites.spawn(
-          rand() < 0.6 ? FLAME : EMBER,
-          P.x - F.x * (L.nozzle[2] + reach) + R.x * L.nozzleX * side + U.x * L.nozzle[1],
-          P.y - F.y * (L.nozzle[2] + reach) + R.y * L.nozzleX * side + U.y * L.nozzle[1],
-          P.z - F.z * (L.nozzle[2] + reach) + R.z * L.nozzleX * side + U.z * L.nozzle[1],
-          k.vel.x * 0.7 - F.x * 4 + R.x * randSigned() * 0.7 + U.x * randSigned() * 0.7,
-          k.vel.y * 0.7 - F.y * 4 + R.y * randSigned() * 0.7 + U.y * randSigned() * 0.7,
-          k.vel.z * 0.7 - F.z * 4 + R.z * randSigned() * 0.7 + U.z * randSigned() * 0.7,
+          BOOST_SPARK,
+          P.x - F.x * (L.nozzle[2] + reach) + R.x * L.nozzleX * side + U.x * drop,
+          P.y - F.y * (L.nozzle[2] + reach) + R.y * L.nozzleX * side + U.y * drop,
+          P.z - F.z * (L.nozzle[2] + reach) + R.z * L.nozzleX * side + U.z * drop,
+          k.vel.x * 0.7 - F.x * 4 + R.x * randSigned() * 1.2 + U.x * randSigned() * 0.8,
+          k.vel.y * 0.7 - F.y * 4 + R.y * randSigned() * 1.2 + U.y * randSigned() * 0.8,
+          k.vel.z * 0.7 - F.z * 4 + R.z * randSigned() * 1.2 + U.z * randSigned() * 0.8,
           tint,
-          0.6,
+          randRange(0.7, 1.15),
+        );
+      }
+      // A soft pool of the flame's colour on the road under it, while the kart is near the road.
+      const h = k.at.h;
+      if (h > -0.5 && h < 1.5 && k.respawnT <= 0) {
+        const fade = clamp01(k.boostT / 0.25) * (1 - clamp01(h / 1.5));
+        const back = L.nozzle[2] + 0.9;
+        ctx.rings.ring(
+          P.x - F.x * back - U.x * Math.max(0, h),
+          P.y - F.y * back - U.y * Math.max(0, h),
+          P.z - F.z * back - U.z * Math.max(0, h),
+          U.x,
+          U.y,
+          U.z,
+          0.6 + 0.3 * nozzles,
+          0.1,
+          tint,
+          (warping ? 0.35 : 0.35 * fade),
+          0,
+          0,
+          -1,
         );
       }
     }
 
-    // Slipstream: a few thin strands of air that curl round the kart as they stream past it.
-    // Warp: the same, magenta and dense.
-    const slip = k.boostT > 0 ? 0 : clamp01(k.slipT / 1.2);
-    const windRate = warping ? 50 : slip > 0.05 ? 30 * slip : 0;
+    // Slipstream (the player's own kart only): hairs of air streaming past on either side of the
+    // kart, never across it. Warp: the same for every kart, magenta, longer and denser.
+    const slip = k.boostT > 0 || i !== this.local ? 0 : clamp01(k.slipT / 1.2);
+    const windRate = warping ? 50 : slip > 0.05 ? (ctx.budget.lowGlow ? 67 : 60) * slip : 0;
     if (windRate > 0 && !ctx.reducedMotion) {
-      const color = warping ? MAGENTA : CYAN;
-      const rush = warping ? 70 : 24;
+      const color = warping ? MAGENTA : WIND_TINT;
+      const style = ctx.budget.lowGlow ? WIND_LOW : WIND;
+      // World speed of the streak (its length is this times the style's stretch); the kart leaves
+      // it behind at its own speed on top.
+      const rush = warping ? 26 : 12;
       for (let j = this.due(this.windAcc, i, windRate * density, dt); j > 0; j--) {
-        const ang = rand() * 6.2832;
-        const radius = warping ? randRange(1.6, 3.4) : randRange(1.0, 1.5);
-        const ahead = randRange(1.5, warping ? 16 : 4);
-        const c = Math.cos(ang);
+        // Left or right of the kart, from road height to just over the pilot's head, and at least
+        // 0.9 m out from the centre line: nothing crosses the body or the nozzles.
+        const ang = randSigned() * 1.0;
+        const radius = warping ? randRange(1.9, 3.2) : randRange(1.8, 2.4);
+        const ahead = randRange(3, warping ? 14 : 7);
+        const c = Math.cos(ang) * (rand() < 0.5 ? -1 : 1);
         const s = Math.abs(Math.sin(ang));
-        const swirl = warping ? 0 : 5;
         sprites.spawn(
-          WIND,
-          P.x + F.x * ahead + R.x * c * radius + U.x * (s * radius + 0.3),
-          P.y + F.y * ahead + R.y * c * radius + U.y * (s * radius + 0.3),
-          P.z + F.z * ahead + R.z * c * radius + U.z * (s * radius + 0.3),
-          k.vel.x * 0.5 - F.x * rush + (U.x * c - R.x * s) * swirl,
-          k.vel.y * 0.5 - F.y * rush + (U.y * c - R.y * s) * swirl,
-          k.vel.z * 0.5 - F.z * rush + (U.z * c - R.z * s) * swirl,
+          style,
+          P.x + F.x * ahead + R.x * c * radius + U.x * (s * radius + 0.35),
+          P.y + F.y * ahead + R.y * c * radius + U.y * (s * radius + 0.35),
+          P.z + F.z * ahead + R.z * c * radius + U.z * (s * radius + 0.35),
+          -F.x * rush,
+          -F.y * rush,
+          -F.z * rush,
           color,
-          warping ? 1.6 : 1.5,
+          warping ? 1.3 : 1,
         );
       }
     }
@@ -426,22 +454,26 @@ export class KartEffects {
   private warpTunnel(ctx: FxContext, k: KartState, i: number): void {
     const sprites = ctx.sprites;
     const fade = clamp01(k.warpT / 0.4);
-    // Streaks off the four corners and the roof, as if the kart were smeared along its path.
-    const len = 7;
+    // Streaks off the rear corners and the roof, as if the kart were smeared along its path. They
+    // start BEHIND the kart's rear face and are thin, so the body keeps its own colours.
+    const L = layoutOf(k);
+    const len = 6;
+    const from = L.halfLength + 0.2;
     for (let j = 0; j < 5; j++) {
-      const sx = j === 4 ? 0 : j % 2 === 0 ? -0.7 : 0.7;
-      const sy = j === 4 ? 1.1 : j < 2 ? 0.3 : 0.8;
-      const flick = 0.75 + 0.25 * Math.sin(this.time * 37 + j * 2.1 + i);
+      const sx = j === 4 ? 0 : (j % 2 === 0 ? -1 : 1) * (L.halfWidth + 0.05);
+      const sy = j === 4 ? 1.25 : j < 2 ? 0.3 : 0.85;
+      const flick = ctx.reducedMotion ? 0.9 : 0.75 + 0.25 * Math.sin(this.time * 37 + j * 2.1 + i);
+      const l = len * flick;
       sprites.streak(
-        P.x - F.x * (0.6 + len * 0.5) + R.x * sx + U.x * sy,
-        P.y - F.y * (0.6 + len * 0.5) + R.y * sx + U.y * sy,
-        P.z - F.z * (0.6 + len * 0.5) + R.z * sx + U.z * sy,
-        F.x * len * flick,
-        F.y * len * flick,
-        F.z * len * flick,
-        j === 4 ? 0.5 : 0.34,
+        P.x - F.x * (from + l * 0.5) + R.x * sx + U.x * sy,
+        P.y - F.y * (from + l * 0.5) + R.y * sx + U.y * sy,
+        P.z - F.z * (from + l * 0.5) + R.z * sx + U.z * sy,
+        F.x * l,
+        F.y * l,
+        F.z * l,
+        j === 4 ? 0.25 : 0.2,
         j % 2 === 0 ? MAGENTA : CYAN,
-        0.85 * fade,
+        0.7 * fade,
       );
     }
     if (ctx.reducedMotion) return;

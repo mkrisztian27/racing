@@ -16,10 +16,15 @@ import { BASE_FOV, BOOST_FOV, verticalFovFor } from './fov';
  * The chase camera sits close and low: the player's kart fills about a fifth of a laptop's width
  * (it is what they look at all race) and the horizon lies about 40% down the picture.
  */
-export const CHASE_BACK = 4.4;
+export const CHASE_BACK = 4.2;
 export const CHASE_UP = 1.9;
-/** Extra distance behind the kart while a boost burns (the pull-back). */
-export const BOOST_PULL_BACK = 0.8;
+/**
+ * Extra distance behind the kart while a boost burns (the pull-back). Small: with the wider view
+ * of a boost on top, the kart keeps about three quarters of its size instead of two thirds.
+ */
+export const BOOST_PULL_BACK = 0.45;
+/** While a Warp Drive burns the view turns to look this far down the road, metres. */
+export const WARP_LOOK_AHEAD = 6;
 /**
  * The three chassis are not the same size: the camera stands a little nearer a light kart and a
  * little farther from (and higher over) a heavy one, so each fills about the same share of the
@@ -41,7 +46,7 @@ export const CHASE_LAG = 0.12;
 export const MAX_TURN_RATE = 3.4;
 /** The camera looks at a point this far ahead of the kart and this far above the road. */
 export const LOOK_AHEAD = 8;
-export const LOOK_UP = 0.35;
+export const LOOK_UP = 0.15;
 /** The chase camera keeps at least this far above the road under it (dips, the foot of a drop) … */
 export const MIN_CLEARANCE = 1.6;
 /** … and this far inside a wall, which may be the shell of a tunnel or of the glass tube. */
@@ -131,7 +136,7 @@ export class CameraRig {
     this.targetKart = index;
     this.clock += dt;
 
-    this.follow(kart, pose, dt);
+    this.follow(world, kart, pose, dt);
     const behind = this.mode === 'lookBack' ? -1 : 1;
     const size = CHASE_SIZE[PILOTS[kart.setup.pilot]?.weight] ?? 1;
     const back = CHASE_BACK * size + BOOST_PULL_BACK * this.boost;
@@ -220,7 +225,7 @@ export class CameraRig {
   }
 
   /** Smooths the heading and the up vector toward the kart. */
-  private follow(kart: KartState, pose: Pose, dt: number): void {
+  private follow(world: IWorld, kart: KartState, pose: Pose, dt: number): void {
     const up = this.tmp.set(pose.up.x, pose.up.y, pose.up.z);
     // follow where the kart is GOING when it is moving forward (drifts, spin-outs), else where it points
     this.want.set(pose.fwd.x, pose.fwd.y, pose.fwd.z);
@@ -230,6 +235,14 @@ export class CameraRig {
       this.pos2.set(v.x - up.x * along, v.y - up.y * along, v.z - up.z * along);
       const l = this.pos2.length();
       if (l > 1) this.want.lerp(this.pos2.multiplyScalar(1 / l), Math.min(1, (kart.speed - 4) / 6)).normalize();
+    }
+    // Warp Drive steers the kart for the player and throws it about: the view settles on the road
+    // ahead instead of on the kart's nose, so the player sees where they are being taken.
+    if (kart.warpT > 0 && kart.respawnT <= 0 && world.track.ribbons[kart.at.ribbon]) {
+      const f = world.track.frameAt(kart.at.ribbon, kart.at.s + WARP_LOOK_AHEAD, this.frame);
+      this.pos2.set(f.t.x, f.t.y, f.t.z);
+      this.pos2.addScaledVector(up, -this.pos2.dot(up));
+      if (this.pos2.lengthSq() > 0.01 && this.pos2.normalize().dot(this.want) > 0) this.want.copy(this.pos2);
     }
     if (this.snap) {
       this.dir.copy(this.want);

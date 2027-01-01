@@ -3,7 +3,7 @@
  * kart's state every frame.
  *
  * Draw calls: the solid body (1) and the glow parts (1) are always drawn; sparks or smoke (1), the
- * shield bubble (1), the item icon (1) and the carrier beam or the warp shell (1) only while they
+ * shield bubble (1), the item icon (1) and the carrier beam (1) only while they
  * show. Everything that moves inside the solid and glow meshes moves through bones, so moving
  * parts cost no extra draw calls; small parts that switch on and off (brake lamps, boost flame,
  * eyelids) are bones scaled to nothing.
@@ -18,6 +18,9 @@ import {
   Sphere,
   Vector3,
   type BufferGeometry,
+  type Material,
+  type Object3D,
+  type ShaderMaterial,
 } from 'three';
 import { PILOTS, SEAT_COLORS } from '@/core/catalog';
 import type { KartState } from '@/core/sim';
@@ -33,6 +36,10 @@ const TAU = Math.PI * 2;
 /** Speed at which the thruster flame is at full length, m/s (top speed of the Race class). */
 const FLAME_FULL_SPEED = 29;
 const LEAN_MAX = (12 * Math.PI) / 180;
+/** The boost flame points this far below straight back, radians (12 degrees). */
+const BOOST_FLAME_TILT = 0.21;
+/** Seconds the flame stays swollen after a boost lights. */
+const IGNITE_SECONDS = 0.15;
 /** Longest the boost flame stretches, as a multiple of its built length (1.3 m). */
 const BOOST_FLAME_MAX = 1.5;
 /** A bone scaled to exactly zero makes degenerate normals; this is small enough to vanish. */
@@ -76,7 +83,7 @@ export class KartRig {
     shards: number;
     shield: number;
     icon: number;
-    /** The carrier beam or the warp shell, whichever is bigger: only one shows at a time. */
+    /** The carrier beam. */
     state: number;
   };
 
@@ -90,7 +97,6 @@ export class KartRig {
   private readonly glow: SkinnedMesh;
   private readonly shield: Mesh;
   private readonly beamMesh: Mesh;
-  private readonly warpMesh: Mesh;
   private readonly icon: Mesh;
   private readonly shards: ShardPool;
   private readonly geometries: BufferGeometry[] = [];
@@ -112,6 +118,9 @@ export class KartRig {
   private beam = 0;
   private brake = 0;
   private boost = 0;
+  private wasBoosting = false;
+  private ignite = 0;
+  private fadeLevel = 1;
   private headYaw = 0;
   private twist = 0;
   private cheer = 0;
@@ -177,10 +186,6 @@ export class KartRig {
     this.beamMesh = new Mesh(this.shared.beam, this.shared.materials.glow);
     this.beamMesh.renderOrder = 2;
     this.beamMesh.visible = false;
-    this.warpMesh = new Mesh(this.shared.warp, this.shared.materials.glow);
-    this.warpMesh.position.set(0, 0.75, 0.1);
-    this.warpMesh.renderOrder = 3;
-    this.warpMesh.visible = false;
 
     this.icon = new Mesh(this.shared.icons.question, this.shared.materials.toon);
     this.icon.position.set(0, L.iconY, 0.1);
@@ -191,12 +196,32 @@ export class KartRig {
 
     const root = this.joints[Bone.Root];
     if (root) this.body.add(root);
-    this.body.add(this.solid, this.glow, this.shield, this.beamMesh, this.warpMesh);
+    this.body.add(this.solid, this.glow, this.shield, this.beamMesh);
     this.body.rotation.order = 'YXZ';
     // Raise first, then swing: the wave goes side to side whatever way the resting arm points.
     this.joint(Bone.Arm).rotation.order = 'ZXY';
     this.joint(Bone.ArmL).rotation.order = 'ZXY';
     this.object.add(this.body, this.shards.mesh, this.icon);
+    // Every kart shares the two materials, so a kart's own fade is handed to them just before
+    // each of its meshes is drawn and taken back straight after. Costs nothing at full strength.
+    const before = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, material: Material): void => {
+      if (this.fadeLevel >= 1) return;
+      const uniform = (material as ShaderMaterial).uniforms?.uFade;
+      if (!uniform) return;
+      uniform.value = this.fadeLevel;
+      (material as ShaderMaterial).uniformsNeedUpdate = true;
+    };
+    const after = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, material: Material): void => {
+      if (this.fadeLevel >= 1) return;
+      const uniform = (material as ShaderMaterial).uniforms?.uFade;
+      if (!uniform) return;
+      uniform.value = 1;
+      (material as ShaderMaterial).uniformsNeedUpdate = true;
+    };
+    for (const mesh of [this.solid, this.glow, this.shield, this.beamMesh, this.icon, this.shards.mesh] as Object3D[]) {
+      mesh.onBeforeRender = before as Object3D['onBeforeRender'];
+      mesh.onAfterRender = after as Object3D['onAfterRender'];
+    }
 
     this.triangles = {
       solid: solid.triangles,
@@ -279,6 +304,15 @@ export class KartRig {
     this.flinch = 1;
     // A raised shield takes the knock: it squashes and rings back.
     if (this.shieldPop > 0.5 && !this.reducedMotion) this.shieldVel -= 4.5;
+  }
+
+  /**
+   * How much of the kart is drawn: 1 all of it, less = thinned out pixel by pixel (its glow
+   * dimmed to match), 0 = not at all. For a rival that comes between the camera and the player.
+   */
+  setFade(level: number): void {
+    this.fadeLevel = level >= 0.995 ? 1 : Math.max(0, level);
+    this.object.visible = this.fadeLevel > 0.02;
   }
 
   /** A number in 0..1 from the kart's own little generator (blink timing). */
@@ -384,29 +418,31 @@ export class KartRig {
     // it (the two together, and the glow pass on top, used to bury the kart in a white ball).
     const ion = Math.max(HIDDEN, flameWidth * (1 - this.boost));
     this.joint(Bone.Flame).scale.set(ion, ion, Math.max(HIDDEN, flameLen * flicker * (1 - this.boost)));
-    const boostWidth = Math.max(HIDDEN, this.boost * (0.9 + 0.1 * flicker) * flutter);
+    // Ignition: the flame swells for a blink as the boost lights, then settles.
+    if (boosting && !this.wasBoosting && !calm) this.ignite = 1;
+    this.wasBoosting = boosting;
+    this.ignite = Math.max(0, this.ignite - dt / IGNITE_SECONDS);
+    const boostWidth = Math.max(HIDDEN, this.boost * (0.9 + 0.1 * flicker) * flutter * (1 + 0.6 * this.ignite));
     // The harder the boost, the longer the flame (0.8 to 1.5 of its built length: 1 to 2 m); it
     // is never wider than its nozzle, so the body, the pilot and the number stay in view.
     const boostLen = Math.max(
       HIDDEN,
       this.boost * Math.min(BOOST_FLAME_MAX, 0.8 + Math.max(0, k.boostMul - 1) * 1.4) * flicker,
     );
-    this.joint(Bone.Boost).scale.set(boostWidth, boostWidth, boostLen);
+    const boostJoint = this.joint(Bone.Boost);
+    boostJoint.scale.set(boostWidth, boostWidth, boostLen);
+    // Tilted down a little: seen from the chase camera the flame lays a streak on the road
+    // instead of pointing straight at the lens.
+    boostJoint.rotation.x = BOOST_FLAME_TILT;
     this.brake = damp(this.brake, braking ? 1 : 0, 25, dt);
     this.joint(Bone.Brake).scale.setScalar(Math.max(HIDDEN, this.brake));
-    // The carrier beam and the warp shell are drawn only while they show.
+    // The carrier beam is drawn only while it shows.
     const beamMesh = this.beamMesh;
     beamMesh.visible = this.beam > 0.02;
     if (beamMesh.visible) {
       const wide = L.halfWidth * 1.35 * this.beam;
       beamMesh.scale.set(wide, 1, wide);
       beamMesh.rotation.y = time * 1.5;
-    }
-    const warpMesh = this.warpMesh;
-    warpMesh.visible = this.warp > 0.02;
-    if (warpMesh.visible) {
-      const size = this.warp * (calm ? 1 : 1 + Math.sin(time * 31) * 0.04);
-      warpMesh.scale.set(L.halfWidth * 1.35 * size, 0.95 * size, L.halfLength * 1.5 * size);
     }
 
     // Shield bubble: pops open with a wobble, breathes, and flickers in its last second. It is a

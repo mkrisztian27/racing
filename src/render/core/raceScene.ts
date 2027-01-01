@@ -135,7 +135,7 @@ function* raceSceneSteps(o: RaceSceneOptions): Generator<void, SceneContent, voi
       effects.handleEvents(events, world, localKart);
     },
     update(alpha, dt, camera) {
-      karts.update(world, alpha, dt, camera);
+      karts.update(world, alpha, dt, camera, rig.targetKart >= 0 ? rig.targetKart : localKart);
       rig.update(camera, world, localKart, karts.poses, dt);
       // Light comes from the camera's "above", not from world +Y: upside-down in a loop or inside
       // the ring, karts and walls are lit exactly as they are on a flat street.

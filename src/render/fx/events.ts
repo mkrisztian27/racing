@@ -28,7 +28,7 @@ import {
   WHITE,
   itemColor,
 } from './palette';
-import { ARC, COLUMN, DUST, EMBER, PUFF, RING_POP, SMOKE, SPARKLE, SPRAY, STAR, TWINKLE } from './styles';
+import { ARC, BOOST_SPARK, COLUMN, DUST, EMBER, PUFF, PUFF_SMALL, SMOKE, SPARKLE, SPRAY, STAR, TWINKLE } from './styles';
 
 const frame = makeFrame();
 const trackPos = makeTrackPos();
@@ -85,9 +85,9 @@ export function handleEvent(
           : ev.kind === 'drift'
             ? 0.6 + 0.3 * ev.tier
             : 1;
-      // The kick: a small pop at the exhausts and a few fat sparks thrown back.
+      // The kick: a small pop at the exhausts and a handful of soft sparks thrown back.
       flash(ctx, at, k.up, 0.4 * big, color);
-      sparks(ctx, at, k.up, 4 * big, 11, color, back, 1.6, k.vel);
+      spray(ctx, BOOST_SPARK, at, k.up, 6 * big, 9, color, back, 1.6, k.vel);
       // No ring across the exhaust: from the chase camera it sat exactly on the kart's back.
       if (ev.kind === 'turbo') karts.takeTriple(ev.kart);
       if (ev.kind === 'trick' || ev.kind === 'start') spray(ctx, STAR, at, k.up, 4, 7, GOLD, k.up, 1, k.vel);
@@ -138,8 +138,10 @@ export function handleEvent(
       const k = world.karts[ev.kart];
       if (!k) return;
       const hard = Math.min(1, Math.max(0.25, ev.airTime / 1.2));
-      // A thick ring pressed into the road and six toon puffs pushed outward along it.
-      groundRing(ctx, PUFF, k.pos, k.up, 1.6 + 2.0 * hard, 6 / Math.max(ctx.budget.density, 0.45), 4 + 4 * hard, ctx.dust, ctx.dust);
+      // A thin ring running out along the road and five small toon puffs pushed outward with it;
+      // for the player's own kart none toward the camera, where they would hide the kart.
+      if (ev.kart === localKart) behind(k, 0, 0);
+      groundRing(ctx, PUFF_SMALL, k.pos, k.up, Math.min(3.5, 1.6 + 2.0 * hard), 5 / Math.max(ctx.budget.density, 0.45), 3 + 3 * hard, ctx.dust, ctx.dust, ev.kart === localKart ? back : null);
       return;
     }
     case 'wallHit': {
@@ -289,8 +291,11 @@ export function handleEvent(
       // them says what hit you.
       // Kept small and in colour: the victim, often the player, must stay in view through it.
       spray(ctx, STAR, at, k.up, 5, 7, GOLD, k.up, 1, k.vel, 0.8);
-      ctx.sprites.setUp(k.up.x, k.up.y, k.up.z);
-      ctx.sprites.spawn(RING_POP, at.x, at.y, at.z, k.vel.x, k.vel.y, k.vel.z, color, 0.55);
+      // One thin ring in the attacker's colour running out along the road (it lies under the
+      // karts, never across them). What arrives with a blast of its own brings its own ring.
+      if (ev.by === 'warp' || ev.by === 'hazard' || ev.by === 'pulse') {
+        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.5, 3.5, 0.14, 0.06, 0.35, color, 0.9);
+      }
       if (ev.by === 'bolt' || ev.by === 'pulse') {
         spray(ctx, ARC, at, k.up, 6, 13, color, k.up, 0.5, k.vel);
         spray(ctx, ARC, at, k.up, 2, 10, ICE, k.up, 0.5, k.vel);
@@ -302,10 +307,10 @@ export function handleEvent(
         spray(ctx, TWINKLE, at, k.up, 4, 8, color, k.up, 0.5, k.vel);
       } else if (ev.by === 'hazard') {
         sparks(ctx, at, k.up, 7, 10, color, k.up, 0.6, k.vel);
-        spray(ctx, PUFF, at, k.up, 3, 3, ctx.dust, k.up, 1, k.vel);
+        spray(ctx, PUFF_SMALL, at, k.up, 5, 3, ctx.dust, k.up, 1, k.vel);
       } else {
         sparks(ctx, at, k.up, 7, 10, color, k.up, 0.6, k.vel);
-        spray(ctx, PUFF, at, k.up, 3, 2.5, SMOKE_RGB, k.up, 1, k.vel);
+        spray(ctx, PUFF_SMALL, at, k.up, 5, 2.5, SMOKE_RGB, k.up, 1, k.vel);
       }
       return;
     }

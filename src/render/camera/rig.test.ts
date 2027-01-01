@@ -48,7 +48,7 @@ describe('field of view', () => {
 });
 
 describe('CameraRig', () => {
-  it('chases from behind and above in the kart frame (4.4 m and 1.9 m for a medium kart), with the kart up as camera up', () => {
+  it('chases from behind and above in the kart frame (4.2 m and 1.9 m for a medium kart), with the kart up as camera up', () => {
     const world = makeWorld();
     const k = world.karts[0]!;
     put(k, [10, 5, -20], [1, 0, 0], [0, 0, 1]); // driving along +X on a wall whose "up" is +Z
@@ -103,7 +103,7 @@ describe('CameraRig', () => {
     expect(camera.getWorldDirection(new Vector3()).z).toBeGreaterThan(0.9);
   });
 
-  it('widens the field of view from 62 to 74 while boosting', () => {
+  it('widens the field of view from 62 to 69 while boosting', () => {
     const world = makeWorld();
     const k = world.karts[0]!;
     const camera = new PerspectiveCamera(70, 16 / 9, 0.3, 2000);
@@ -140,8 +140,9 @@ describe('CameraRig', () => {
     const { at } = framed(1280, 720);
     // the tail of a kart: 1.6 m wide, 1.1 m behind the kart's centre
     const share = (at(0.8, 0.5, 1.1).x - at(-0.8, 0.5, 1.1).x) / 2;
-    expect(share).toBeGreaterThan(0.18);
-    expect(share).toBeLessThan(0.22);
+    // (the widest box a kart could fill; the bodies as drawn are a little narrower than that)
+    expect(share).toBeGreaterThan(0.19);
+    expect(share).toBeLessThan(0.235);
     // the road far ahead: the horizon, as a share of the screen height from the top
     const horizon = (1 - at(0, 0, -5000).y) / 2;
     expect(horizon).toBeGreaterThan(0.36);
@@ -172,7 +173,8 @@ describe('CameraRig', () => {
     expect(boost.camera.position.z).toBeCloseTo(MEDIUM_BACK + BOOST_PULL_BACK, 2);
     const width = (f: typeof rest): number => f.at(0.8, 0.5, 1.1).x - f.at(-0.8, 0.5, 1.1).x;
     expect(width(boost)).toBeLessThan(width(rest));
-    expect(width(boost)).toBeGreaterThan(width(rest) * 0.6);
+    // it keeps about three quarters of its width: a boost must not shrink the hero by a third
+    expect(width(boost)).toBeGreaterThan(width(rest) * 0.72);
   });
 
   it('shakes on a hit, and not at all with reduced motion', () => {

@@ -63,7 +63,7 @@ describe('kart visuals', () => {
     ['high', 6000],
   ];
   // What can show on top of that for a while: sparks or smoke, the shield bubble, the item icon,
-  // the carrier beam or the warp shell.
+  // the carrier beam.
   const EXTRAS = 800;
 
   for (const [quality, budget] of budgets) {
@@ -80,7 +80,7 @@ describe('kart visuals', () => {
         expect(t.solid + t.glow, pilot).toBeLessThanOrEqual(budget);
         const extras = t.shards + t.shield + t.icon + (t.state ?? 0);
         expect(extras, pilot).toBeLessThanOrEqual(EXTRAS);
-        // What the report says must be what the meshes hold (the beam and the warp shell are both held).
+        // What the report says must be what the meshes hold (the beam is held even while hidden).
         const held = all.reduce((sum, m) => sum + trianglesOf(m), 0);
         expect(held).toBeLessThanOrEqual(t.solid + t.glow + extras + (t.state ?? 0));
         visual.update(sampleKartState(3, pilot, 3), 1 / 60, 0);
@@ -200,13 +200,18 @@ describe('kart visuals', () => {
     busy(k);
     for (let i = 0; i < 30; i++) visual.update(k, 1 / 60, i / 60);
     expect(visibleMeshes(visual.object)).toHaveLength(4);
-    // The warp shell is one more while it shows, and goes again; so does the carrier beam.
+    // Warp Drive adds nothing to the model: its streaks and hoops belong to the effects layer,
+    // and the kart keeps its own colours through it.
     k.warpT = 2;
     for (let i = 0; i < 30; i++) visual.update(k, 1 / 60, 1 + i / 60);
-    expect(visibleMeshes(visual.object)).toHaveLength(5);
-    k.warpT = 0;
-    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, 2 + i / 60);
     expect(visibleMeshes(visual.object)).toHaveLength(4);
+    // A rival in the way is thinned out, and hidden outright at nothing.
+    visual.setFade?.(0.25);
+    expect(visual.object.visible).toBe(true);
+    visual.setFade?.(0);
+    expect(visual.object.visible).toBe(false);
+    visual.setFade?.(1);
+    expect(visual.object.visible).toBe(true);
     visual.dispose();
   });
 

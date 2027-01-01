@@ -15,7 +15,7 @@
  * seat's number, and something on the back of each pilot.
  *
  * Cost per kart: 2 draw calls always (solid body, glow parts) and up to 4 more while they show
- * (stall smoke, shield bubble, item icon, carrier beam or warp shell). All karts share two materials. Light is baked into
+ * (stall smoke, shield bubble, item icon, carrier beam). All karts share two materials. Light is baked into
  * the vertex colours (gradient, undersides, contact shadow), so the models read as solid under the
  * shared cartoon shader whatever the scene's lights do.
  */
@@ -43,10 +43,15 @@ export interface KartVisual {
    * shut for a moment). Hits need no cue; the pilot reads them from the kart's state.
    */
   react?(cue: 'targeted'): void;
+  /**
+   * How much of the kart is drawn: 1 = all of it, less = thinned out pixel by pixel, 0 = hidden.
+   * The race uses it for a rival that comes between the chase camera and the player's kart.
+   */
+  setFade?(level: number): void;
   dispose(): void;
   /**
    * Triangles per draw call. `solid` and `glow` are always drawn; the rest only count while they
-   * show (`state` is the carrier beam or the warp shell).
+   * show (`state` is the carrier beam).
    */
   readonly triangles?: {
     solid: number;
