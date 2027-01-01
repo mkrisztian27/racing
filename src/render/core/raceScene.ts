@@ -51,7 +51,7 @@ interface SkyLook {
 
 export const SKY_LOOKS: Record<ThemeId, SkyLook> = {
   // The scenery has its own ringed planet, searchlight pairs and real towers all the way out.
-  megacity: { leaveOut: ['moons', 'beams', 'skyline', 'ground'], brightness: 1, fogScale: 1, reflect: { top: 0x0d1346, horizon: 0x6a2a8c } },
+  megacity: { leaveOut: ['moons', 'beams', 'skyline', 'ground'], brightness: 1, fogScale: 0.85, reflect: { top: 0x0d1346, horizon: 0x6a2a8c } },
   // The scenery has the sun, the planet and the moon; the painting is nebulae, galaxy and stars.
   orbital: { leaveOut: ['sun'], brightness: 1, fogScale: 1, reflect: { top: 0x050818, horizon: 0x0c1836 } },
   // The scenery has the ringed planet, spores and the terrain out to the hills.

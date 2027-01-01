@@ -249,7 +249,9 @@ async function start(): Promise<void> {
     window.__rp.frames++;
     if (window.__rp.frames % 10 === 0 && readout.style.display !== 'none') {
       const st = renderer.stats();
-      readout.textContent = `${trackName}/${def.theme} ${st.quality} x${st.resolutionScale.toFixed(2)}  ${st.drawCalls} calls  ${(st.triangles / 1000).toFixed(1)}k tris  ${st.fps.toFixed(0)} fps  t=${world.time.toFixed(1)}`;
+      const post = rendererPost(renderer);
+      const effects = post ? `${post.passes} passes${post.chain ? (post.hdr ? ' hdr' : ' 8-bit') : ''}` : 'no effects';
+      readout.textContent = `${trackName}/${def.theme} ${st.quality} x${st.resolutionScale.toFixed(2)}  ${st.drawCalls} calls  ${effects}  ${(st.triangles / 1000).toFixed(1)}k tris  ${st.fps.toFixed(0)} fps  t=${world.time.toFixed(1)}`;
     }
     requestAnimationFrame(frame);
   };

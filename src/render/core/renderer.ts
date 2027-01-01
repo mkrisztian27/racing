@@ -183,7 +183,11 @@ export class NebulaRenderer implements GameRenderer {
       return;
     }
     const state = this.postState;
-    const kart = this.race?.world.karts[this.race.localKart];
+    // Boost blur, speed and warp belong to the kart the camera rides behind. The flyover before
+    // the start and the orbit behind the results look at the scene from outside: no motion there.
+    const rig = content.rig;
+    const riding = rig !== null && (rig.mode === 'chase' || rig.mode === 'lookBack' || rig.mode === 'spectate');
+    const kart = riding && this.race ? this.race.world.karts[rig.mode === 'spectate' ? rig.targetKart : this.race.localKart] : undefined;
     state.boost = kart && kart.boostT > 0 ? 1 : 0;
     state.warp = kart && kart.warpT > 0 ? 1 : 0;
     state.speed = kart ? Math.min(1, Math.abs(kart.speed) / FULL_SPEED) : 0;

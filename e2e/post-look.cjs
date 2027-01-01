@@ -10,6 +10,7 @@
 //   sky     a low camera looking out over each world and one looking up
 //   fx      boost, warp and hit on one place, with reduced motion off and on
 //   menu    the home screen's launch pad at each tier
+//   finish  the results backdrop (the finish orbit) and the start grid on each track
 //   hdr     8-bit buffers (no half-float render targets) next to the normal chain, and no chain at all
 //   context a lost and restored WebGL context in a race and on the home screen: fails unless the
 //           picture, the sky and the effects come back
@@ -25,7 +26,7 @@ const assert = require('node:assert/strict');
 const { SIZES, OUT_DIR, withPreview, shoot, pictureStats } = require('./render-lib.cjs');
 
 const TRACKS = ['megacity', 'orbital', 'alien'];
-const SETS = ['spots', 'tiers', 'sky', 'fx', 'menu', 'hdr', 'context', 'switch'];
+const SETS = ['spots', 'tiers', 'sky', 'fx', 'menu', 'finish', 'hdr', 'context', 'switch'];
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const hit = args.find((a) => a.startsWith(`${name}=`));
@@ -129,6 +130,8 @@ async function tiers(open, browser) {
         await at(page, layout, tag, offset, ribbon);
         files.push({ name: `${track} ${quality}`, file: await shoot(page, `look-tiers-${track}-${quality}`) });
         await checkPasses(page, quality, `${track} tiers`);
+        const cost = await page.evaluate(() => ({ stats: window.__rp.stats(), memory: window.__rp.memory(), post: window.__rp.post() }));
+        console.log(`${track} ${quality}: ${cost.post.passes} passes, ${cost.stats.drawCalls} draw calls, ${cost.stats.triangles} triangles, ${cost.memory.programs} programs, ${cost.memory.textures} textures`);
         failures.push(...problems.map((p) => `${track} ${quality}: ${p}`));
       });
     }
@@ -198,6 +201,19 @@ async function menu(open, browser) {
     });
   }
   await sheet(browser, 'menu', files);
+}
+
+async function finish(open, browser) {
+  const files = [];
+  for (const track of trackList) {
+    for (const [name, q] of [['grid', `track=${track}&pause=1&quality=${QUALITY}&hud=0&humans=3`], ['finish-orbit', `track=${track}&cam=finish&t=8&quality=${QUALITY}&hud=0&humans=3`]]) {
+      await open(q, SIZE, async (page, problems) => {
+        files.push({ name: `${track} ${name} ${QUALITY}`, file: await shoot(page, `look-finish-${QUALITY}-${track}-${name}`) });
+        failures.push(...problems.map((p) => `${track} ${name}: ${p}`));
+      });
+    }
+  }
+  await sheet(browser, `finish-${QUALITY}`, files);
 }
 
 async function hdr(open, browser) {
@@ -316,7 +332,7 @@ async function tierSwitch(open, browser) {
 }
 
 withPreview(async ({ open, browser }) => {
-  const run = { spots, tiers, sky, fx, menu, hdr, context, switch: tierSwitch };
+  const run = { spots, tiers, sky, fx, menu, finish, hdr, context, switch: tierSwitch };
   for (const set of sets.length ? sets : ['spots']) await run[set](open, browser);
 })
   .then(() => {

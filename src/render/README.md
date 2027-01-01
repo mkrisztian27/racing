@@ -53,7 +53,8 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
    the warp, tone mapping, the world's colour grade, vignette and dither. Low draws one blended
    quad instead (vignette, warp rim) and tone maps in the renderer, with a lower exposure per
    world (`DIRECT_EXPOSURE`) standing in for the grade.
-3. The renderer feeds the chain every frame from the local kart (`boost`, `speed`, `warp`),
+3. The renderer feeds the chain every frame from the kart the camera rides behind (`boost`,
+   `speed`, `warp`; nothing during the flyover or the orbit behind the results),
    pulses `hit` when the local kart is hit, and sets the grade per race (`menu` on the home
    screen). Speed lines and the white flash are the effects module's own overlay: the chain is
    built with `speedLines: false` and its flash is never pulsed.
@@ -152,7 +153,7 @@ does not depend on anyone's driving; `window.__rp` then offers `railTo(s, d, rib
 - `node e2e/render-check.cjs` asserts pictures are drawn, budgets and pass counts hold, GPU memory
   returns to its baseline after three races on every tier, a lost context comes back with its
   effects, the 8-bit and no-chain fallbacks draw, and resizing works.
-- `node e2e/post-look.cjs <spots|tiers|sky|fx|menu|hdr|context|switch> [track] [quality=]` saves
+- `node e2e/post-look.cjs <spots|tiers|sky|fx|menu|finish|hdr|context|switch> [track] [quality=]` saves
   pictures of the whole picture (sky, scenery, screen effects) for looking at: the dark places,
   the three tiers side by side, boost / hit / warp with and without reduced motion, the fallbacks,
   a lost context, a tier switched in the middle of a race. The preview takes `hdr=0`, `post=0`
