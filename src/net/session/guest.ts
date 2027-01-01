@@ -201,8 +201,11 @@ export function createGuest(
         // Nothing the host sends may crash the game.
       }
     };
-    l.onClose = () => {
+    l.onClose = (reason) => {
       if (link !== l) return;
+      // This page is going away and the transport is cutting its connections: the link still
+      // carries one last message (see CloseReason), and the host frees our seat at once.
+      if (reason === 'pagehide') send({ t: 'bye' });
       link = null;
       lost();
     };
@@ -355,7 +358,8 @@ export function createGuest(
       // we take the kart from where the host has it instead of dragging it back.
       const behind =
         race.goAt !== 0 && (now() + clock.offset - race.goAt) / 1000 - world.time > TAKEOVER_FRESH;
-      if (resume.driven && race.myKart >= 0 && (behind || now() - frozeAt < NET.frozeMemoryMs)) waitToTakeOver();
+      if (resume.driven && race.myKart >= 0 && (behind || now() - frozeAt < NET.frozeMemoryMs))
+        waitToTakeOver();
       tellGo();
       return;
     }
@@ -598,7 +602,8 @@ export function createGuest(
         // In step: connected, the world has caught up with the race clock, and what the host
         // last said of our kart is from this moment (not something heard before a gap).
         const present = (now() + clock.offset - race.goAt) / 1000 - world.time < TAKEOVER_FRESH;
-        const inStep = connected && present && seen !== undefined && Math.abs(world.time - seen) < TAKEOVER_FRESH;
+        const inStep =
+          connected && present && seen !== undefined && Math.abs(world.time - seen) < TAKEOVER_FRESH;
         if (nobody || inStep) {
           race.takeover = false;
           world.setControl(race.myKart, ownControl());
@@ -745,7 +750,8 @@ export function createGuest(
           lose();
         });
       };
-      let cancelProbe = extra.length > 0 && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
+      let cancelProbe =
+        extra.length > 0 && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
       knock(primary).then(win, (raw: unknown) => {
         if (!mine()) return;
         firstAnswer = raw instanceof Error ? raw : new TransportError('unreachable', String(raw));

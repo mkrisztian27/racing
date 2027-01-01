@@ -9,7 +9,8 @@ import type { Channel, Link, WireData } from '@/core/net';
  *   'local'    this side called close() (on the link, or on the room it came from)
  *   'remote'   the other side closed it, or its page went away
  *   'failed'   the connection broke
- *   'pagehide' this page is going away
+ *   'pagehide' this page is going away (onClose is then called just BEFORE the link stops carrying
+ *              messages, so that the owner can still say goodbye on it)
  */
 export type CloseReason = 'local' | 'remote' | 'failed' | 'pagehide';
 
@@ -124,6 +125,13 @@ export abstract class BaseLink implements Link {
   /** Ends the link. Safe to call any number of times, from any event. */
   protected end(reason: CloseReason, graceful: boolean): void {
     if (!this.isOpen) return;
+    if (reason === 'pagehide' && !this.closeReported && this.closeHandler) {
+      // This page is going away. The owner hears of it while the link can still carry a last
+      // message: a goodbye sent after the cut would never leave.
+      this.closeReason = reason;
+      this.reportClose();
+      if (!this.isOpen) return; // the owner closed it itself
+    }
     this.isOpen = false;
     this.closeReason = reason;
     this.waiting = [];
