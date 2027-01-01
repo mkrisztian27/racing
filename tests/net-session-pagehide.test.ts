@@ -166,7 +166,8 @@ describe('a page that goes away, over connections the transport cuts first', () 
     const knocks = net.guestLinks.length;
     page('pageshow', { persisted: true });
     await settle();
-    expect(net.guestLinks.length).toBe(knocks + 1);
+    // (Ann and Bo share this pretend page, so both knock.)
+    expect(net.guestLinks.length).toBe(knocks + 2);
     expect(guests[0]!.session.status.state).toBe('online');
     expect(host.room.players.map((p) => p.name)).toContain('Ann');
   });
