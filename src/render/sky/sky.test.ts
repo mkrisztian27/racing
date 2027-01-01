@@ -298,7 +298,14 @@ describe('createThemeSky', () => {
       expect(log.targets[0]!.width).toBe(SKY_TIERS[quality].faceSize);
       for (let i = 0; i < 100; i++) sky.update(1 / 60);
       expect(log.renders).toBe(6); // never again
+      // ... unless the WebGL context was lost and came back
+      sky.repaint();
+      expect(log.renders).toBe(12);
+      expect(log.targets).toHaveLength(1);
+      expect(log.restored).toBe(2);
       sky.dispose();
+      sky.repaint();
+      expect(log.renders).toBe(12);
     }
   });
 

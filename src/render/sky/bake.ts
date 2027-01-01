@@ -58,7 +58,11 @@ export interface BakeOptions {
 
 export interface BakedSky {
   target: WebGLCubeRenderTarget;
+  /** Milliseconds the first painting took. */
   ms: number;
+  /** Paints the six faces again into the same cube map (after a lost WebGL context came back). */
+  repaint(): void;
+  dispose(): void;
 }
 
 export function bakeSky(renderer: SkyRenderer, o: BakeOptions): BakedSky {
@@ -104,24 +108,34 @@ export function bakeSky(renderer: SkyRenderer, o: BakeOptions): BakedSky {
   scene.add(quad);
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  const before = renderer.getRenderTarget();
-  const beforeFace = renderer.getActiveCubeFace();
-  const beforeMip = renderer.getActiveMipmapLevel();
-  for (let face = 0; face < 6; face++) {
-    const [fwd, right, up] = CUBE_FACES[face]!;
-    (material.uniforms.uFwd!.value as Vector3).set(fwd[0], fwd[1], fwd[2]);
-    (material.uniforms.uRight!.value as Vector3).set(right[0], right[1], right[2]);
-    (material.uniforms.uUp!.value as Vector3).set(up[0], up[1], up[2]);
-    renderer.setRenderTarget(target, face);
-    renderer.render(scene, camera);
+  function repaint(): void {
+    const before = renderer.getRenderTarget();
+    const beforeFace = renderer.getActiveCubeFace();
+    const beforeMip = renderer.getActiveMipmapLevel();
+    for (let face = 0; face < 6; face++) {
+      const [fwd, right, up] = CUBE_FACES[face]!;
+      (material.uniforms.uFwd!.value as Vector3).set(fwd[0], fwd[1], fwd[2]);
+      (material.uniforms.uRight!.value as Vector3).set(right[0], right[1], right[2]);
+      (material.uniforms.uUp!.value as Vector3).set(up[0], up[1], up[2]);
+      renderer.setRenderTarget(target, face);
+      renderer.render(scene, camera);
+    }
+    if (o.measure) {
+      // reading one pixel back makes the driver finish the painting before the clock stops
+      renderer.readRenderTargetPixels(target, 0, 0, 1, 1, new Uint8Array(4), 5);
+    }
+    renderer.setRenderTarget(before, beforeFace, beforeMip);
   }
-  if (o.measure) {
-    // reading one pixel back makes the driver finish the painting before the clock stops
-    const pixel = new Uint8Array(4);
-    renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel, 5);
-  }
-  renderer.setRenderTarget(before, beforeFace, beforeMip);
-  geometry.dispose();
-  material.dispose();
-  return { target, ms: performance.now() - started };
+  repaint();
+  return {
+    target,
+    ms: performance.now() - started,
+    repaint,
+    dispose() {
+      // the painting program is a few kilobytes: it is kept until now so a lost context can be repainted
+      geometry.dispose();
+      material.dispose();
+      target.dispose();
+    },
+  };
 }

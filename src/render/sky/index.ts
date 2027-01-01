@@ -46,6 +46,8 @@ export interface ThemeSky {
   readonly cost: SkyCost;
   /** Unit direction to the sun (orbital, menu) or the main moon: aim the key light from here. */
   readonly lightDirection: readonly [number, number, number];
+  /** Paints the cube map again: call when a lost WebGL context has been restored. */
+  repaint(): void;
   /** Jumps the animation clock (seconds), for previews and tests. */
   setTime(time: number): void;
   /** 0..1: scales the lens-flare ghosts; drive it towards 0 while the sun is hidden behind geometry. */
@@ -177,6 +179,9 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
       time = wrapTime(Number.isFinite(t) ? t : 0);
       apply();
     },
+    repaint() {
+      if (!disposed) baked.repaint();
+    },
     setFlare(strength) {
       flare = Math.min(1, Math.max(0, strength));
     },
@@ -190,7 +195,7 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
       flares?.dispose();
       shooting?.dispose();
       spores?.dispose();
-      baked.target.dispose();
+      baked.dispose();
       releaseNoise();
     },
   };
