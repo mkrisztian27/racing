@@ -250,9 +250,11 @@ void main() {
   // glow: wide, soft, a little more colourful than the light that made it
   vec3 bloom = texture(tBloom, uv).rgb;
   bloom = max(mix(vec3(dot(bloom, LUMA)), bloom, uBloom.a), 0.0);
-  col += bloom * uBloom.rgb * (1.0 + 0.5 * uPunch.w);
+  // a hit lights the kart up white for a moment as it is: the glow steps back while the colour is drained
+  float glowGain = (1.0 + 0.5 * uPunch.w) * (1.0 - 0.45 * uPunch.x);
+  col += bloom * uBloom.rgb * glowGain;
 #ifdef STREAKS
-  col += texture(tStreak, uv).rgb * uStreakTint * (1.0 + 0.6 * uPunch.w);
+  col += texture(tStreak, uv).rgb * uStreakTint * glowGain;
 #endif
 
 #ifdef SPEED_LINES

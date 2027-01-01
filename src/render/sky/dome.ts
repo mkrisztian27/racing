@@ -5,7 +5,7 @@
  * the camera does, and it is defined by direction alone: it never asks which way is up.
  */
 import { BackSide, BoxGeometry, Mesh, ShaderMaterial, Vector4, type IUniform, type Texture } from 'three';
-import { SKY_HORIZON, type SkyTheme, type SkyTier } from './config';
+import { ALL_SKY_PARTS, SKY_HORIZON, SKY_ORDER, type SkyParts, type SkyTheme, type SkyTier } from './config';
 import { AURORA, lin, MOON, SKY_ART, vec3 } from './glsl';
 
 export interface DomeUniforms {
@@ -15,6 +15,8 @@ export interface DomeUniforms {
   uScroll: IUniform<Vector4>;
   /** megacity: lightning direction and intensity. orbital: sun gain in x. */
   uEvent: IUniform<Vector4>;
+  /** Brightness of the whole dome (1: as painted). */
+  uGain: IUniform<number>;
 }
 
 const VERTEX = /* glsl */ `
@@ -31,11 +33,12 @@ uniform samplerCube uSky;
 uniform sampler2D uNoise;
 uniform vec4 uScroll;
 uniform vec4 uEvent;
+uniform float uGain;
 in vec3 vDir;
 `;
 
 const TAIL = /* glsl */ `
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col * uGain, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -61,12 +64,14 @@ void main() {
   float fade = smoothstep(0.02, 0.15, d.y) * (1.0 - 0.6 * smoothstep(0.4, 0.95, e));
   float c = smoothstep(0.5, 0.76, n) * fade;
   float cover = clamp(s.a + c * 0.8, 0.0, 1.0);
+  #ifdef PART_MOONS
   if (d.y > 0.0) {
     // the drifting layer only veils the moons lightly; the painted clouds hide them
     float veil = clamp(s.a + c * 0.3, 0.0, 1.0);
     col = moon(col, d, ${vec3(SKY_ART.megacityMoon)}, ${SKY_ART.megacityMoonRadius.toFixed(4)}, ${lin(0xffd9ec)}, normalize(vec3(-0.55, 0.45, 0.7)), veil);
     col = moon(col, d, ${vec3(SKY_ART.megacityMoon2)}, ${SKY_ART.megacityMoon2Radius.toFixed(4)}, ${lin(0x9fe8ff)}, normalize(vec3(0.6, 0.3, 0.74)), veil);
   }
+  #endif
   float light = exp(-e * 3.0);
   vec3 cloud = mix(${lin(0x17133c)}, ${lin(0x5a2a84)}, light);
   cloud += ${lin(0xe0569f)} * light * 0.7 * (1.0 - smoothstep(0.5, 0.68, n));
@@ -82,6 +87,7 @@ ${HEAD}
 void main() {
   vec3 d = normalize(vDir);
   vec3 col = texture(uSky, d).rgb;
+  #ifdef PART_SUN
   float c = dot(d, SUN);
   if (c > 0.0) {
     float c2 = c * c;
@@ -103,6 +109,7 @@ void main() {
     float core = smoothstep(SUN_COS * 0.99997, SUN_COS * 1.00002, c);
     col += ${lin(0xffe9c4)} * glow * uEvent.x + vec3(1.0, 0.96, 0.88) * (core * 6.0 * uEvent.x);
   }
+  #endif
 ${TAIL}`;
 
 const ALIEN = /* glsl */ `
@@ -114,7 +121,9 @@ void main() {
   vec4 s = texture(uSky, d);
   vec3 col = s.rgb;
   if (d.y > 0.0) {
+    #ifdef PART_MOONS
     col = moon(col, d, ${vec3(SKY_ART.alienMoon)}, ${SKY_ART.alienMoonRadius.toFixed(4)}, ${lin(0xd9fff0)}, normalize(vec3(0.62, 0.25, 0.74)), 0.0);
+    #endif
     col += aurora(d, uScroll) * s.a;
   }
   // thin mist drifting along the horizon
@@ -136,12 +145,13 @@ export interface Dome {
   dispose(): void;
 }
 
-export function createDome(theme: SkyTheme, tier: SkyTier, sky: Texture, noise: Texture): Dome {
+export function createDome(theme: SkyTheme, tier: SkyTier, sky: Texture, noise: Texture, parts: SkyParts = ALL_SKY_PARTS): Dome {
   const uniforms: DomeUniforms = {
     uSky: { value: sky },
     uNoise: { value: noise },
     uScroll: { value: new Vector4() },
     uEvent: { value: new Vector4(1, 0, 0, 0) },
+    uGain: { value: 1 },
   };
   const sunRadius = theme === 'menu' ? 0.016 : 0.021;
   const defines: Record<string, string | number> = {
@@ -152,6 +162,8 @@ export function createDome(theme: SkyTheme, tier: SkyTier, sky: Texture, noise: 
     HORIZON: lin(SKY_HORIZON[theme]),
   };
   if (tier.spikes) defines.SPIKES = 1;
+  if (parts.moons) defines.PART_MOONS = 1;
+  if (parts.sun) defines.PART_SUN = 1;
   const geometry = new BoxGeometry(2, 2, 2);
   const material = new ShaderMaterial({
     uniforms: uniforms as unknown as Record<string, IUniform>,
@@ -166,7 +178,7 @@ export function createDome(theme: SkyTheme, tier: SkyTier, sky: Texture, noise: 
   material.name = `sky-dome-${theme}`;
   const mesh = new Mesh(geometry, material);
   mesh.name = 'sky-dome';
-  mesh.renderOrder = -10;
+  mesh.renderOrder = SKY_ORDER.dome;
   mesh.frustumCulled = false;
   return {
     mesh,

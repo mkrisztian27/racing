@@ -241,6 +241,56 @@ describe('post pipeline', () => {
     post.dispose();
   });
 
+  it('as the game builds it: no speed lines of its own, two samples on a desktop Medium, the game\'s exposure', () => {
+    const fake = fakeRenderer();
+    const post = createPostPipeline(fake.renderer, { ...base, quality: 'medium', speedLines: false, samples: { medium: 2 }, exposure: 1.15, theme: 'menu' });
+    post.setState({ boost: 1 });
+    post.snap();
+    post.render(scene, camera, 0);
+    const composite = fake.draws.at(-1)!.material!;
+    expect(composite.defines).not.toHaveProperty('SPEED_LINES');
+    expect(composite.defines).toMatchObject({ BLUR_TAPS: 4 });
+    expect(post.info.samples).toBe(2);
+    // the boost is still there as blur; only the lines are left to the effects module
+    expect((composite.uniforms.uMotion!.value as Vector4).x).toBeGreaterThan(0);
+    // High keeps its own four samples, and a hit pulse fades by itself
+    post.setQuality('high');
+    post.pulse('hit');
+    post.render(scene, camera, 0);
+    expect(post.info.samples).toBe(4);
+    const high = fake.draws.at(-1)!.material!;
+    expect(high.defines).not.toHaveProperty('SPEED_LINES');
+    expect((high.uniforms.uPunch!.value as Vector4).x).toBeGreaterThan(0.5);
+    for (let i = 0; i < 120; i++) post.render(scene, camera, 1 / 30);
+    expect((high.uniforms.uPunch!.value as Vector4).x).toBe(0);
+    // the flash is never pulsed by the game and stays dark
+    expect((high.uniforms.uPunch!.value as Vector4).y).toBe(0);
+    post.dispose();
+  });
+
+  it('a tier change rebuilds the chain once, on the next frame, and a resize after it is in place', () => {
+    const fake = fakeRenderer();
+    const post = createPostPipeline(fake.renderer, { ...base, quality: 'medium' });
+    post.render(scene, camera, 1 / 60);
+    const builds = post.info.builds;
+    post.setQuality('medium'); // nothing changed: nothing happens
+    post.render(scene, camera, 1 / 60);
+    expect(post.info.builds).toBe(builds);
+    post.setQuality('low');
+    post.setSize(1280, 720, 0.75);
+    post.render(scene, camera, 1 / 60);
+    expect(post.info.builds).toBe(builds + 1);
+    expect(post.info.chain).toBe(false);
+    expect(post.passes).toBe(1);
+    // the dynamic resolution of Low moves the scale all the time: no buffers, so nothing to do
+    for (const ratio of [0.7, 0.65, 0.6, 0.65]) {
+      post.setSize(1280, 720, ratio);
+      post.render(scene, camera, 1 / 60);
+    }
+    expect(post.info.builds).toBe(builds + 1);
+    post.dispose();
+  });
+
   it('allocates no uniform objects from frame to frame', () => {
     const fake = fakeRenderer();
     const post = createPostPipeline(fake.renderer, base);

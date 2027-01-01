@@ -17,17 +17,17 @@
  * the few "hero" stars, aurora cores and spores go above, so a bloom pass with threshold 1.0
  * catches those and leaves the rest of the sky alone.
  */
-import { Group, Vector2, type Vector3, type Vector4, type WebGLRenderer } from 'three';
+import { Color, Group, Vector2, type Vector3, type Vector4, type WebGLRenderer } from 'three';
 import type { Quality } from '@/core/types';
 import { bakeSky, type SkyRenderer } from './bake';
-import { cyclePhase, lightningAt, pointScale, shootingStarAt, SKY_HORIZON, SKY_TIERS, skyCost, TIME_WRAP, wrapTime, type Lightning, type ShootingStar, type SkyCost, type SkyTheme } from './config';
+import { cyclePhase, lightningAt, pointScale, shootingStarAt, SKY_HORIZON, SKY_TIERS, skyCost, skyParts, TIME_WRAP, wrapTime, type Lightning, type ShootingStar, type SkyCost, type SkyPart, type SkyTheme } from './config';
 import { createDome } from './dome';
 import { SKY_ART } from './glsl';
 import { createBeams, createFlares, createShootingStar, createSpores, type BeamUniforms, type FlareUniforms, type Layer, type ShootingUniforms, type SporeUniforms } from './layers';
 import { acquireNoise, releaseNoise } from './noise';
 import { createStars } from './stars';
 
-export { SKY_HORIZON, SKY_TIERS, skyCost, TIME_WRAP, type SkyCost, type SkyTheme, type SkyTier } from './config';
+export { ALL_SKY_PARTS, SKY_HORIZON, SKY_ORDER, SKY_TIERS, skyCost, skyParts, TIME_WRAP, type SkyCost, type SkyPart, type SkyParts, type SkyTheme, type SkyTier } from './config';
 export type { SkyRenderer } from './bake';
 
 export interface ThemeSky {
@@ -63,6 +63,13 @@ export interface ThemeSkyOptions {
   seed?: number;
   /** Wait for the GPU when timing the bake (previews). Off in the game: it would stall the load. */
   measure?: boolean;
+  /**
+   * Parts of the painting that something else in the scene already draws (the scenery's own sun,
+   * planets, towers, terrain, searchlights or spores): they are compiled out, not hidden.
+   */
+  leaveOut?: readonly SkyPart[];
+  /** Brightness of the painted dome, 1 as painted; `horizon` is dimmed with it. The star points are not affected. */
+  brightness?: number;
 }
 
 export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): ThemeSky {
@@ -71,6 +78,7 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
   const seed = (options.seed ?? 20270101) >>> 0;
   const tier = SKY_TIERS[quality];
   const space = theme === 'orbital' || theme === 'menu';
+  const parts = skyParts(options.leaveOut);
 
   const group = new Group();
   group.name = `sky-${theme}`;
@@ -82,8 +90,13 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
     seed,
     noise,
     measure: options.measure === true,
+    parts,
   });
-  const dome = createDome(theme, tier, baked.target.texture, noise);
+  const dome = createDome(theme, tier, baked.target.texture, noise, parts);
+  const brightness = Math.max(0, options.brightness ?? 1);
+  dome.uniforms.uGain.value = brightness;
+  // the fog colour is the painting's horizon as it is drawn, dimmed along with the dome
+  const horizon = brightness === 1 ? SKY_HORIZON[theme] : new Color(SKY_HORIZON[theme]).multiplyScalar(brightness).getHex();
   const stars = createStars(theme, tier.stars[theme], seed, tier.spikes, theme === 'megacity' ? baked.target.texture : null);
   group.add(dome.mesh, stars.points);
   // gentle twinkle stays with reduced motion: slower and shallower
@@ -95,15 +108,21 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
   let shooting: Layer<ShootingUniforms> | null = null;
   let spores: Layer<SporeUniforms> | null = null;
   if (theme === 'megacity') {
-    beams = createBeams(tier.beams, seed);
-    beams.uniforms.uRate.value = reduced ? 0.5 : 1;
-    group.add(beams.object);
+    if (parts.beams) {
+      beams = createBeams(tier.beams, seed);
+      beams.uniforms.uRate.value = reduced ? 0.5 : 1;
+      group.add(beams.object);
+    }
   } else if (theme === 'alien') {
-    spores = createSpores(tier.spores, seed);
-    group.add(spores.object);
+    if (parts.spores) {
+      spores = createSpores(tier.spores, seed);
+      group.add(spores.object);
+    }
   } else {
-    flares = createFlares(tier.flareGhosts);
-    group.add(flares.object);
+    if (parts.sun) {
+      flares = createFlares(tier.flareGhosts);
+      group.add(flares.object);
+    }
     if (theme === 'orbital' && !reduced) {
       shooting = createShootingStar();
       group.add(shooting.object);
@@ -136,15 +155,17 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
       } else {
         event.set(0, 1, 0, 0);
       }
-      beams!.uniforms.uPhase.value = phase;
+      if (beams) beams.uniforms.uPhase.value = phase;
     } else if (theme === 'alien') {
       // xy: the aurora's slow travel; zw: the mist along the horizon
       scroll.set(cyclePhase(time, 6), cyclePhase(time, -4), cyclePhase(time, 5), cyclePhase(time, 1));
-      spores!.uniforms.uPhase.value = phase;
-      spores!.uniforms.uScale.value = stars.uniforms.uScale.value;
+      if (spores) {
+        spores.uniforms.uPhase.value = phase;
+        spores.uniforms.uScale.value = stars.uniforms.uScale.value;
+      }
     } else {
       event.set(theme === 'menu' ? 0.7 : 1, 0, 0, 0);
-      flares!.uniforms.uStrength.value = flare * (theme === 'menu' ? 0.6 : 1);
+      if (flares) flares.uniforms.uStrength.value = flare * (theme === 'menu' ? 0.6 : 1);
       if (shooting) {
         shootingStarAt(time, seed, star);
         shooting.object.visible = star.active;
@@ -160,9 +181,9 @@ export function createThemeSky(theme: SkyTheme, options: ThemeSkyOptions): Theme
 
   return {
     group,
-    horizon: SKY_HORIZON[theme],
+    horizon,
     bakeMs: baked.ms,
-    cost: skyCost(theme, quality, reduced),
+    cost: skyCost(theme, quality, reduced, parts),
     lightDirection: space ? SKY_ART.orbitalSun : theme === 'alien' ? SKY_ART.alienMoon : SKY_ART.megacityMoon,
     get flash() {
       return flash;

@@ -59,12 +59,50 @@ export const SKY_TIERS: Record<Quality, SkyTier> = {
   },
 };
 
+/**
+ * The parts of a sky that something else in the game may already draw. The scenery owns celestial
+ * bodies and everything with parallax near the track; whoever builds the scene leaves the
+ * matching part of the painting out (`leaveOut` in the sky's options).
+ */
+export interface SkyParts {
+  /** orbital, menu: the sun's disc, glare and spikes, and the lens-flare ghosts that go with it. */
+  sun: boolean;
+  /** megacity: both moons. alien: the moon. */
+  moons: boolean;
+  /** megacity: the far towers painted along the horizon. */
+  skyline: boolean;
+  /** megacity: street lights below the horizon. alien: glowing pools below it. */
+  ground: boolean;
+  /** alien: the far hills along the horizon. */
+  hills: boolean;
+  /** megacity: searchlight beams. */
+  beams: boolean;
+  /** alien: spores drifting round the camera. */
+  spores: boolean;
+}
+
+export type SkyPart = keyof SkyParts;
+
+export const ALL_SKY_PARTS: Readonly<SkyParts> = { sun: true, moons: true, skyline: true, ground: true, hills: true, beams: true, spores: true };
+
+export function skyParts(leaveOut: readonly SkyPart[] = []): SkyParts {
+  const parts: SkyParts = { ...ALL_SKY_PARTS };
+  for (const part of leaveOut) parts[part] = false;
+  return parts;
+}
+
+/**
+ * Draw order of the sky's own layers, all in the opaque pass with the depth test off. The scenery
+ * puts planets and suns at -9 and above, so everything painted sits behind them.
+ */
+export const SKY_ORDER = { dome: -20, stars: -19, beams: -18 } as const;
+
 /** Fog colour per theme (sRGB hex): the painting is exactly this colour on its horizon line. */
 export const SKY_HORIZON: Record<SkyTheme, number> = {
   megacity: 0x4a1f74,
   orbital: 0x03040c,
   alien: 0x176a68,
-  menu: 0x03040c,
+  menu: 0x07041a,
 };
 
 /** All animation repeats after this many seconds, so shader time never loses precision. */
@@ -100,20 +138,22 @@ export interface SkyCost {
 }
 
 /** The per-frame budget of a sky, known without a GPU. */
-export function skyCost(theme: SkyTheme, quality: Quality, reducedMotion = false): SkyCost {
+export function skyCost(theme: SkyTheme, quality: Quality, reducedMotion = false, parts: SkyParts = ALL_SKY_PARTS): SkyCost {
   const tier = SKY_TIERS[quality];
   let drawCalls = 2; // dome + stars
   let domeTaps = 1; // the cube map
   let points = tier.stars[theme];
   if (theme === 'megacity') {
-    drawCalls += 1; // beams
+    if (parts.beams) drawCalls += 1;
     domeTaps += tier.cloudTaps; // clouds (the moons' two taps only inside their discs)
   } else if (theme === 'alien') {
-    drawCalls += 1; // spores
-    points += tier.spores;
+    if (parts.spores) {
+      drawCalls += 1;
+      points += tier.spores;
+    }
     domeTaps += 2 * tier.auroraCurtains + Math.min(2, tier.cloudTaps); // aurora + mist (the moon's two taps only inside its disc)
   } else {
-    drawCalls += 1; // flare ghosts
+    if (parts.sun) drawCalls += 1; // flare ghosts
     if (theme === 'orbital' && !reducedMotion) drawCalls += 1; // shooting star, while one is in flight
   }
   return { drawCalls, domeTaps, points, fullScreenPasses: 0, bakeBytes: 6 * tier.faceSize * tier.faceSize * 4 };
