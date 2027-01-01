@@ -1,20 +1,24 @@
 import { ShaderMaterial, type BufferAttribute, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
-import { makeFrame, type RibbonRuntime } from '@/core/track';
+import { EDGE_JUNCTION, EDGE_OPEN, EDGE_WALL, SURF_GAP, SURF_GLASS, SURF_TUNNEL, makeFrame, type RibbonRuntime } from '@/core/track';
+import type { IWorld } from '@/core/sim';
 import type { Quality, ThemeId } from '@/core/types';
 import { PALETTES } from '../core/palette';
-import { buildTrackGeometry } from '../track/geometry';
+import { buildTrackGeometry, wallMarks } from '../track/geometry';
+import { createHazardVisuals } from '../track/hazards';
+import { MeshBuilder } from '../track/meshBuilder';
+import { RibbonReader, WALL_HEIGHT, addRibbon } from '../track/ribbonGeometry';
+import { createTrackVisual, toGeometry } from '../track/trackMesh';
 import { buildTrack } from '@/sim/track/build';
 import { TRACK_DEFS } from '@/tracks';
-import { createSurfaceContext } from './context';
-import { createSurfaceHazards, lampLit, ventLevel } from './hazards';
+import { REST_TIME, createSurfaceContext } from './context';
+import { createHazardMaterial, lampLit, ventLevel } from './hazards';
 import { BOX_APPEAR, BOX_POP, createItemBoxGeometry, createSurfaceItemBoxes, stepShown } from './itemBoxes';
 import { createSurfaceKit } from './kit';
 import { generateNoisePixels } from './noise';
-import { buildRoadContext, cornerAhead, roadRows } from './roadContext';
+import { cornerAhead } from './roadContext';
 import { createStartLine, gridLength } from './startLine';
 import { SURFACE_TIERS, TIME_WRAP, rateIsSeamless, surfaceDefines, surfaceTier, themeIndex, timeRates, wrapTime } from './tiers';
-import { createSurfaceTrackVisual, toSurfaceGeometry } from './trackVisual';
 
 const THEMES: readonly ThemeId[] = ['megacity', 'orbital', 'alien'];
 const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
@@ -103,7 +107,7 @@ describe('tiers', () => {
 /** Every surface material of a full track visual, for all themes and tiers. */
 function allMaterials(theme: ThemeId, quality: Quality): { materials: ShaderMaterial[]; dispose(): void } {
   const track = buildTrack(TRACK_DEFS[theme]);
-  const visual = createSurfaceTrackVisual(track, PALETTES[theme], quality);
+  const visual = createTrackVisual(track, PALETTES[theme], quality);
   const found = new Set<ShaderMaterial>();
   visual.group.traverse((o) => {
     const m = (o as { material?: Material | Material[] }).material;
@@ -161,6 +165,13 @@ describe('kit', () => {
     kit.setReducedMotion(true);
     expect(kit.road.uniforms.uMotion!.value).toBe(0);
     expect(kit.neon.uniforms.uMotion!.value).toBe(0);
+    // reduced motion: the decorating surfaces stand still, the clock of boxes and hazards runs on
+    kit.update(40, 1 / 60);
+    expect(kit.time.value).toBe(REST_TIME);
+    expect(kit.ctx.clock.value).toBe(40);
+    kit.setReducedMotion(false);
+    kit.update(41, 1 / 60);
+    expect(kit.time.value).toBe(41);
     kit.setSky(0x112233, 0x445566);
     expect(kit.road.uniforms.uSkyTop!.value.getHex()).toBe(0x112233);
     kit.dispose();
@@ -253,26 +264,87 @@ describe('road context', () => {
     };
   };
 
-  it('lays out two vertices per row and repeats row 0 on a closed ribbon', () => {
+  /** The road mesh of one ribbon, as the track renderer builds it. */
+  const roadOf = (rb: RibbonRuntime) => {
+    const road = new MeshBuilder();
+    addRibbon(rb, PALETTES.megacity, { road, body: new MeshBuilder(), neon: new MeshBuilder(), glass: new MeshBuilder() });
+    return road.build();
+  };
+  const four = (a: Float32Array, vertex: number): number[] => Array.from(a.subarray(vertex * 4, vertex * 4 + 4));
+
+  it('is written by the road builder for every cross-section, the inserted ones too', () => {
     const rb = ribbon({});
-    rb.edgeR[3] = 1; // open
-    rb.edgeL[5] = 2; // junction
-    rb.surface[7] = 16; // tunnel
-    rb.surface[8] = 32; // glass
-    const c = buildRoadContext([rb]);
-    expect(roadRows(rb)).toBe(41);
-    expect(c.vertices).toBe(82);
-    expect(c.ctx.length).toBe(82 * 4);
-    const row = (a: Float32Array, r: number, v = 0): number[] => Array.from(a.subarray((r * 2 + v) * 4, (r * 2 + v) * 4 + 4));
-    expect(row(c.ctx, 0)).toEqual([1.5, 0, 1, 1]);
-    expect(row(c.ctx, 0, 1)).toEqual(row(c.ctx, 0, 0));
-    expect(row(c.ctx, 3)).toEqual([1.5, 0, 1, 0]);
-    expect(row(c.ctx2, 3).slice(2)).toEqual([0, 1]);
-    expect(row(c.ctx, 5)).toEqual([1.5, 0, 0, 1]);
-    expect(row(c.ctx2, 5).slice(2)).toEqual([0, 0]);
-    expect(row(c.ctx2, 7)[1]).toBe(1);
-    expect(row(c.ctx2, 8)[1]).toBe(0.5);
-    expect(row(c.ctx, 40)).toEqual(row(c.ctx, 0));
+    rb.edgeR[3] = EDGE_OPEN;
+    rb.edgeL[5] = EDGE_JUNCTION;
+    rb.surface[7] = SURF_TUNNEL;
+    rb.surface[8] = SURF_GLASS;
+    const reader = new RibbonReader(rb);
+    // every change of codes puts one more cross-section halfway between the two samples
+    expect(reader.spans).toBeGreaterThan(rb.n);
+    const data = roadOf(rb);
+    const vertices = data.positions.length / 3;
+    expect(vertices).toBe(reader.spans * 4);
+    expect(data.ctx.length).toBe(vertices * 4);
+    expect(data.ctx2.length).toBe(vertices * 4);
+    // span k owns vertices 4k..4k+3; find the span nearest to a sample
+    const spanAt = (sample: number): number => {
+      for (let k = 0; k < reader.spans; k++) if (reader.sampleOf(k) === sample && Number.isInteger(reader.x(k))) return k;
+      throw new Error(`no span starts at sample ${sample}`);
+    };
+    const plain = spanAt(0) * 4;
+    expect(four(data.ctx, plain)).toEqual([1.5, 0, 1, 1]);
+    expect(four(data.ctx2, plain).slice(1)).toEqual([0, 0, 0]);
+    for (let v = 1; v < 4; v++) expect(four(data.ctx, plain + v)).toEqual(four(data.ctx, plain));
+    const open = spanAt(3) * 4;
+    expect(four(data.ctx, open)).toEqual([1.5, 0, 1, 0]);
+    expect(four(data.ctx2, open).slice(2)).toEqual([0, 1]);
+    // a junction is neither wall nor open edge, and the edge line stops across it
+    const junction = spanAt(5) * 4;
+    expect(four(data.ctx, junction).slice(2)).toEqual([0, 1]);
+    expect(four(data.ctx2, junction).slice(2)).toEqual([0, 0]);
+    expect(four(data.uvs, junction)[3]).toBe(0);
+    expect(four(data.extras, junction)[3]).toBe(1);
+    expect(four(data.ctx2, spanAt(7) * 4)[1]).toBe(1);
+    expect(four(data.ctx2, spanAt(8) * 4)[1]).toBe(0.5);
+    // the open stretch begins half a step before its sample, exactly like the kerb and the missing wall
+    const before = (spanAt(3) - 1) * 4;
+    expect(reader.sampleOf(spanAt(3) - 1)).toBe(3);
+    expect(four(data.ctx2, before).slice(2)).toEqual([0, 1]);
+    expect(four(data.ctx2, (spanAt(3) - 2) * 4).slice(2)).toEqual([0, 0]);
+  });
+
+  it('walks quad coordinates forward and up whichever way a face is wound', () => {
+    const rb = ribbon({ n: 6, length: 10, closed: false });
+    for (let i = 0; i < rb.n; i++) {
+      rb.pos.set([0, 0, -i * 2], i * 3);
+      rb.tan.set([0, 0, -1], i * 3);
+      rb.up.set([0, 1, 0], i * 3);
+      rb.right.set([1, 0, 0], i * 3);
+    }
+    const body = new MeshBuilder();
+    addRibbon(rb, PALETTES.megacity, { road: new MeshBuilder(), body, neon: new MeshBuilder(), glass: new MeshBuilder() });
+    const data = body.build();
+    // on every upright face (both walls, inner and outer) v rises with height and u with distance driven
+    let walls = 0;
+    for (let q = 0; q + 3 < data.positions.length / 3; q += 4) {
+      if (Math.abs(data.normals[q * 3 + 1]!) > 0.5 || Math.abs(data.normals[q * 3 + 2]!) > 0.5) continue;
+      walls++;
+      let low = 0;
+      let high = 0;
+      let back = 0;
+      let front = 0;
+      for (let v = q; v < q + 4; v++) {
+        const y = data.positions[v * 3 + 1]!;
+        const along = -data.positions[v * 3 + 2]!;
+        if (data.uvs[v * 4 + 1] === 0) low += y;
+        else high += y;
+        if (data.uvs[v * 4] === 0) back += along;
+        else front += along;
+      }
+      expect(high).toBeGreaterThan(low);
+      expect(front).toBeGreaterThan(back);
+    }
+    expect(walls).toBeGreaterThanOrEqual((rb.n - 1) * 4);
   });
 
   it('warns of a corner before it starts, with the sign of the turn, and not on a straight', () => {
@@ -284,29 +356,56 @@ describe('road context', () => {
     expect(cornerAhead(rb, 70)).toBe(0);
     const open = ribbon({ n: 20, closed: false, length: 38 });
     expect(cornerAhead(open, 19)).toBe(0);
-    expect(roadRows(open)).toBe(20);
   });
 
-  // TODO(wiring): the road mesh gained extra cross-sections at gaps and cuts after this was written.
-  it.skip('matches the vertex count of the real road meshes on all three tracks', () => {
+  it('matches the real road meshes on all three tracks: walls, open edges and roofs where the track has them', () => {
+    const openVertices: Record<string, number> = {};
     for (const theme of THEMES) {
       const track = buildTrack(TRACK_DEFS[theme]);
       const data = buildTrackGeometry(track, PALETTES[theme]);
-      const main = track.ribbons.filter((rb) => rb.index === 0);
-      const branches = track.ribbons.filter((rb) => rb.index !== 0);
-      expect(buildRoadContext(main).vertices, theme).toBe(data.road.positions.length / 3);
-      expect(buildRoadContext(branches).vertices, theme).toBe(data.roadBranch.positions.length / 3);
-      const g = toSurfaceGeometry(data.road, 'road', main);
-      expect(g.getAttribute('aCtx')).toBeDefined();
+      for (const [mesh, ribbons] of [[data.road, track.ribbons.filter((rb) => rb.index === 0)], [data.roadBranch, track.ribbons.filter((rb) => rb.index !== 0)]] as const) {
+        const vertices = mesh.positions.length / 3;
+        expect(mesh.ctx.length, theme).toBe(vertices * 4);
+        expect(mesh.ctx2.length, theme).toBe(vertices * 4);
+        // walk the ribbons exactly as the builder does and compare span by span
+        let v = 0;
+        const marks = wallMarks(track);
+        for (const rb of ribbons) {
+          const reader = new RibbonReader(rb, marks[rb.index]);
+          for (let k = 0; k < reader.spans; k++) {
+            if (reader.surface(k) & SURF_GAP) continue;
+            for (let corner = 0; corner < 4; corner++, v++) {
+              const [, , wallL, wallR] = four(mesh.ctx, v);
+              const [turn, roof, openL, openR] = four(mesh.ctx2, v);
+              expect(openL, `${theme} ${rb.id} span ${k}`).toBe(reader.edgeKind(k, -1) === EDGE_OPEN ? 1 : 0);
+              expect(openR, `${theme} ${rb.id} span ${k}`).toBe(reader.edgeKind(k, 1) === EDGE_OPEN ? 1 : 0);
+              // wall light only where a full wall stands; never at an open edge or a junction
+              if (wallL === 1) expect(reader.edgeKind(k, -1)).toBe(EDGE_WALL);
+              if (wallR === 1) expect(reader.edgeKind(k, 1)).toBe(EDGE_WALL);
+              expect(wallL).toBe(reader.wallHeight(k, -1) >= WALL_HEIGHT ? 1 : 0);
+              expect(roof).toBe(reader.isTunnel(k) ? 1 : reader.isGlass(k) ? 0.5 : 0);
+              expect(Math.abs(turn!)).toBeLessThanOrEqual(1);
+              openVertices[theme] = (openVertices[theme] ?? 0) + openL! + openR!;
+            }
+          }
+        }
+        expect(v, theme).toBe(vertices);
+      }
+      const g = toGeometry(data.road, 'road');
+      expect(g.getAttribute('aCtx').count).toBe(data.road.positions.length / 3);
+      expect(g.getAttribute('aCtx2')).toBeDefined();
       expect(g.getAttribute('normal')).toBeDefined();
-      // a mesh laid out differently gets no context attributes and falls back to the defaults
-      const odd = toSurfaceGeometry(data.road, 'road', branches.length > 0 ? branches : []);
-      expect(odd.getAttribute('aCtx')).toBeUndefined();
-      const body = toSurfaceGeometry(data.body, 'lit');
+      // boost pads go through the same binding without context: the attributes are simply absent
+      const pads = toGeometry(data.boostPads, 'road');
+      expect(pads.getAttribute('aCtx')).toBeUndefined();
+      const body = toGeometry(data.body, 'lit');
       expect(body.getAttribute('aQuad')).toBeDefined();
       expect(body.getAttribute('normal')).toBeDefined();
-      for (const one of [g, odd, body]) one.dispose();
+      for (const one of [g, pads, body]) one.dispose();
     }
+    // Halo Station and Glowmoss Canyon have stretches where a kart can fall off
+    expect(openVertices.orbital).toBeGreaterThan(150);
+    expect(openVertices.alien).toBeGreaterThan(150);
   });
 });
 
@@ -383,18 +482,33 @@ describe('hazards and start line', () => {
     expect(ventLevel(f, 4.7)).toBeGreaterThan(1);
   });
 
-  it('builds hazards for every track, updates without allocating meshes, and disposes', () => {
+  it('builds hazards for every track as a few instanced meshes, updates without adding any, and disposes', () => {
     for (const theme of THEMES) {
       const track = buildTrack(TRACK_DEFS[theme]);
       const ctx = createSurfaceContext(theme, PALETTES[theme], 'low', { reducedMotion: true });
-      const hazards = createSurfaceHazards(track, ctx);
+      const hazards = createHazardVisuals(track, ctx);
       const before = hazards.group.children.length;
-      expect(before).toBe(hazards.meshes);
+      // lamps, one mesh per sweeper shape, doors and fields, vents and jets: never one per hazard
+      expect(before).toBeLessThanOrEqual(8);
+      for (const child of hazards.group.children) expect((child as { isInstancedMesh?: boolean }).isInstancedMesh).toBe(true);
       for (let t = -3; t < 12; t += 0.25) hazards.update(t, 0.25);
       expect(hazards.group.children.length).toBe(before);
       hazards.dispose();
       ctx.dispose();
     }
+  });
+
+  it('gives hazards instanced surfaces that run on the live clock and stay under the glow ceiling', () => {
+    const ctx = createSurfaceContext('orbital', PALETTES.orbital, 'high', { reducedMotion: true });
+    for (const kind of ['lamp', 'model', 'field', 'vent', 'column'] as const) {
+      const m = createHazardMaterial(ctx, kind);
+      expect(m.uniforms.uTime, kind).toBe(ctx.clock);
+      expect(m.vertexShader, kind).toContain('instanceMatrix');
+      expect(m.vertexShader, kind).toContain('aState');
+      if (kind !== 'lamp' && kind !== 'model') expect(m.fragmentShader, kind).toContain('vec3(2.5)');
+      m.dispose();
+    }
+    ctx.dispose();
   });
 
   it('reaches the projected grid past the last starting place, within bounds', () => {
@@ -404,9 +518,13 @@ describe('hazards and start line', () => {
       expect(length).toBeGreaterThanOrEqual(12);
       expect(length).toBeLessThanOrEqual(90);
       const ctx = createSurfaceContext(theme, PALETTES[theme], 'medium');
+      // the grid of light always; the banner only when asked for (the scenery spans the start itself)
       const start = createStartLine(track, ctx);
-      expect(start.group.children.length).toBe(2);
+      expect(start.group.children.length).toBe(1);
       start.dispose();
+      const withBanner = createStartLine(track, ctx, { banner: true });
+      expect(withBanner.group.children.length).toBe(2);
+      withBanner.dispose();
       ctx.dispose();
     }
     expect(makeFrame().halfWidth).toBeGreaterThan(0);
@@ -414,27 +532,35 @@ describe('hazards and start line', () => {
 });
 
 describe('track visual', () => {
-  it('draws the static track in at most ten calls and frees everything it made', () => {
+  it('draws the static track in at most nine calls, builds per tier, and frees everything it made', () => {
     for (const theme of THEMES) {
       const track = buildTrack(TRACK_DEFS[theme]);
-      const visual = createSurfaceTrackVisual(track, PALETTES[theme], 'high');
-      expect(visual.staticDrawCalls).toBeLessThanOrEqual(10);
-      expect(visual.triangles).toBeGreaterThan(1000);
-      let disposed = 0;
-      let geometries = 0;
-      visual.group.traverse((o) => {
-        const mesh = o as { geometry?: { addEventListener(type: 'dispose', fn: () => void): void } };
-        if (mesh.geometry) {
-          geometries++;
-          mesh.geometry.addEventListener('dispose', () => disposed++);
-        }
-      });
-      visual.update({ time: 5, boxTimers: new Float32Array(track.itemBoxes.length) }, 1 / 60);
-      expect(visual.kit.time.value).toBe(5);
-      visual.dispose();
-      // hazard meshes share a handful of geometries, so count distinct ones
-      expect(disposed).toBeGreaterThanOrEqual(visual.staticDrawCalls);
-      expect(geometries).toBeGreaterThanOrEqual(disposed);
+      for (const quality of QUALITIES) {
+        const visual = createTrackVisual(track, PALETTES[theme], quality, { reducedMotion: quality === 'low' });
+        // seven merged meshes at most, the start grid and the item boxes
+        const own = visual.group.children.filter((o) => (o as { isMesh?: boolean }).isMesh).length;
+        const named = ['startLine', 'itemBoxes', 'hazards'].map((name) => visual.group.children.find((o) => o.name === name));
+        expect(own).toBeLessThanOrEqual(7);
+        expect(named.every(Boolean)).toBe(true);
+        expect(named[0]!.children.length + named[1]!.children.length).toBe(2);
+        expect(visual.triangles).toBeGreaterThan(1000);
+        let disposed = 0;
+        let geometries = 0;
+        const materials = new Set<ShaderMaterial>();
+        visual.group.traverse((o) => {
+          const mesh = o as { geometry?: { addEventListener(type: 'dispose', fn: () => void): void }; material?: Material };
+          if (mesh.geometry) {
+            geometries++;
+            mesh.geometry.addEventListener('dispose', () => disposed++);
+          }
+          if (mesh.material instanceof ShaderMaterial) materials.add(mesh.material);
+        });
+        // the tier the race was loaded with is compiled into every material
+        for (const m of materials) expect(m.defines, m.name).toMatchObject(surfaceDefines(theme, quality));
+        visual.update({ time: 5, boxTimers: new Float32Array(track.itemBoxes.length) } as unknown as IWorld, 1 / 60);
+        visual.dispose();
+        expect(disposed).toBe(geometries);
+      }
     }
   });
 });

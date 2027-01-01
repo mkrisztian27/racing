@@ -4,15 +4,18 @@
  * Every hazard warns before it acts: blinking lamps, a swelling glow.
  *
  * Everything is instanced: one draw call per sweeper shape, one for all warning lamps, one for
- * all gate doors, two for all geysers, however many of each a track has.
+ * all gate doors and one for the force fields in their frames, two for all geysers, however many
+ * of each a track has. The shapes and their placement are decided here; their surfaces come from
+ * the surface shaders (surface/hazards.ts).
  */
-import { AdditiveBlending, BoxGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace, SphereGeometry, Vector3, type Material, type Texture } from 'three';
 import { GEYSER_ERUPT_TIME, gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { damp } from '@/core/math';
 import { makeFrame, type GateRuntime, type GeyserRuntime, type SweeperRuntime, type TrackRuntime } from '@/core/track';
-import type { ThemePalette } from '../core/palette';
+import type { SurfaceContext } from '../surface/context';
+import { WARN_TIME, createHazardMaterial, lampLit, ventLevel } from '../surface/hazards';
+import { frameBasis } from '../surface/itemBoxes';
 import { GATE_DOOR_LIFT, GATE_HEIGHT, GATE_TOP } from './featureGeometry';
-import { frameBasis } from './itemBoxes';
 import { buildSweeperModel, stripeTile, sweeperLook, type SweeperLook } from './looks';
 import { WALL_HEIGHT } from './ribbonGeometry';
 import { toGeometry } from './trackMesh';
@@ -23,22 +26,31 @@ export interface HazardVisuals {
   dispose(): void;
 }
 
-/** Seconds of warning the lamps give before a sweeper crosses or a gate swaps. */
-const WARN_TIME = 1.5;
-
 function fract(x: number): number {
   return x - Math.floor(x);
 }
 
-export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): HazardVisuals {
+export function createHazardVisuals(track: TrackRuntime, ctx: SurfaceContext): HazardVisuals {
   const group = new Group();
   group.name = 'hazards';
+  const pal = ctx.palette;
+  const reduced = (): boolean => ctx.motion.value < 0.5;
   const geometries: BufferGeometry[] = [];
   const materials: Material[] = [];
   const textures: Texture[] = [];
   const meshes: InstancedMesh[] = [];
   const geo = <T extends BufferGeometry>(g: T): T => (geometries.push(g), g);
   const mat = <T extends Material>(m: T): T => (materials.push(m), m);
+  /** One float4 per instance for the surface shaders (aState), uploaded every frame. */
+  const states: InstancedBufferAttribute[] = [];
+  const stateOf = (geometry: BufferGeometry, count: number): Float32Array => {
+    const array = new Float32Array(count * 4);
+    const attribute = new InstancedBufferAttribute(array, 4);
+    attribute.setUsage(DynamicDrawUsage);
+    geometry.setAttribute('aState', attribute);
+    states.push(attribute);
+    return array;
+  };
   const instanced = (geometry: BufferGeometry, material: Material, count: number, order = 0): InstancedMesh => {
     const mesh = new InstancedMesh(geometry, material, count);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -79,10 +91,11 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
 
   // ---- warning lamps: one instanced mesh, coloured per instance -------------------------------
   const lampCount = (sweepers.length + gates.length) * 2;
-  const lamps = lampCount > 0 ? instanced(geo(new SphereGeometry(0.32, 10, 8)), mat(new MeshBasicMaterial({ toneMapped: false })), lampCount) : null;
+  const lamps = lampCount > 0 ? instanced(geo(new SphereGeometry(0.32, 10, 8)), mat(createHazardMaterial(ctx, 'lamp')), lampCount) : null;
+  // a lit lamp is a glow core: its brightest channel lands between 1.3 and 2.5 after the bulb shading
   const lampOff = new Color(0x2a2a3a);
-  const lampWarn = new Color(pal.hazard).multiplyScalar(1.5);
-  const lampGo = new Color(0x5dff8a).multiplyScalar(1.3);
+  const lampWarn = new Color(pal.hazard).multiplyScalar(1.8);
+  const lampGo = new Color(0x5dff8a).multiplyScalar(1.6);
   let nextLamp = 0;
 
   // ---- sweepers: one instanced mesh per shape -------------------------------------------------
@@ -91,7 +104,7 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
     const look = sweeperLook(f.look);
     byLook.set(look, [...(byLook.get(look) ?? []), f]);
   }
-  const modelMaterial = sweepers.length > 0 ? mat(new MeshBasicMaterial({ vertexColors: true, toneMapped: false })) : null;
+  const modelMaterial = sweepers.length > 0 ? mat(createHazardMaterial(ctx, 'model')) : null;
   for (const [look, list] of byLook) {
     const mesh = instanced(geo(toGeometry(buildSweeperModel(look, pal), 'flat')), modelMaterial!, list.length);
     list.forEach((f, i) => {
@@ -115,8 +128,7 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
         // 'cross' traffic announces itself before it appears; a ping-pong sweeper just pulses
         const untilNext = (1 - fract(time / f.period + f.phase)) * f.period;
         const warn = f.motion === 'cross' ? active || untilNext < WARN_TIME : true;
-        const blink = Math.sin(time * (f.motion === 'cross' ? 14 : 5)) > 0;
-        const color = warn && blink ? lampWarn : lampOff;
+        const color = lampLit(warn, time, f.motion === 'cross' ? 14 : 5, reduced()) ? lampWarn : lampOff;
         lamps!.setColorAt(lampIndex, color);
         lamps!.setColorAt(lampIndex + 1, color);
       });
@@ -136,60 +148,82 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
     tile.needsUpdate = true;
     textures.push(tile);
     const doors = instanced(geo(new BoxGeometry(1, 1, 1)), mat(new MeshBasicMaterial({ map: tile, toneMapped: false })), gates.length * 2);
+    // A force field fills each half of the frame while its door is down: the glowing, humming
+    // skin that says "shut" from far off, and it goes out cell by cell as the door lifts.
+    // only the two faces you drive towards: the field has no sides
+    const fieldGeometry = geo(new BufferGeometry());
+    fieldGeometry.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5]), 3));
+    fieldGeometry.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
+    fieldGeometry.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1]), 2));
+    fieldGeometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    const fieldState = stateOf(fieldGeometry, gates.length * 2);
+    const fields = instanced(fieldGeometry, mat(createHazardMaterial(ctx, 'field')), gates.length * 2, 4);
     gates.forEach((f, g) => {
       track.frameAt(f.ribbon, f.s, frame);
       const half = frame.halfWidth;
       const lampIndex = nextLamp;
       nextLamp += 2;
-      const sides = [-1, 1] as const;
-      sides.forEach((side, i) => lamps!.setMatrixAt(lampIndex + i, at(f.ribbon, f.s, (side * half) / 2, GATE_TOP - 0.1, -0.75, 1.8, 1.8, 1.8)));
       const shut = [0, 0];
+      for (let i = 0; i < 2; i++) {
+        const side = i === 0 ? -1 : 1;
+        lamps!.setMatrixAt(lampIndex + i, at(f.ribbon, f.s, (side * half) / 2, GATE_TOP - 0.1, -0.75, 1.8, 1.8, 1.8));
+        // just proud of the door on both faces, and fixed in the frame: the door moves, the field fades
+        fields.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, GATE_HEIGHT / 2, 0, half - 0.17, GATE_HEIGHT + 0.08, 1.16));
+        fieldState.set([0, half - 0.17, GATE_HEIGHT + 0.08, g * 2 + i], (g * 2 + i) * 4);
+      }
       updaters.push((time, dt) => {
         const blocked = gateBlockedSide(f, time);
-        const swapping = gateTimeToSwap(f, time) < WARN_TIME && Math.sin(time * 14) > 0;
-        sides.forEach((side, i) => {
+        // about to swap: both lamps blink; with reduced motion they simply go dark until it has swapped
+        const dark = gateTimeToSwap(f, time) < WARN_TIME && (reduced() || !lampLit(true, time, 14, false));
+        for (let i = 0; i < 2; i++) {
+          const side = i === 0 ? -1 : 1;
           const isBlocked = side === blocked;
           shut[i] = damp(shut[i]!, isBlocked ? 1 : 0, 14, dt > 0 ? dt : 1);
           // an open door waits overhead, clear of karts and of the camera behind them
           const lift = GATE_DOOR_LIFT * (1 - shut[i]!);
           doors.setMatrixAt(g * 2 + i, at(f.ribbon, f.s, (side * half) / 2, lift + GATE_HEIGHT / 2, 0, half - 0.25, GATE_HEIGHT, 1));
-          lamps!.setColorAt(lampIndex + i, swapping ? lampOff : isBlocked ? lampWarn : lampGo);
-        });
+          fieldState[(g * 2 + i) * 4] = shut[i]!;
+          lamps!.setColorAt(lampIndex + i, dark ? lampOff : isBlocked ? lampWarn : lampGo);
+        }
       });
     });
   }
 
-  // ---- geysers: a glow on the vent that swells, then a rising column ---------------------------
+  // ---- geysers: embers on the vent, rings racing outward as it builds, then the jet ------------
   if (geysers.length > 0) {
     const discGeometry = geo(new CircleGeometry(1, 24));
     discGeometry.rotateX(-Math.PI / 2);
-    const glowMaterial = mat(new MeshBasicMaterial({ color: pal.hazard, transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false, toneMapped: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    const columnGeometry = geo(new CylinderGeometry(0.55, 1, 1, 14, 1, true));
+    const columnGeometry = geo(new CylinderGeometry(0.55, 1, 1, ctx.tier.columnSegments, 1, true));
     columnGeometry.translate(0, 0.5, 0);
-    const columnMaterial = mat(new MeshBasicMaterial({ color: pal.line, transparent: true, opacity: 0.6, blending: AdditiveBlending, depthWrite: false, toneMapped: false, side: DoubleSide }));
-    const discs = instanced(discGeometry, glowMaterial, geysers.length, 3);
-    const columns = instanced(columnGeometry, columnMaterial, geysers.length, 4);
+    const discState = stateOf(discGeometry, geysers.length);
+    const columnState = stateOf(columnGeometry, geysers.length);
+    const discs = instanced(discGeometry, mat(createHazardMaterial(ctx, 'vent')), geysers.length, 3);
+    const columns = instanced(columnGeometry, mat(createHazardMaterial(ctx, 'column')), geysers.length, 4);
     geysers.forEach((f, i) => {
+      // the mouth lies on the road at its full size all the time: that circle is where not to be
+      discs.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0.2, 0, f.radius, 1, f.radius));
       updaters.push((time) => {
         const phase = geyserPhase(f, time);
-        const t = fract(time / f.period + f.phase) * f.period;
-        if (phase === 0) {
-          // idle: a wisp of steam shows that this ring on the road is a vent
-          discs.setMatrixAt(i, HIDDEN);
-          const wisp = 0.9 + 0.35 * Math.sin(time * 2.3 + f.id);
-          columns.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0, 0, f.radius * 0.28, wisp, f.radius * 0.28));
-        } else if (phase === 1) {
-          // the glow swells and flickers faster as the eruption nears
-          const k = Math.min(1, Math.max(0, (t - (f.period - GEYSER_ERUPT_TIME - f.warn)) / f.warn));
-          const size = f.radius * (0.25 + 0.75 * k) * (1 + 0.08 * Math.sin(time * (10 + 20 * k)));
-          discs.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0.2, 0, size, 1, size));
-          columns.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0, 0, f.radius * (0.28 + 0.2 * k), 1.2 + 1.6 * k, f.radius * (0.28 + 0.2 * k)));
-        } else {
+        const level = ventLevel(f, time);
+        discState[i * 4] = level;
+        let width = 0.28;
+        let height = 0.9 + 0.35 * Math.sin(time * 2.3 + f.id);
+        let strength = 0.4;
+        if (phase === 1) {
+          // the haze climbs and thickens as the eruption nears
+          width = 0.28 + 0.2 * level;
+          height = 1.2 + 1.6 * level;
+          strength = 0.45 + 0.4 * level;
+        } else if (phase === 2) {
+          const t = fract(time / f.period + f.phase) * f.period;
           const k = (t - (f.period - GEYSER_ERUPT_TIME)) / GEYSER_ERUPT_TIME;
-          discs.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0.2, 0, f.radius, 1, f.radius));
-          const height = 4 + 8 * Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5);
-          columns.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0, 0, f.radius * 0.8, height, f.radius * 0.8));
+          width = 0.8;
+          height = 4 + 8 * Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5);
+          strength = 1.25;
         }
+        columnState[i * 4] = strength;
+        columnState[i * 4 + 1] = height;
+        columns.setMatrixAt(i, at(f.ribbon, f.s, f.d, 0, 0, f.radius * width, height, f.radius * width));
       });
     });
   }
@@ -202,6 +236,7 @@ export function createHazardVisuals(track: TrackRuntime, pal: ThemePalette): Haz
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
+      for (const attribute of states) attribute.needsUpdate = true;
     },
     dispose() {
       for (const g of geometries) g.dispose();
