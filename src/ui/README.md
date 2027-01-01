@@ -36,32 +36,52 @@ a share sheet nor a clipboard, pressing Share selects that text, ready to be cop
 
 ## Layout
 
-Three size regimes, all without scrolling (`styles/base.css` explains the tokens):
+Four size regimes; every window is in exactly one (`styles/base.css` lists the exact queries):
 
-- default — upright phones, from 320x568;
-- short — phones held sideways (height 480 or less, designed for 750x340): side-by-side layouts;
-- roomy — 900x600 and up, to 1920x1080.
+- default: upright phones and tablets;
+- compact: the smallest upright phones (narrower than 560, no taller than 620; from 320x480);
+- short: wider than tall and not roomy. Phones held sideways (from 480x320, designed for 568x320
+  to 750x340), small laptop windows (900x560), landscape tablets. Side-by-side layouts;
+- roomy: 900x600 and up, to 1920x1080.
 
-Everything keeps clear of the safe-area insets. Text is never under 12 px. Touch targets are 44 px
-or more, some drawn smaller with a larger hit area (segmented options, bar buttons on sideways
-phones); the exception is the per-seat buttons in the lobby, where eight rows on a 340 px high
-screen leave each about 42x30. Motion is switched off by `settings.reducedMotion` and by the system preference.
+No regime switches on height alone: a narrow window that is also short (a split screen, a small
+phone under the browser's bars) stays upright. Nothing scrolls at a supported size; on a smaller
+screen a panel (or the home screen) scrolls instead of losing its last button. Sizes that follow
+the height use `dvh` (what can be seen) with `vh` before it as the fallback.
+
+Everything keeps clear of the safe-area insets. Text is never under 12 px, in the menus and in the
+HUD. Touch targets are 44 px or more, some drawn smaller with a larger hit area (segmented options,
+bar buttons on sideways phones). In the lobby the empty seats fold into one line on phones, so up
+to five racers have 44 px rows on a 320 px high screen; with six to eight the rows (and their
+buttons) are slimmer, which is why removing someone always asks first, by name, with two large
+buttons. Motion is switched off by `settings.reducedMotion` and by the system preference.
+
+After a race the next screen takes no key press and no tap for 1.2 s, and not while Enter or Space
+from the race is still held (`components/moments.ts`): Enter is Use item and Space is Drift, and
+the results appear on the very tick the last human finishes.
+
+On phones the Join and Start taps ask for the whole screen (`enterFullscreen`, never on iPhone or
+iPad, never on a laptop), and the first race on an upright phone shows "Turn your phone sideways
+for a wider view" once (remembered in localStorage under `nebula-dash.turn-hint`).
 
 Keyboard and gamepad: arrows / d-pad / stick move focus (`components/nav.ts`), Enter / A presses,
-Esc / B goes back or closes. Esc on the pause overlay is left to the input layer's `onPause`.
+Esc / B goes back or closes. An Esc that a view took goes no further (Settings opened from the
+pause menu closes to the pause menu); Esc on the pause overlay itself is left to the input layer's
+`onPause`.
 
 ## Looking at it without the game
 
 ```
 npx vite            # then open /tools/ui-preview/index.html
-node e2e/ui-screens.cjs [preset] [size]   # screenshots of every preset at five sizes, with layout checks
+node e2e/ui-screens.cjs [preset] [size]   # every preset at eight sizes, the home screen at 24 more, with layout checks
 node e2e/ui-flow.cjs                      # clicks through the menus on the fake store
+node e2e/ui-fixes.cjs                     # the hold after a race, remove asks first, Cancel, how-to words, draft, Esc, HUD text
 ```
 
 ## Checking it in the real game
 
 These build the site, serve it under `/racing/` and press the real buttons at 390x664 (touch),
-750x340 (touch) and 1280x720. Screenshots of every step land in `e2e/out/ui-real/<size>/`.
+750x340 (touch), 900x560 and 1280x720. Screenshots of every step land in `e2e/out/ui-real/<size>/`.
 
 ```
 node e2e/ui-real-friends.cjs [upright] [sideways] [window] [laptop] [norace]   # host, link, join, lobby, kick, leave, race, results

@@ -227,3 +227,13 @@
     flex: 0 1 420px;
   }
 }
+
+/* The lowest screens (a 320 px high phone on its side). */
+@media (max-height: 330px) and (min-width: 480px) {
+  .nd-setup .nd-track {
+    min-height: 44px;
+  }
+  .nd-setup .nd-track__blurb {
+    display: none; /* the name, the difficulty and the best lap stay */
+  }
+}

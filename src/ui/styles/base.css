@@ -110,6 +110,16 @@
   backdrop-filter: blur(8px);
 }
 
+/* A panel that is a column never squeezes a part of itself under the next one: when the window
+   is too small the whole panel scrolls. */
+.nd-setup__panel > *,
+.nd-lobby__panel > *,
+.nd-settings__panel > *,
+.nd-how__panel > *,
+.nd-join__card > * {
+  flex-shrink: 0;
+}
+
 .nd-sheet__card {
   max-width: 400px;
 }

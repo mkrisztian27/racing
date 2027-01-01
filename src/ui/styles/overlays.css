@@ -192,3 +192,16 @@
     min-height: 44px;
   }
 }
+
+/* The lowest screens (a 320 px high phone on its side): the title bar and the pictures give way. */
+@media (max-height: 330px) and (min-width: 480px) {
+  .nd-settings .nd-bar {
+    display: none; /* Done is in the footer */
+  }
+  .nd-how__pic {
+    height: 48px;
+  }
+  .nd-how__panel > .nd-heading {
+    display: none;
+  }
+}

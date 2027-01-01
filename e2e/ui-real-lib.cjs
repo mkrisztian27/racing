@@ -45,6 +45,16 @@ function watch(page, name, problems) {
 async function openGame(context, url, extra, screen, name, problems) {
   const page = await context.newPage();
   if (problems) watch(page, name || 'page', problems);
+  // On a phone the Join and Start taps ask for the whole screen. Here every "device" is a tab of one
+  // browser window: a tab that really took the screen would hide the others and stall their games.
+  // The request is counted instead (window.__fullscreenAsked).
+  await page.addInitScript(() => {
+    window.__fullscreenAsked = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fullscreenAsked += 1;
+      return Promise.resolve();
+    };
+  });
   await page.goto(gameUrl(url, flags(extra)));
   await waitForScreen(page, screen);
   return page;

@@ -65,9 +65,12 @@ export function splitLink(url: string): [scheme: string, rest: string] {
  */
 export const AFTER_RACE_HOLD_MS = 1200;
 
-/** True when this change of screen is the end of a race. */
+/**
+ * True when this change of screen is a race ending under the player. Leaving a race by choice
+ * (Quit in the pause menu) is not: the player pressed a button and expects the next press to count.
+ */
 export function cameFromRace(previous: Screen, next: Screen): boolean {
-  return previous === 'race' && next !== 'race' && next !== 'loading';
+  return previous === 'race' && (next === 'results' || next === 'draft' || next === 'podium');
 }
 
 /**

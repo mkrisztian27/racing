@@ -370,3 +370,19 @@
     --av: 34px;
   }
 }
+
+/* The smallest phones held sideways (568x320): the cards get the whole width, or their words would
+   not fit; who picks when is in the line above them. */
+@media (max-height: 480px) and (min-width: 480px) and (max-width: 640px) {
+  .nd-draft__panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'head' 'cards' 'actions';
+  }
+  .nd-draft__order {
+    display: none;
+  }
+  .nd-upgrade {
+    min-height: 84px;
+  }
+}

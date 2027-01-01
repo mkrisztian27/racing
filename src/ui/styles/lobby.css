@@ -95,8 +95,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: clamp(34px, 5.8vh, 56px);
-  height: clamp(34px, 5.8dvh, 56px);
+  height: clamp(32px, 5vh, 56px);
+  height: clamp(32px, 5dvh, 56px);
   padding: 0 4px 0 8px;
   border-radius: 12px;
   border-left: 4px solid var(--seat);
@@ -187,8 +187,8 @@
   padding: 0 8px;
 }
 .nd-seats:not(.nd-seats--crowd) .nd-seat {
-  height: clamp(44px, 7.4vh, 56px);
-  height: clamp(44px, 7.4dvh, 56px);
+  height: clamp(44px, 6.6vh, 56px);
+  height: clamp(44px, 6.6dvh, 56px);
 }
 
 /* ---- "Remove Name?" ---- */
@@ -277,6 +277,9 @@
   .nd-seats:not(.nd-seats--crowd) .nd-seat {
     height: 44px;
   }
+  .nd-lobby__panel {
+    gap: 6px;
+  }
   /* Options are drawn 36 px high in a 42 px row; the target is 44. */
   .nd-lobby .nd-seg__opt::after {
     inset: -4px 0;
@@ -288,7 +291,7 @@
     display: none;
   }
   .nd-lobby__link {
-    padding: 2px 6px;
+    padding: 1px 6px;
   }
   .nd-lobby__invite,
   .nd-lobby__start {
@@ -395,6 +398,19 @@
   }
   .nd-lobby .nd-field {
     --tap: 44px;
+  }
+}
+/* The smallest phones held sideways (568x320): the race settings need the width more than the names do. */
+@media (max-height: 480px) and (min-width: 480px) and (max-width: 640px) {
+  .nd-lobby__panel {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.62fr);
+    column-gap: var(--gap);
+  }
+  .nd-lobby .nd-track__body {
+    padding: 4px 4px 5px;
+  }
+  .nd-lobby .nd-track__name {
+    letter-spacing: -0.02em;
   }
 }
 @media (min-width: 900px) and (min-height: 600px) {

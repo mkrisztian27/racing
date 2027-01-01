@@ -19,7 +19,9 @@ describe('the screen after a race', () => {
   it('holds back presses only when it follows a race', () => {
     expect(cameFromRace('race', 'results')).toBe(true);
     expect(cameFromRace('race', 'podium')).toBe(true);
-    expect(cameFromRace('race', 'home')).toBe(true);
+    // Quitting from the pause menu is the player's own press: nothing is held back after it.
+    expect(cameFromRace('race', 'setup')).toBe(false);
+    expect(cameFromRace('race', 'home')).toBe(false);
     expect(cameFromRace('results', 'draft')).toBe(false);
     expect(cameFromRace('lobby', 'results')).toBe(false);
     expect(cameFromRace('race', 'race')).toBe(false);
