@@ -4,7 +4,7 @@ import { CUP_POINTS } from '@/core/catalog';
 import type { DraftState, RoomAuthority } from '@/core/net';
 import type { RaceResult, RaceSetup } from '@/core/sim';
 import { PILOT_IDS, UPGRADE_IDS } from '@/core/types';
-import { createRoomAuthority, type RoomOptions } from '@/game/room';
+import { createRoomAuthority, handoverState, type RoomOptions } from '@/game/room';
 import { DRAFT } from '@/game/tuning';
 import { CUP_TRACKS } from '@/tracks';
 
@@ -250,20 +250,88 @@ describe('room: Nebula Cup', () => {
 });
 
 describe('room: people joining and leaving mid-cup', () => {
-  it('keeps a late joiner out of the cup and takes them into the next one', () => {
+  it('gives a late joiner the seat of the lowest-placed computer driver from the next race on', () => {
+    const room = cupRoom(['a', 'b']);
+    const first = room.beginRace(1);
+    room.raceStarted();
+    // Arrives while race 1 is running: no kart in it.
+    expect(room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false })).toBe('ok');
+    expect(first.karts.map((k) => k.entrant)).not.toContain('late');
+    expect(room.state.cup!.entrants.map((e) => e.id)).not.toContain('late');
+    room.endRace(finish(first, ['a', 'cpu:0', 'b', 'cpu:1', 'cpu:2', 'cpu:3', 'cpu:4', 'cpu:5']));
+    // cpu:5 was last with 1 point; cpu:4 has 2.
+    const last = room.state.cup!.entrants.find((e) => e.id === 'cpu:5')!;
+    expect(last.points).toBe(CUP_POINTS[7]);
+
+    expect(room.advance(0)).toBe('draft');
+    const entrants = room.state.cup!.entrants;
+    expect(entrants).toHaveLength(8);
+    expect(entrants.map((e) => e.id)).toContain('late');
+    expect(entrants.map((e) => e.id)).not.toContain('cpu:5');
+    expect(new Set(entrants.map((e) => e.id)).size).toBe(8);
+    expect(new Set(entrants.map((e) => e.seat)).size).toBe(8);
+    const late = entrants.find((e) => e.id === 'late')!;
+    expect(late).toMatchObject({ name: 'Late', pilot: 'rook', human: true, points: last.points, bestRank: 8 });
+    expect(late.seat).toBe(room.state.players.find((p) => p.id === 'late')!.seat);
+    // Standings stay sorted, and the draft is theirs to pick in: last place picks first.
+    expect(entrants.map((e) => e.points)).toEqual([...entrants.map((e) => e.points)].sort((x, y) => y - x));
+    expect(draftOf(room).order).toHaveLength(8);
+    expect(draftOf(room).order).not.toContain('cpu:5');
+    expect(picker(room)).toBe('late');
+    everyonePicks(room);
+    expect(room.state.cup!.entrants.find((e) => e.id === 'late')!.upgrades).toHaveLength(1);
+    expect(room.advance(0)).toBe('loading');
+
+    const second = room.beginRace(2);
+    expect(second.karts).toHaveLength(8);
+    expect(second.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['a', 'b', 'late']);
+    expect(second.karts.map((k) => k.entrant)).not.toContain('cpu:5');
+    expect(second.karts.find((k) => k.entrant === 'late')!.upgrades).toHaveLength(1);
+    room.raceStarted();
+    room.endRace(finish(second, ['late', 'a', 'b', 'cpu:0', 'cpu:1', 'cpu:2', 'cpu:3', 'cpu:4']));
+    expect(room.state.cup!.entrants.find((e) => e.id === 'late')!.points).toBe(last.points + CUP_POINTS[0]!);
+    room.advance(0);
+    everyonePicks(room);
+    room.advance(0);
+    const third = room.beginRace(3);
+    expect(third.karts.map((k) => k.entrant).sort()).toEqual(second.karts.map((k) => k.entrant).sort());
+    room.raceStarted();
+    room.endRace(finish(third, []));
+    expect(room.advance(0)).toBe('podium');
+    expect(room.state.cup!.entrants).toHaveLength(8);
+    expect(new Set(room.state.cup!.entrants.map((e) => e.id)).size).toBe(8);
+  });
+
+  it('seats someone who arrives during the draft in the race after it', () => {
     const room = cupRoom(['a', 'b']);
     race(room, 1, ['a', 'b', 'cpu:0', 'cpu:1', 'cpu:2', 'cpu:3', 'cpu:4', 'cpu:5']);
-    expect(room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false })).toBe('ok');
-    const late = room.state.players.find((p) => p.id === 'late')!;
-    expect(late.connected).toBe(true);
-    expect(room.state.cup!.entrants.map((e) => e.id)).not.toContain('late');
-    room.advance(0);
+    expect(room.advance(0)).toBe('draft');
+    room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false });
+    // The draft that is under way is not disturbed.
     expect(draftOf(room).order).not.toContain('late');
+    everyonePicks(room);
+    expect(room.advance(0)).toBe('loading');
+    const second = room.beginRace(2);
+    expect(second.karts).toHaveLength(8);
+    const kart = second.karts.find((k) => k.entrant === 'late')!;
+    expect(kart.human).toBe(true);
+    expect(kart.upgrades).toHaveLength(1);
+    expect(second.karts.map((k) => k.entrant)).not.toContain('cpu:5');
+    expect(new Set(second.karts.map((k) => k.seat)).size).toBe(8);
+    expect(room.state.cup!.entrants.map((e) => e.id)).toContain('late');
+  });
+
+  it('keeps a late joiner waiting only when the cup has no computer driver to replace', () => {
+    const room = cupRoom(['a', 'b'], {}, false);
+    race(room, 1, ['a', 'b']);
+    room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false });
+    room.advance(0);
+    expect(room.state.cup!.entrants.map((e) => e.id).sort()).toEqual(['a', 'b']);
     everyonePicks(room);
     room.advance(0);
     const second = room.beginRace(2);
-    expect(second.karts).toHaveLength(8);
-    expect(second.karts.map((k) => k.entrant)).not.toContain('late');
+    expect(second.karts.map((k) => k.entrant).sort()).toEqual(['a', 'b']);
+    // ... and the next cup has them from its first race.
     room.raceStarted();
     room.endRace([]);
     room.advance(0);
@@ -273,14 +341,40 @@ describe('room: people joining and leaving mid-cup', () => {
     expect(room.advance(0)).toBe('podium');
     expect(room.advance(0)).toBe('lobby');
     const next = room.beginRace(4);
-    expect(
-      next.karts
-        .filter((k) => k.human)
-        .map((k) => k.entrant)
-        .sort(),
-    ).toEqual(['a', 'b', 'late']);
-    expect(next.karts).toHaveLength(8);
-    expect(room.state.cup!.entrants.map((e) => e.id)).toContain('late');
+    expect(next.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['a', 'b', 'late']);
+  });
+
+  it('gives a late joiner the seat of someone who left the cup for good when no computer driver is left', () => {
+    const room = cupRoom(['a', 'b', 'c'], {}, false);
+    race(room, 1, ['a', 'b', 'c']);
+    room.removePlayer('c');
+    room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false });
+    room.advance(0);
+    const entrants = room.state.cup!.entrants;
+    expect(entrants.map((e) => e.id).sort()).toEqual(['a', 'b', 'late']);
+    expect(entrants.find((e) => e.id === 'late')!.points).toBe(CUP_POINTS[2]);
+    expect(new Set(entrants.map((e) => e.seat)).size).toBe(3);
+  });
+
+  it('seats a late joiner when a cup on hold after a host handover is started again', () => {
+    const room = cupRoom(['a', 'b']);
+    race(room, 1, ['a', 'b', 'cpu:0', 'cpu:1', 'cpu:2', 'cpu:3', 'cpu:4', 'cpu:5']);
+    room.advance(0);
+    everyonePicks(room);
+    room.advance(0);
+    room.beginRace(2);
+    room.raceStarted();
+    room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false });
+    // The host (a) leaves mid-race: b takes the room over, and the cup waits in the lobby.
+    const held = handoverState(room.state, 'b')!;
+    expect(held.phase).toBe('lobby');
+    const next = createRoomAuthority('ABCDE', held.settings, { seed: 3, resume: held, raceId: 2 });
+    const again = next.beginRace(5);
+    expect(again.karts).toHaveLength(8);
+    expect(again.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['b', 'late']);
+    expect(again.karts.map((k) => k.entrant)).toContain('a');
+    expect(again.karts.map((k) => k.entrant)).not.toContain('cpu:5');
+    expect(new Set(next.state.cup!.entrants.map((e) => e.id)).size).toBe(8);
   });
 
   it('keeps someone who leaves for good in the standings, with a computer driver at their wheel', () => {

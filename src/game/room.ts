@@ -7,9 +7,10 @@
  *  - `state.players` are the devices in the room. Dropping out of the lobby removes a player;
  *    dropping at any other time keeps the seat, marked disconnected, until the room is next in
  *    the lobby.
- *  - `state.cup.entrants` are the racers of a cup, fixed when the cup starts and kept in standings
+ *  - `state.cup.entrants` are the racers of a cup, set when the cup starts and kept in standings
  *    order. A person's entrant has the player's id; it stays in the cup even if the player leaves
- *    for good, and a computer driver then drives its kart.
+ *    for good, and a computer driver then drives its kart. Someone who arrives after the cup began
+ *    takes the place of its lowest-placed computer driver between two races (see seatNewcomers).
  * Every method tolerates being called at the wrong time or with nonsense: it changes nothing.
  */
 import { cleanName } from '@/core/catalog';
@@ -17,7 +18,7 @@ import type { CupState, LobbyPlayer, LobbyState, RaceSettings, RoomAuthority, Ro
 import type { RaceSetup } from '@/core/sim';
 import { CPU_LEVELS, SPEED_CLASSES, TRACK_IDS } from '@/core/types';
 import { getTrackDef } from '@/tracks';
-import { isLastRace, newCup, scoreRace } from './room/cup';
+import { isLastRace, newCup, scoreRace, seatNewcomers } from './room/cup';
 import { DRAFT } from './tuning';
 import { isDraftDone, openDraft, settleDraft, takeCard, type DraftClock } from './room/draft';
 import { catchUpGrid, cpuCountFor, kartsFor, lineUp, openingGrid } from './room/grid';
@@ -186,7 +187,8 @@ export function createRoomAuthority(
     if (phase === 'results') {
       if (!cup) return toLobby(stage);
       if (isLastRace(cup)) return { ...stage, phase: 'podium', cup: { ...cup, finished: true } };
-      const next = { ...cup, raceIndex: cup.raceIndex + 1 };
+      // Whoever arrived during the race is in the cup from here: they pick in this draft too.
+      const next = seatNewcomers({ ...cup, raceIndex: cup.raceIndex + 1 }, stage.players);
       const draft: Stage = {
         ...stage,
         phase: 'draft',
@@ -300,8 +302,10 @@ export function createRoomAuthority(
       if (stage.phase === 'lobby') {
         // A cup waiting in the lobby (its race was interrupted by a host handover) carries on.
         const onHold = stage.cup && !stage.cup.finished && settings.mode === 'cup' ? stage.cup : null;
-        cup = onHold ?? (settings.mode === 'cup' ? newCup(fresh()) : null);
+        cup = onHold ? seatNewcomers(onHold, stage.players) : settings.mode === 'cup' ? newCup(fresh()) : null;
       }
+      // Someone who arrived during the draft, or while the cup was on hold, races from here.
+      else if (cup) cup = seatNewcomers(cup, stage.players);
       // No cup outside the lobby means a single race is being run again (a restart).
       const entrants = cup ? cup.entrants : fresh();
       const grid = !cup || cup.raceIndex === 0 ? openingGrid(entrants, raceSeedNow) : catchUpGrid(entrants);
