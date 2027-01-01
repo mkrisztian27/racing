@@ -5,11 +5,14 @@ import { makeFrame, type GateRuntime, type PillarRuntime } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
 import { KART, TOP_SPEED } from '@/sim/tuning';
 import type { World } from '@/sim/world';
-import { megacity } from '@/tracks/megacity';
+import { makeOvalDef } from '@/tracks/placeholder';
 import { botInput, input, makeWorld, placeKart, run, seconds, skipCountdown } from './helpers/bot';
 
+// The simple test oval these cases were written on: one gate and one pillar on its straights.
+const oval = makeOvalDef('megacity', 'Test oval', 'megacity', { straight: 180, radius: 48, halfWidth: 9 });
+
 const top = TOP_SPEED.race;
-const track = buildTrack(megacity);
+const track = buildTrack(oval);
 const gate = track.features.find((x): x is GateRuntime => x.type === 'gate')!;
 const pillar = track.features.find((x): x is PillarRuntime => x.type === 'pillar')!;
 const f = makeFrame();

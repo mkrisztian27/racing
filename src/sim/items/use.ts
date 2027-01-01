@@ -152,7 +152,7 @@ export function useItem(world: World, k: KartState): void {
   }
 
   // The Recycler upgrade: a chance that the item is not used up.
-  if (k.mods.recycle > 0 && world.rng.chance(k.mods.recycle)) return;
+  if (k.mods.recycle > 0 && world.kartRng[k.id]!.chance(k.mods.recycle)) return;
   k.itemCount -= 1;
   if (k.itemCount <= 0) {
     k.item = Item.None;

@@ -4,11 +4,14 @@ import type { SimEvent } from '@/core/sim';
 import { makeFrame } from '@/core/track';
 import { buildTrack } from '@/sim/track/build';
 import { DRIFT, TOP_SPEED } from '@/sim/tuning';
-import { megacity } from '@/tracks/megacity';
+import { makeOvalDef } from '@/tracks/placeholder';
 import { circuitDef, input, makeWorld, placeKart, run, seconds, skipCountdown } from './helpers/bot';
 
+// The simple test oval these cases were written on: one gate and one pillar on its straights.
+const oval = makeOvalDef('megacity', 'Test oval', 'megacity', { straight: 180, radius: 48, halfWidth: 9 });
+
 const top = TOP_SPEED.race;
-const track = buildTrack(megacity);
+const track = buildTrack(oval);
 const f = makeFrame();
 
 function count(events: SimEvent[], type: SimEvent['type']): number {

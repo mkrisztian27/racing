@@ -19,7 +19,9 @@ export function oddsRow(rank: number, karts: number, shift: number): number {
 
 export function rollItem(world: World, k: KartState): ItemId {
   const row = ITEM_ODDS[oddsRow(k.rank, world.karts.length, k.mods.itemRankShift)]!;
-  const item = ROLLABLE_ITEMS[world.rng.weighted(row)] ?? Item.Turbo;
+  // Each kart rolls from its own stream, so two devices with the same seed do not hand their
+  // own karts the same items in the same order.
+  const item = ROLLABLE_ITEMS[world.kartRng[k.id]!.weighted(row)] ?? Item.Turbo;
   // Never a comet in the opening seconds, and only one in the sky at a time.
   if (item === Item.Comet && (world.time < ITEMS.cometEarliest || cometActive(world))) return Item.Turbo;
   return item;
