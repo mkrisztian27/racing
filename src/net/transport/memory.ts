@@ -1,0 +1,268 @@
+/**
+ * An in-process Transport for tests: every transport() call is a separate "device", and the hub
+ * plays the network between them with configurable latency, jitter and fast-channel loss.
+ *
+ * Time is the hub's own: nothing is delivered until advance() is called, which makes tests
+ * deterministic (the random jitter and loss come from a seeded generator). Delivery is always
+ * asynchronous — a send never calls the receiver before returning. Reliable messages arrive in
+ * order and are never lost; fast messages can be delayed, reordered and dropped.
+ */
+import {
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  TransportError,
+  type Channel,
+  type HostPort,
+  type Link,
+  type Transport,
+  type WireData,
+} from '@/core/net';
+
+export interface MemoryConditions {
+  /** One-way delay, ms. */
+  latencyMs: number;
+  /** Extra random one-way delay, 0..jitterMs. */
+  jitterMs: number;
+  /** Fraction of fast-channel messages that are lost, 0..1. */
+  fastLoss: number;
+}
+
+/** One simulated device. */
+export interface MemoryDevice extends Transport {
+  /**
+   * The device stops dead without telling anyone (a killed tab, a phone that went to sleep):
+   * nothing it sent later or was sent later arrives, and no close event fires anywhere.
+   */
+  vanish(): void;
+  readonly vanished: boolean;
+}
+
+export interface MemoryHub {
+  transport(): MemoryDevice;
+  setConditions(conditions: Partial<MemoryConditions>): void;
+  /** The hub's clock, ms. */
+  now(): number;
+  /** Moves the clock forward and delivers everything that falls due, in time order. */
+  advance(ms: number): void;
+  /** Messages and events still in flight. */
+  readonly pending: number;
+}
+
+export interface MemoryHubOptions {
+  seed?: number;
+  /** Run on real timers instead of advance(): for manual experiments, not for tests. */
+  realTime?: boolean;
+}
+
+interface Job {
+  at: number;
+  seq: number;
+  run: () => void;
+}
+
+interface DeviceState {
+  vanished: boolean;
+}
+
+function copyData(data: WireData): WireData {
+  return typeof data === 'string' ? data : data.slice(0);
+}
+
+export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
+  const conditions: MemoryConditions = { latencyMs: 0, jitterMs: 0, fastLoss: 0 };
+  const queue: Job[] = [];
+  const rooms = new Map<string, { device: DeviceState; accept: (link: MemoryLink) => void }>();
+  let time = 0;
+  let seq = 0;
+  let linkCount = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const startedAt = options.realTime ? performance.now() : 0;
+
+  // mulberry32: small, seedable, good enough to scatter jitter and loss.
+  let rngState = (options.seed ?? 1) >>> 0;
+  const random = (): number => {
+    rngState = (rngState + 0x6d2b79f5) >>> 0;
+    let t = rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const now = (): number => (options.realTime ? performance.now() - startedAt : time);
+  const delay = (): number => conditions.latencyMs + conditions.jitterMs * random();
+
+  const runDue = (until: number): void => {
+    while (queue.length > 0 && queue[0]!.at <= until) {
+      const job = queue.shift()!;
+      if (job.at > time) time = job.at;
+      job.run();
+    }
+    if (until > time) time = until;
+  };
+
+  const arm = (): void => {
+    if (!options.realTime) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (queue.length === 0) return;
+    timer = setTimeout(
+      () => {
+        timer = null;
+        runDue(now());
+        arm();
+      },
+      Math.max(0, queue[0]!.at - now()),
+    );
+  };
+
+  const schedule = (at: number, run: () => void): void => {
+    const job: Job = { at, seq: seq++, run };
+    let lo = 0;
+    let hi = queue.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const other = queue[mid]!;
+      if (other.at < job.at || (other.at === job.at && other.seq < job.seq)) lo = mid + 1;
+      else hi = mid;
+    }
+    queue.splice(lo, 0, job);
+    arm();
+  };
+
+  class MemoryLink implements Link {
+    readonly id: string;
+    open = true;
+    onMessage: ((channel: Channel, data: WireData) => void) | null = null;
+    onClose: ((reason: string) => void) | null = null;
+    peer!: MemoryLink;
+    /** Arrival time of the last reliable message sent from this end: later ones never overtake it. */
+    private lastReliableAt = 0;
+
+    constructor(
+      id: string,
+      readonly device: DeviceState,
+    ) {
+      this.id = id;
+    }
+
+    send(channel: Channel, data: WireData): void {
+      const peer = this.peer;
+      if (!this.open || !peer.open || this.device.vanished || peer.device.vanished) return;
+      let at = now() + delay();
+      if (channel === 'fast') {
+        if (random() < conditions.fastLoss) return;
+      } else {
+        at = Math.max(at, this.lastReliableAt);
+        this.lastReliableAt = at;
+      }
+      const payload = copyData(data);
+      schedule(at, () => {
+        if (peer.open && !peer.device.vanished && !this.device.vanished) peer.onMessage?.(channel, payload);
+      });
+    }
+
+    close(): void {
+      if (!this.open) return;
+      const peer = this.peer;
+      // The other end hears about it after everything already sent to it has arrived.
+      const at = Math.max(now() + delay(), this.lastReliableAt);
+      this.shut('closed');
+      if (this.device.vanished) return;
+      schedule(at, () => {
+        if (!peer.device.vanished) peer.shut('peer closed');
+      });
+    }
+
+    /** Marks this end closed and reports it (once, asynchronously). */
+    shut(reason: string): void {
+      if (!this.open) return;
+      this.open = false;
+      schedule(now(), () => {
+        if (!this.device.vanished) this.onClose?.(reason);
+      });
+    }
+  }
+
+  const pickCode = (): string => {
+    for (;;) {
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i++)
+        code += ROOM_CODE_ALPHABET[Math.floor(random() * ROOM_CODE_ALPHABET.length)];
+      if (!rooms.has(code)) return code;
+    }
+  };
+
+  const makeDevice = (): MemoryDevice => {
+    const device: DeviceState = { vanished: false };
+    const name = `dev${++linkCount}`;
+    return {
+      get vanished() {
+        return device.vanished;
+      },
+      vanish() {
+        device.vanished = true;
+      },
+
+      host(roomCode?: string): Promise<HostPort> {
+        if (roomCode !== undefined && rooms.has(roomCode)) {
+          return Promise.reject(new TransportError('closed', `Room ${roomCode} is already open.`));
+        }
+        const code = roomCode ?? pickCode();
+        const links: MemoryLink[] = [];
+        let closed = false;
+        const port: HostPort = {
+          roomCode: code,
+          onGuest: null,
+          onError: null,
+          close() {
+            if (closed) return;
+            closed = true;
+            if (rooms.get(code)?.device === device) rooms.delete(code);
+            for (const link of links) link.close();
+          },
+        };
+        rooms.set(code, {
+          device,
+          accept(link) {
+            links.push(link);
+            port.onGuest?.(link);
+          },
+        });
+        return Promise.resolve(port);
+      },
+
+      join(roomCode: string): Promise<Link> {
+        const room = rooms.get(roomCode);
+        if (!room) return Promise.reject(new TransportError('room-not-found', `No room ${roomCode}.`));
+        // A host that died without a word still looks registered: the attempt just hangs.
+        if (room.device.vanished || device.vanished) return new Promise<Link>(() => {});
+        const n = ++linkCount;
+        const mine = new MemoryLink(`${name}>${roomCode}#${n}`, device);
+        const theirs = new MemoryLink(`${roomCode}<${name}#${n}`, room.device);
+        mine.peer = theirs;
+        theirs.peer = mine;
+        return new Promise<Link>((resolve) => {
+          schedule(now() + delay(), () => {
+            if (room.device.vanished || rooms.get(roomCode) !== room) return;
+            room.accept(theirs);
+            resolve(mine);
+          });
+        });
+      },
+    };
+  };
+
+  return {
+    transport: makeDevice,
+    setConditions(patch) {
+      Object.assign(conditions, patch);
+    },
+    now,
+    advance(ms) {
+      runDue((options.realTime ? now() : time) + Math.max(0, ms));
+    },
+    get pending() {
+      return queue.length;
+    },
+  };
+}
