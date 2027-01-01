@@ -248,6 +248,7 @@ export type SimEvent =
   | { type: 'driftEnd'; kart: number; tier: 0 | 1 | 2 | 3 }
   | { type: 'jump'; kart: number }
   | { type: 'land'; kart: number; airTime: number }
+  /** `strength` of wallHit and bump is 0..1: the speed of the impact / 30 m/s, clamped. */
   | { type: 'wallHit'; kart: number; strength: number }
   | { type: 'bump'; kart: number; other: number; strength: number }
   | { type: 'stall'; kart: number }
