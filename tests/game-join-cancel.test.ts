@@ -1,4 +1,4 @@
-/** Whole apps on the in-memory network: Cancel while a join is still under way, then joining again. */
+/** Whole apps on the in-memory network: what can happen while a join is still under way. */
 import { describe, expect, it } from 'vitest';
 import { netRig } from '@/game/testing/netrig';
 import { screen, useFakeClock } from '@/game/testing/rig';
@@ -59,5 +59,25 @@ describe('cancelling a join', () => {
     expect(knocks).toBe(before);
     expect(screen(ann.app)).toBe('home');
     expect(ann.app.store.get().toast).toBeNull();
+  });
+});
+
+describe('a page that is hidden while it joins', () => {
+  it('asks for background ticks from the start, and no more once the join has come to nothing', async () => {
+    const net = netRig();
+    const ann = net.device('?skipintro=1');
+    expect(ann.app.backgroundTickMs()).toBe(0);
+    ann.app.actions.joinRoom('ABCDE');
+    expect(ann.app.backgroundTickMs()).toBe(250);
+    await net.runUntil(() => ann.app.store.get().net.state === 'failed', 40_000);
+    expect(ann.app.store.get().net.state).toBe('failed');
+    expect(ann.app.backgroundTickMs()).toBe(0);
+
+    const { code } = await net.host();
+    const bo = net.device('?skipintro=1');
+    bo.app.actions.joinRoom(code);
+    expect(bo.app.backgroundTickMs()).toBe(250);
+    await net.runUntil(() => bo.app.store.get().mode === 'guest', 5000);
+    expect(bo.app.backgroundTickMs()).toBe(250);
   });
 });
