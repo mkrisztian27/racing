@@ -85,7 +85,8 @@ describe('Halo Station scenery', () => {
       const scenery = buildOrbitalScenery({ track, quality });
       expect(scenery.group.children.length).toBeGreaterThan(5);
       const { calls, triangles } = measure(scenery.group);
-      console.log(`${quality}: ${calls} objects, ${Math.round(triangles)} triangles`);
+      const parts = scenery.group.children.map((o) => `${o.name || o.type} ${Math.round(measure(o).triangles)}`).join(', ');
+      console.log(`${quality}: ${calls} objects, ${Math.round(triangles)} triangles (${parts})`);
       expect(calls).toBeLessThanOrEqual(BUDGET[quality].calls);
       expect(triangles).toBeLessThanOrEqual(BUDGET[quality].triangles);
       expect(triangles).toBeGreaterThan(8_000);

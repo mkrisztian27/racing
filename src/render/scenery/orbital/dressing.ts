@@ -2,13 +2,14 @@
 import { makeFrame } from '@/core/track';
 import { scatterAlongRoad } from '../common/placement';
 import { add, at, cross, dot, mad, moved, mul, norm, shade, sub, vec, type Basis, type V } from './geo';
-import { C, N, clearance, deckBasis, deckHeight, isReserved, onDeck, placeAt, tagS, DECK_DROP, type Kit } from './kit';
+import { C, N, clearance, deckBasis, deckHeight, halo, isReserved, onDeck, placeAt, ribbonPoint, standAt, tagS, windows, withFx, DECK_DROP, type Kit } from './kit';
+import { antennaFarm, beacon, fuelSphere, greenhouse, handrail, hatch, pipeRun, radar, robot, robotArm, tank, thrusterQuad, valveWheel } from './parts';
 import { containerStack, stackFits } from './cargo';
 import type { Deck } from './deck';
 import { radiatorBank, solarPanel } from './hull';
 
 /** How far each roadside fitting reaches from the spot it stands on, metres. */
-const FOOTPRINT: Record<string, number> = { vent: 1.9, crates: 2.4, pipes: 2.2, tanks: 4.6, dish: 2.6, fins: 3, mast: 1.3, stack: 4.5 };
+const FOOTPRINT: Record<string, number> = { vent: 1.9, crates: 2.4, pipes: 2.2, tanks: 4.6, dish: 2.6, fins: 3, mast: 1.8, stack: 4.5, dome: 4.4, arm: 3.8, hatch: 2.4, sphere: 3.4, quad: 1.6 };
 
 /** Small fittings on the deck beside the road. Inside a bend, and close to the road, only low ones. */
 export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | null): void {
@@ -27,51 +28,68 @@ export function roadsideScatter(kit: Kit, deck: Deck, cargo: [number, number] | 
     const z = norm(mad(f, up, -dot(f, up)));
     const b: Basis = { o, x: norm(cross(z, up)), y: up, z };
     const inCargo = cargo !== null && spot.ribbon === 0 && spot.s > cargo[0] && spot.s < cargo[1];
-    let kind = low ? rng.pick(['vent', 'crates', 'pipes', 'crates']) : inCargo || spot.ribbon !== 0 ? rng.pick(['stack', 'stack', 'tanks', 'mast']) : rng.pick(['tanks', 'dish', 'fins', 'mast', 'vent', 'pipes']);
+    let kind = low ? rng.pick(['vent', 'crates', 'pipes', 'hatch', 'quad', 'crates']) : inCargo || spot.ribbon !== 0 ? rng.pick(['stack', 'stack', 'tanks', 'mast', 'arm', 'sphere']) : rng.pick(['tanks', 'dish', 'fins', 'mast', 'dome', 'pipes', 'sphere', 'arm', 'dome', 'dish']);
     // each fitting needs its own footprint clear of every road, not just the spot it stands on
     const room = clearance(kit, mad(o, up, DECK_DROP + 1), 12, 4);
-    if (room < FOOTPRINT[kind]! + 1) kind = 'vent';
+    if (room < FOOTPRINT[kind]! + 1) kind = room > FOOTPRINT.quad! + 1.2 ? 'quad' : 'vent';
     if (room < FOOTPRINT.vent! + 1) continue;
+    const phase = rng.next();
     if (kind === 'vent') {
-      lit.box(b, -1.3, 1.3, 0, 1.0, -1.3, 1.3, C.steel, C.dark);
-      neon.quad(at(b, -0.9, 1.02, -0.9), at(b, 0.9, 1.02, -0.9), at(b, 0.9, 1.02, 0.9), at(b, -0.9, 1.02, 0.9), N.orange);
+      // a heat vent: a rounded housing, a glowing grille and a wisp of vapour
+      lit.rbox(b, -1.3, 1.3, 0, 1.0, -1.3, 1.3, 0.3, C.steel, C.dark);
+      withFx(neon, [7, 0, phase, 0], () => neon.quad(at(b, -0.8, 1.02, -0.8), at(b, 0.8, 1.02, -0.8), at(b, 0.8, 1.02, 0.8), at(b, -0.8, 1.02, 0.8), N.orange));
+    } else if (kind === 'quad') {
+      thrusterQuad(kit, b, phase);
+    } else if (kind === 'hatch') {
+      hatch(kit, b, 1.1);
+      if (kit.quality !== 'low') {
+        const ring: V[] = [];
+        for (let k = 0; k <= 6; k++) ring.push(at(b, Math.cos((k / 6) * Math.PI) * 1.9, 0, Math.sin((k / 6) * Math.PI) * 1.9 * -spot.side));
+        handrail(kit, ring, up);
+      }
     } else if (kind === 'crates') {
       const n = 2 + rng.int(3);
       for (let k = 0; k < n; k++) {
         const x = rng.range(-1.6, 1.6);
         const zc = rng.range(-1.6, 1.6);
         const h = rng.range(0.7, 1.3);
-        lit.box(b, x - 0.6, x + 0.6, 0, h, zc - 0.6, zc + 0.6, rng.pick([C.orange, C.teal, C.white, C.mid]));
+        lit.rbox(b, x - 0.6, x + 0.6, 0, h, zc - 0.6, zc + 0.6, 0.14, rng.pick([C.orange, C.teal, C.white, C.mid]));
       }
+      if (kit.quality !== 'low' && room > 3.4) robot(kit, { o: at(b, 0, 0, -2.3 * 0 + 2.2), x: mul(b.x, -1), y: up, z: mul(b.z, -1) }, rng.pick([C.orange, C.teal, C.white]), phase);
     } else if (kind === 'pipes') {
       const l = Math.min(rng.range(4, 7), room * 1.4);
-      for (const x of [-0.5, 0.5]) lit.cyl(at(b, x, 0.7, -l), at(b, x, 0.7, l), 0.34, 0.34, 6, x < 0 ? C.white : C.orange, true, up);
-      for (const zc of [-l * 0.7, 0, l * 0.7]) lit.box(b, -1, 1, 0, 0.5, zc - 0.2, zc + 0.2, C.dark);
+      pipeRun(kit, [at(b, -0.5, 0.8, -l), at(b, -0.5, 0.8, -l * 0.3), at(b, -0.5, 0.8, l * 0.3), at(b, -0.5, 0.8, l)], 0.32, C.white, up, 0.8);
+      pipeRun(kit, [at(b, 0.45, 0.6, -l), at(b, 0.45, 0.6, 0), at(b, 0.45, 1.5, 0.8), at(b, 0.45, 1.5, l * 0.6), at(b, 0.45, 0.6, l)], 0.22, C.orange, up, 0.6);
+      valveWheel(kit, standAt(b, 0.45, 1.7, l * 0.3), 0.36);
     } else if (kind === 'tanks') {
       const n = 2 + rng.int(2);
-      for (let k = 0; k < n; k++) {
-        const x = (k - (n - 1) / 2) * 3.1;
-        const h = rng.range(3, 5.2);
-        lit.cyl(at(b, x, 0, 0), at(b, x, h, 0), 1.35, 1.35, 8, C.white, true, z);
-        lit.cyl(at(b, x, h * 0.55, 0), at(b, x, h * 0.7, 0), 1.4, 1.4, 8, C.orange, false, z);
-      }
+      for (let k = 0; k < n; k++) tank(kit, standAt(b, (k - (n - 1) / 2) * 3.1, 0, 0), 1.35, rng.range(3, 5.2), k % 2 === 0 ? C.orange : C.teal);
+      pipeRun(kit, [at(b, -(n - 1) * 1.55, 0.5, 1.7), at(b, (n - 1) * 1.55, 0.5, 1.7)], 0.16, C.teal, up, 0.5);
+    } else if (kind === 'sphere') {
+      fuelSphere(kit, b, rng.range(1.7, 2.3), rng.pick([C.orange, C.teal]));
     } else if (kind === 'dish') {
-      lit.box(b, -0.7, 0.7, 0, 1.2, -0.7, 0.7, C.dark);
-      lit.beam(at(b, 0, 1.2, 0), at(b, 0, 3.4, 0), 0.3, C.steel);
-      const aim = norm(add(mul(b.x, spot.side), mul(up, 0.9)));
-      lit.cyl(at(b, 0, 3.4, 0), mad(at(b, 0, 3.4, 0), aim, 1.1), 0.3, 2.3, 10, C.white, false);
-      neon.box(moved(b, 0, 3.4, 0), -0.18, 0.18, -0.18, 0.18, -0.18, 0.18, N.cyan);
+      radar(kit, b, rng.range(1.5, 2.1), phase);
+    } else if (kind === 'dome') {
+      greenhouse(kit, b, Math.min(3.6, room - 1.4), rng);
+    } else if (kind === 'arm') {
+      robotArm(kit, b, 3.1, phase);
     } else if (kind === 'fins') {
+      // a radiator: blades that glow dull red from the root, and a hot edge
       for (let k = 0; k < 3; k++) {
         const zc = (k - 1) * 1.6;
         lit.box(b, -1.8, 1.8, 0.4, 4.6, zc - 0.1, zc + 0.1, C.white);
-        neon.quad(at(b, -1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc + 0.12), at(b, -1.8, 4.62, zc + 0.12), N.orange);
+        withFx(neon, [7, 0, phase + k * 0.2, 0], () => {
+          neon.quad(at(b, -1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc - 0.12), at(b, 1.8, 4.62, zc + 0.12), at(b, -1.8, 4.62, zc + 0.12), N.orange);
+          for (const e of [-0.12, 0.12]) neon.quad(at(b, -1.6, 0.6, zc + e), at(b, 1.6, 0.6, zc + e), at(b, 1.6, 2.6, zc + e), at(b, -1.6, 2.6, zc + e), [0.5, 0.07, 0.03], undefined, [1, 1, 0.12, 0.12]);
+        });
       }
-      lit.box(b, -2, 2, 0, 0.4, -2.2, 2.2, C.dark);
+      lit.rbox(b, -2, 2, 0, 0.4, -2.2, 2.2, 0.15, C.dark);
     } else if (kind === 'mast') {
-      lit.box(b, -0.18, 0.18, 0, 8.5, -0.18, 0.18, C.steel);
-      lit.box(b, -0.6, 0.6, 0, 0.6, -0.6, 0.6, C.dark);
-      neon.box(moved(b, 0, 8.5, 0), -0.5, 0.5, 0, 0.5, -1.1, 1.1, spot.side < 0 ? N.cyan : N.orange);
+      if (rng.chance(0.5)) antennaFarm(kit, b, rng);
+      else {
+        lit.lathe(b, [[0.6, 0], [0.62, 0.3], [0.2, 0.7], [0.14, 8.4]], 6, C.steel, { foot: 0.7 });
+        beacon(kit, standAt(b, 0, 8.4, 0), spot.side < 0 ? N.cyan : N.orange, phase, 5);
+      }
     } else if (stackFits(kit, b, 2, 1, 3)) {
       containerStack(kit, b, rng, 2, 1, low ? 1 : 3);
     }
@@ -141,14 +159,28 @@ export function stationCore(kit: Kit): void {
     chase.quad(at(b, -1.7, y, -1.56), at(b, 1.7, y, -1.56), at(b, 1.7, y + 0.8, -1.56), at(b, -1.7, y + 0.8, -1.56), N.white, [u, 0, u, 1]);
     chase.quad(at(b, -1.7, y, 1.56), at(b, 1.7, y, 1.56), at(b, 1.7, y + 0.8, 1.56), at(b, -1.7, y + 0.8, 1.56), N.white, [u, 0, u, 1]);
   }
-  // window dots round the big drum
-  for (let k = 0; k < sides * 2; k++) {
-    const a = ((k + 0.5) / (sides * 2)) * Math.PI * 2;
-    const rr = r1 * Math.cos(Math.PI / sides) + 0.1;
-    const p = at(b, Math.cos(a) * rr, 2.5, Math.sin(a) * rr);
-    const t: V = mad(mul(b.x, -Math.sin(a)), b.z, Math.cos(a));
-    if (k % 3 !== 0) neon.quad(mad(p, t, -1.1), mad(p, t, 1.1), mad(mad(p, t, 1.1), b.y, 1.6), mad(mad(p, t, -1.1), b.y, 1.6), k % 2 === 0 ? N.warm : N.cyan);
+  // bands of lit windows round the drums: whole decks of rooms, a few of them switching on and off.
+  // The cylinder's corners lie on these angles in the basis its own builder derives from the axis.
+  const band = (r: number, y0: number, y1: number, seed: number): void => {
+    for (let k = 0; k < sides; k++) {
+      const a0 = (k / sides) * Math.PI * 2;
+      const a1 = ((k + 1) / sides) * Math.PI * 2;
+      const rr = r + 0.12;
+      const p = (a: number, y: number): V => add(at(b, 0, y, 0), mad(mul(b.z, -Math.cos(a) * rr), b.x, Math.sin(a) * rr));
+      windows(kit, p(a0, y0), p(a1, y0), p(a1, y1), p(a0, y1), shade(N.warm, 0.8), 2.4, y1 - y0 > 3 ? (y1 - y0) / 2 : y1 - y0, seed);
+    }
+  };
+  band(r1, 0.5, 6.5, 1);
+  band(r1 * 0.66, 13, 16.4, 2);
+  if (quality !== 'low') {
+    band(r1 * 0.66, 21.5, 24.5, 3);
+    band(r1 * 0.36, 32, 35, 4);
+    // the command deck: a saucer on the spire with a ring of windows, and the station's radar turning on top
+    lit.lathe(standAt(b, 0, 64, 0), [[1.6, 0], [7, 1.6], [8, 3.2], [7, 4.6], [3, 5.6]], sides, C.white, { foot: 0.72, tones: [C.mid, C.white, C.white, C.steel, C.orange] });
+    withFx(neon, [6, 6, 0.2, 0.5], () => neon.torus(standAt(b, 0, 67.2, 0), 8.05, 0.28, sides * 2, 3, N.cyan));
   }
+  radar(kit, standAt(b, 0, quality === 'low' ? 86 : 69.6, 0), quality === 'low' ? 5 : 6.5, 0.2);
+  halo(kit, at(b, 0, 88, 0), 14, N.red, { always: true, rate: 0.5, phase: 0 });
   // arms: radiators on alternate ones, and transit tubes out towards the decks
   const arms = quality === 'low' ? 4 : 6;
   for (let k = 0; k < arms; k++) {
@@ -209,6 +241,18 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
       docked.push({ pos: at(b, -W - 62, 7, 18), dir: b.z, up: b.y, scale: 1.25 });
       lit.cyl(at(b, -W - 62, 7, -8), at(b, -W - 62, 7, 6), 2.4, 2.4, 8, C.steel, true, b.y);
       neon.cyl(at(b, -W - 62, 7, -1), at(b, -W - 62, 7, 1), 2.5, 2.5, 8, N.orange, false, b.y);
+      // docking rings: one holds the moored hauler, the other is the berth the courier comes in to
+      for (const [z, tone] of [[6.4, N.orange], [-36, N.green]] as const) {
+        const ring: Basis = { o: at(b, -W - 62, z < 0 ? 16 : 7, z), x: b.x, y: b.z, z: b.y };
+        lit.torus(ring, 5.2, 0.7, quality === 'low' ? 12 : 20, 6, C.white);
+        withFx(neon, [6, 5, 0.3, 0.4], () => neon.torus(ring, 4.4, 0.16, quality === 'low' ? 12 : 20, 3, tone));
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + 0.78;
+          lit.capsule(at(ring, Math.cos(a) * 5.2, 0, Math.sin(a) * 5.2), at(ring, Math.cos(a) * 6.6, -1.2, Math.sin(a) * 6.6), 0.5, 6, C.orange);
+        }
+        halo(kit, ring.o, 9, tone);
+      }
+      lit.truss(at(b, -W - 62, 7, -8), at(b, -W - 62, 16, -36), 2, 8, C.steel, b.y, 2);
     }
   }
 
@@ -264,8 +308,34 @@ export function outliers(kit: Kit, docked: Array<{ pos: V; dir: V; up: V; scale:
  * each bend they carry radiator fins; on the inside only a light below road level.
  */
 export function tubeExterior(kit: Kit, s0: number, s1: number): void {
-  const { lit, neon, track } = kit;
+  const { lit, neon, field, track } = kit;
   const f = makeFrame();
+  const rb = track.main;
+  // A skin of light just outside the track's own glass: it brightens where the glass is seen
+  // edge-on and a streak of reflected sun slides along it. One more see-through layer, so the
+  // cheap tier goes without. Under the road, a rib every few metres cradles the tube.
+  const k0 = Math.ceil(s0 / rb.step) + 1;
+  const k1 = Math.floor(s1 / rb.step) - 1;
+  const arch = (row: number, t: number, grow: number): V => {
+    const hw = rb.halfWidth[row % rb.n]! + 0.9 + grow;
+    return ribbonPoint(rb, row, -Math.cos(t * Math.PI) * hw, Math.sin(t * Math.PI) * (6.2 + grow) + 0.45);
+  };
+  if (kit.quality !== 'low') {
+    withFx(field, [6, 0, 0, 0], () => {
+      for (let row = k0; row < k1; row += 2) {
+        for (let facet = 1; facet < 7; facet++) {
+          field.quad(arch(row, facet / 8, 0.12), arch(row + 2, facet / 8, 0.12), arch(row + 2, (facet + 1) / 8, 0.12), arch(row, (facet + 1) / 8, 0.12), [0.1, 0.24, 0.36], [(row * rb.step) / 30, facet / 8, ((row + 2) * rb.step) / 30, (facet + 1) / 8]);
+        }
+      }
+    });
+  }
+  const ribEvery = kit.quality === 'high' ? 3 : 5;
+  for (let row = k0; row < k1; row += ribEvery) {
+    const hw = rb.halfWidth[row % rb.n]! + 1.1;
+    const path: V[] = [];
+    for (let j = 0; j <= 6; j++) path.push(ribbonPoint(rb, row, -Math.cos((j / 6) * Math.PI) * hw, -0.35 - Math.sin((j / 6) * Math.PI) * 2.3));
+    lit.tube(path, 0.2, kit.quality === 'low' ? 4 : 5, row % (ribEvery * 2) === 0 ? C.white : C.steel);
+  }
   const n = Math.max(2, Math.round((s1 - s0) / 40));
   for (let i = 0; i < n; i++) {
     const s = s0 + ((i + 0.5) / n) * (s1 - s0);

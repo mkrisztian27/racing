@@ -3,8 +3,9 @@
  * they stop. The deck is a grid laid in the plane the start straight lies in (taken from the road
  * frame there, not from world up) and sits a little below the road so banked turns clear it.
  */
-import { add, at, dot, lerp, mad, mul, shade, sub, type Basis, type V } from './geo';
-import { C, N, deckHeight, onDeck, ribbonAxis, ribbonPoint, sampleOf, type Kit } from './kit';
+import { add, at, cross, dot, lerp, mad, mul, norm, shade, sub, type Basis, type V } from './geo';
+import { C, N, deckHeight, onDeck, ribbonAxis, ribbonPoint, sampleOf, withFx, type Kit } from './kit';
+import { antennaFarm, handrail, hatch, pipeRun, radar, thrusterQuad } from './parts';
 import { roadClearance } from '../common/placement';
 
 const CELL = 5.5;
@@ -162,6 +163,13 @@ export class Deck {
  */
 export function buildPlinth(kit: Kit, deck: Deck): void {
   const { track } = kit;
+  const fast = new Set<number>();
+  for (const f of track.features) {
+    if (f.type !== 'boostPad') continue;
+    const rbf = track.ribbons[f.ribbon]!;
+    const row = Math.round(f.s / rbf.step);
+    for (let k = -14; k <= 8; k++) fast.add(f.ribbon * 100000 + sampleOf(rbf, row + k - ((row + k) % 2)));
+  }
   for (const rb of track.ribbons) {
     const last = rb.closed ? rb.n : rb.n - 2;
     for (let k = 0; k < last; k += 2) {
@@ -180,6 +188,11 @@ export function buildPlinth(kit: Kit, deck: Deck): void {
         const probe = mad(a, ribbonAxis(rb, rb.up, k), 0.6);
         if (roadClearance(track, probe[0], probe[1], probe[2], 3, 3) < 0.3) continue;
         kit.lit.quad(a, b, onDeck(kit, b), onDeck(kit, a), C.dark);
+        // an energy conduit along the plinth: pulses run the way the lap runs, quicker by a boost pad
+        const quick = fast.has(rb.index * 100000 + (k - (k % 2))) ? 1.4 : 0.6;
+        const c0 = add(mad(a, kit.deckN, -0.62), mul(ribbonAxis(rb, rb.right, k), side * 0.04));
+        const c1 = add(mad(b, kit.deckN, -0.62), mul(ribbonAxis(rb, rb.right, k + 2), side * 0.04));
+        if (kit.quality !== 'low' || k % 4 === 0) withFx(kit.neon, [6, 9, quick, 0.3], () => kit.neon.quad(c0, c1, mad(c1, kit.deckN, -0.16), mad(c0, kit.deckN, -0.16), side < 0 ? N.cyan : N.orange, [k * rb.step, 0, (k + 2) * rb.step, 1]));
         if (k % 4 === 0) {
           const u = (k * rb.step) / 56;
           const out = mul(ribbonAxis(rb, rb.right, k), side * 0.05);
@@ -241,6 +254,29 @@ export function buildOuterHull(kit: Kit, s0: number, s1: number): void {
         const d = lift(lerp(point(next, side, 3), point(next, side, 4), 0.5), next);
         const c2 = lift(lerp(point(row, side, 3), point(row, side, 4), 0.62), row);
         kit.chase.quad(c, lerp(c, d, 0.25), mad(lerp(c, d, 0.25), sub(c2, c), 1), c2, N.white, [u, 0, u, 1]);
+      }
+    }
+    // fittings on the plating beside the road, all of them below the road surface: hatches with
+    // handrails, thruster quads that puff, antennas, a radar, pipes running along the hull
+    if ((row - k0) % (STEP * 2) === STEP && kit.quality !== 'low') {
+      for (const side of [-1, 1]) {
+        const i = sampleOf(rb, row);
+        const o = lerp(point(row, side, 2), point(row, side, 3), rng.range(0.25, 0.8));
+        const along = ribbonAxis(rb, rb.tan, row);
+        const out = sub(point(row, side, 3), point(row, side, 2));
+        const y = norm(cross(along, out));
+        const up: V = dot(y, ribbonAxis(rb, rb.up, row)) < 0 ? mul(y, -1) : y;
+        const b: Basis = { o, x: norm(cross(up, along)), y: up, z: along };
+        // on the inside of a bend the plating is pinched: leave it bare
+        if (rb.curvature[i]! * side > 0.004) continue;
+        const roll = rng.int(5);
+        if (roll === 0) {
+          hatch(kit, b, 1);
+          handrail(kit, [at(b, -1.8, 0, -1.8), at(b, 1.8, 0, -1.8), at(b, 1.8, 0, 1.8)], up, 1);
+        } else if (roll === 1) thrusterQuad(kit, b, rng.next());
+        else if (roll === 2) antennaFarm(kit, b, rng);
+        else if (roll === 3) radar(kit, b, 1.5, rng.next());
+        else pipeRun(kit, [at(b, 0, 0.5, -5), at(b, 0, 0.5, -1.5), at(b, 0.8, 0.5, 0), at(b, 0.8, 0.5, 5)], 0.3, side < 0 ? C.orange : C.teal, up, 0.5);
       }
     }
     // a pylon from the hull up to the road slab

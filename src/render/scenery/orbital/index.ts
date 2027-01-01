@@ -7,12 +7,12 @@
  * on the track author's props (`def.scenery.props`) and tags; a layout without them still gets the
  * backdrop, decks and roadside dressing.
  */
-import { BoxGeometry, Color, DoubleSide, AdditiveBlending, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector3, type DataTexture, type Material } from 'three';
+import { BoxGeometry, Color, DoubleSide, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, Points, Vector3, type Material } from 'three';
 import { gateBlockedSide } from '@/core/hazards';
-import { makeFrame, type GateRuntime } from '@/core/track';
+import { EDGE_OPEN, makeFrame, SURF_GAP, type GateRuntime, type TrackRuntime } from '@/core/track';
 import type { Scenery, SceneryContext } from '../types';
 import { buildBackdrop, type Docked } from './backdrop';
-import { cargoCrane, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
+import { cargoCrane, cargoFloor, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
 import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
 import { outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
 import { at, moved, vec } from './geo';
@@ -20,16 +20,51 @@ import { airlockFrame, hangarBay, startGantry } from './hangar';
 import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
 import { createKit, deckBasis, N, placeAt, tagS } from './kit';
 import { habitatRing, ringFloorDressing, ringPortal, ringShape, type RingShape } from './ring';
-import { chaseTexture, fieldTexture } from './textures';
+import { fxMaterial, glowMaterial, litMaterial, TIME_WRAP } from './shaders';
+
+/**
+ * The hole in the road nearest to `s`, read from the surface flags: [start, end] in metres. The
+ * simulation takes the nearest sample, so a hole begins half a step before its first flagged sample.
+ */
+function gapNear(track: TrackRuntime, ribbon: number, s: number): [number, number] | null {
+  const rb = track.ribbons[ribbon];
+  if (!rb) return null;
+  let best = -1;
+  for (let k = 0; k < rb.n; k++) if ((rb.surface[k]! & SURF_GAP) !== 0 && (best < 0 || Math.abs(k * rb.step - s) < Math.abs(best * rb.step - s))) best = k;
+  if (best < 0 || Math.abs(best * rb.step - s) > 60) return null;
+  let k0 = best;
+  let k1 = best;
+  while (k0 > 0 && (rb.surface[k0 - 1]! & SURF_GAP) !== 0) k0--;
+  while (k1 < rb.n - 1 && (rb.surface[k1 + 1]! & SURF_GAP) !== 0) k1++;
+  return [(k0 - 0.5) * rb.step, (k1 + 0.5) * rb.step];
+}
+
+/** The longest stretch of the main road with an open edge on either side: where the outer hull shows. */
+function openRun(track: TrackRuntime): [number, number] | null {
+  const rb = track.main;
+  let best: [number, number] | null = null;
+  let from = -1;
+  for (let k = 0; k <= rb.n; k++) {
+    const open = k < rb.n && (rb.edgeL[k] === EDGE_OPEN || rb.edgeR[k] === EDGE_OPEN);
+    if (open && from < 0) from = k;
+    if (!open && from >= 0) {
+      if (!best || k - from > (best[1] - best[0]) / rb.step) best = [from * rb.step, (k - 1) * rb.step];
+      from = -1;
+    }
+  }
+  return best && best[1] - best[0] > 20 ? best : null;
+}
 
 const SKY = { top: 0x000003, horizon: 0x02060f, fog: 0x010206, fogDensity: 0.0006 };
 
 export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   const { track } = ctx;
-  const kit = createKit(track, ctx.quality);
+  // reduced motion: the renderer does not pass its flag to scenery, so the system setting decides
+  const asked = (ctx as { reducedMotion?: boolean }).reducedMotion;
+  const calm = asked ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const kit = createKit(track, ctx.quality, calm);
   const group = new Group();
   group.name = 'halo-station';
-  const textures: DataTexture[] = [];
   const f = makeFrame();
   const halfWidthAt = (ribbon: number, s: number): number => track.frameAt(ribbon, s, f).halfWidth;
   const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -54,9 +89,10 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   const sGlassIn = tagS(track, 'glassIn');
   const bridge: [number, number] | null = sAirlock !== null && sGlassOut !== null && sGlassOut > sAirlock ? [sAirlock + 14, sGlassOut - 2] : null;
   if (bridge) deck.setReach(bridge[0], bridge[1], 0, 26);
-  const sHull = tagS(track, 'hull');
   const sCargo = tagS(track, 'cargo');
-  const hullRun: [number, number] | null = sHull !== null && sCargo !== null && sCargo > sHull ? [sHull - 4, sCargo + 2] : null;
+  // the outer hull replaces the deck exactly where the road's edges are open, as the road was built
+  const openEdges = openRun(track);
+  const hullRun: [number, number] | null = openEdges ? [openEdges[0] - 2, openEdges[1] + 2] : null;
   if (hullRun) deck.setReach(hullRun[0] + 4, hullRun[1] - 4, 0, 30);
 
   // ---- set pieces on the author's props ----------------------------------------------------
@@ -89,9 +125,13 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
       case 'ring-portal':
         if (ring) ringPortal(kit, p.ribbon, p.s, Math.abs(p.s - ring.sIn) < Math.abs(p.s - ring.sOut) ? -1 : 1, ring, signRng);
         break;
-      case 'hull-breach':
-        debris = hullBreach(kit, p, hw, num(p.params.length, 10), deck, group);
+      case 'hull-breach': {
+        // the prop only says which hole is meant: where it starts and ends is read off the road
+        const gap = p.ribbon >= 0 ? gapNear(track, p.ribbon, p.s) : null;
+        if (gap) debris = hullBreach(kit, placeAt(track, p.ribbon, (gap[0] + gap[1]) / 2), hw, gap[1] - gap[0], deck, group, p.ribbon, gap[0]);
+        else debris = hullBreach(kit, p, hw, num(p.params.length, 10), deck, group, Math.max(0, p.ribbon), p.s);
         break;
+      }
       case 'solar-array':
         solarArray(kit, p, p.scale);
         break;
@@ -101,6 +141,7 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
       case 'container-stack': {
         const b = deckBasis(kit, p);
         if (stackFits(kit, b, 3, 2, 3)) containerStack(kit, b, signRng, 3, 2, 3);
+        cargoFloor(kit, b, signRng);
         kit.reserved.push({ c: b.o, r: 10 });
         break;
       }
@@ -128,31 +169,32 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   outliers(kit, docked);
   const sTubeOut = tagS(track, 'tubeOut');
   roadsideScatter(kit, deck, sCargo !== null && sTubeOut !== null ? [sCargo, sTubeOut] : null);
-  const backdrop = buildBackdrop(kit, group, textures, docked);
+  const backdrop = buildBackdrop(kit, group, docked);
 
   // ---- meshes ------------------------------------------------------------------------------
-  const chaseMap = chaseTexture();
-  const fieldMap = fieldTexture();
-  textures.push(chaseMap, fieldMap);
-  const materials: Material[] = [
-    new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
-    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false }),
-    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false, map: chaseMap }),
-    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false, map: fieldMap, transparent: true, blending: AdditiveBlending, depthWrite: false }),
-  ];
+  kit.neon.append(kit.chase);
+  const materials: Material[] = [litMaterial(kit.fx, false), litMaterial(kit.fx, true), glowMaterial(kit.fx), fxMaterial(kit.fx)];
   const layers = [
-    { name: 'station', geo: kit.lit, uv: false },
-    { name: 'station-glow', geo: kit.neon, uv: false },
-    { name: 'station-lamps', geo: kit.chase, uv: true },
-    { name: 'station-fields', geo: kit.field, uv: true },
+    { name: 'station', geo: kit.lit },
+    { name: 'station-moving', geo: kit.mov },
+    { name: 'station-glow', geo: kit.neon },
+    { name: 'station-fields', geo: kit.field },
   ];
   layers.forEach((layer, i) => {
-    if (layer.geo.empty) return;
-    const mesh = new Mesh(layer.geo.toGeometry(layer.uv), materials[i]);
+    if (layer.geo.empty) {
+      materials[i]!.dispose();
+      return;
+    }
+    const mesh = new Mesh(layer.geo.toGeometry(), materials[i]);
     mesh.name = layer.name;
     mesh.matrixAutoUpdate = false;
+    // parts move in the vertex shader, cards turn to the camera: the resting bounds mean little
+    if (i === 1 || i === 3) mesh.frustumCulled = false;
     // the fields are light you can drive through, never a solid thing
-    if (layer.name === 'station-fields') mesh.userData.ignoreRoadCheck = true;
+    if (layer.name === 'station-fields') {
+      mesh.userData.ignoreRoadCheck = true;
+      mesh.renderOrder = 4;
+    }
     group.add(mesh);
   });
 
@@ -199,21 +241,19 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
     group,
     sky: SKY,
     update(time, _dt, camera) {
+      // the one clock of every shader here, wrapped so single precision holds for hours
+      kit.fx.time.value = time % TIME_WRAP;
       backdrop.update(time, camera);
       debris?.update(time);
       setLamps(time);
-      // lamps light in turn as the pulse slides along each run; fields shimmer upward
-      chaseMap.offset.x = -((time * 0.55) % 1);
-      fieldMap.offset.y = -((time * 0.12) % 1);
     },
     dispose() {
       group.traverse((o) => {
-        if (!(o instanceof Mesh)) return;
+        if (!(o instanceof Mesh || o instanceof Points || o instanceof LineSegments)) return;
         o.geometry.dispose();
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
         if (o instanceof InstancedMesh) o.dispose();
       });
-      for (const t of textures) t.dispose();
       group.clear();
     },
   };
