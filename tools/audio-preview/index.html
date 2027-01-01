@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Nebula Dash - audio preview</title>
+    <style>
+      body { margin: 0; padding: 12px; background: #070a1a; color: #d8e4ff; font: 13px/1.4 system-ui, sans-serif; }
+      h1 { font-size: 16px; margin: 0 0 8px; color: #7df9ff; }
+      h2 { font-size: 12px; margin: 12px 0 4px; color: #ff7ad9; text-transform: uppercase; letter-spacing: 0.08em; }
+      button { margin: 2px; padding: 5px 9px; background: #141a3a; color: #d8e4ff; border: 1px solid #3a4a9a; border-radius: 6px; font: inherit; cursor: pointer; }
+      button:hover { border-color: #7df9ff; }
+      button.on { background: #2a3f8f; border-color: #7df9ff; }
+      canvas { display: block; width: 100%; height: 150px; background: #0b1030; border: 1px solid #26306a; border-radius: 6px; margin-top: 6px; }
+      pre { margin: 6px 0 0; padding: 8px; background: #0b1030; border-radius: 6px; white-space: pre-wrap; min-height: 2.8em; }
+      label { margin-right: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Nebula Dash - audio preview</h1>
+    <div>
+      <label>Music <input id="vol-music" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+      <label>Effects <input id="vol-sfx" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+      <span id="state"></span>
+    </div>
+    <h2>Music (live)</h2>
+    <div id="music"></div>
+    <h2>Measure (rendered offline, 20 s)</h2>
+    <div id="render"></div>
+    <canvas id="scope" width="900" height="150"></canvas>
+    <pre id="stats">Render a theme to see its numbers.</pre>
+    <h2>Effects</h2>
+    <div id="effects"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
