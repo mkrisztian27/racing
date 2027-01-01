@@ -26,13 +26,14 @@ describe('solo flow', () => {
 
     app.actions.startRace();
     expect(app.store.get()).toMatchObject({ screen: 'loading', loadingText: 'Neon Heights' });
-    expect(r.calls).toContain('load:megacity:2');
+    // People start in the first rows: the solo player has the first slot.
+    expect(r.calls).toContain('load:megacity:0');
     expect(a.calls).toContain('music:city');
     await settle();
     expect(screen(app)).toBe('race');
     expect(i.calls.at(-1)).toBe('controls:true');
     expect(wake.at(-1)).toBe(true);
-    expect(app.race()).toMatchObject({ phase: 'countdown', myKart: 2, laps: 1, paused: false });
+    expect(app.race()).toMatchObject({ phase: 'countdown', myKart: 0, laps: 1, paused: false });
 
     // Countdown: the kart is held; after GO the held throttle moves it.
     runUntil(app, () => app.race()!.time >= 0, 400);

@@ -99,7 +99,7 @@ describe('room: Nebula Cup', () => {
 
     // ---- race 1 ----
     const first = race(room, 11, RACE_1);
-    expect(first.karts.slice(0, 4).every((k) => !k.human)).toBe(true);
+    expect(first.karts.slice(0, 4).every((k) => k.human)).toBe(true);
     expect(room.state.phase).toBe('results');
     expect(table(room)).toEqual([
       ['a', 15],

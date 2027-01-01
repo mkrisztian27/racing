@@ -59,12 +59,15 @@ export function lineUp(players: readonly LobbyPlayer[], cpuCount: number, seed: 
   return entrants;
 }
 
-/** A first (or only) race: computer drivers in front, the people behind them in a seeded random order. */
+/**
+ * A first (or only) race: the people in the first rows in a seeded random order, the computer
+ * drivers behind them (design §6.4).
+ */
 export function openingGrid(entrants: readonly Entrant[], seed: number): Entrant[] {
   const people = new Rng(mixSeed(seed, GRID_SALT)).shuffle(
     entrants.filter((e) => e.human).sort((a, b) => a.seat - b.seat),
   );
-  return [...entrants.filter((e) => !e.human), ...people];
+  return [...people, ...entrants.filter((e) => !e.human)];
 }
 
 /** Later cup races: the reverse of the standings, so the leader starts last. */
