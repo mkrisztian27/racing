@@ -132,6 +132,13 @@
   border-left-color: color-mix(in srgb, var(--seat) 45%, transparent);
   background: rgba(4, 8, 30, 0.3);
 }
+/* Browsers without color-mix() (iOS before 16.2, Chrome before 111) would drop the whole declaration. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-seat[data-kind='cpu'],
+  .nd-seat[data-kind='open'] {
+    border-left-color: var(--seat);
+  }
+}
 .nd-seat--me {
   background: rgba(41, 230, 255, 0.14);
   box-shadow: inset 0 0 0 1.5px rgba(41, 230, 255, 0.55);
