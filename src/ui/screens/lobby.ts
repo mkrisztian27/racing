@@ -1,15 +1,70 @@
 /** The room before a race: who is here, what will be raced, and the link that brings friends in. */
-import { MAX_PLAYERS, type LobbyPlayer } from '@/core/net';
+import { MAX_PLAYERS, type CupState, type LobbyPlayer, type LobbyState } from '@/core/net';
 import type { AppState } from '@/core/app';
 import { avatar, seatColor, setAvatar } from '../components/avatar';
 import { art, button, el, enterFullscreen, setShown, setStyleVar, setText } from '../components/dom';
 import { ICON } from '../components/icons';
-import { guestWaitingText, splitLink } from '../components/moments';
+import { splitLink } from '../components/moments';
 import { profileBlock } from '../components/pilot-picker';
 import { raceSettingsForm } from '../components/race-settings';
 import type { UiContext, ViewFactory } from './types';
 
 const SHARE_LABEL = 'Share link';
+
+/** A cup that waits in the lobby: its race was interrupted when the host left, and Start runs it again. */
+function cupOnHold(room: LobbyState): CupState | null {
+  return room.phase === 'lobby' && room.cup && !room.cup.finished && room.settings.mode === 'cup' ? room.cup : null;
+}
+
+const raceOf = (cup: CupState): string => `race ${Math.min(cup.raceIndex + 1, cup.tracks.length)} of ${cup.tracks.length}`;
+
+/**
+ * True when the player has, or will be given, a kart in the cup's next race: its racers, and as many
+ * newcomers (by seat) as there are computer drivers, or racers who left for good, to replace.
+ */
+function seatInCup(room: LobbyState, cup: CupState, playerId: string | null): boolean {
+  if (cup.entrants.some((e) => e.id === playerId)) return true;
+  const spare = cup.entrants.filter((e) => !e.human || !room.players.some((p) => p.id === e.id)).length;
+  const waiting = room.players
+    .filter((p) => p.connected && !cup.entrants.some((e) => e.id === p.id))
+    .sort((a, b) => a.seat - b.seat);
+  const place = waiting.findIndex((p) => p.id === playerId);
+  return place >= 0 && place < spare;
+}
+
+/**
+ * The line under the lobby's spinner (guests) or under its link (host). Someone who arrives while a
+ * race or a cup is on waits in the lobby: what they read must be true in every phase, or the lobby
+ * looks stuck. '' when there is nothing to say.
+ */
+export function lobbyStatusText(room: LobbyState, myPlayerId: string | null, host: boolean): string {
+  const { phase, cup } = room;
+  if (phase === 'lobby') {
+    const held = cupOnHold(room);
+    if (held)
+      return host
+        ? `Cup: ${raceOf(held)} - Start runs it again.`
+        : `Cup: ${raceOf(held)} - waiting for the host to run it again…`;
+    return host ? '' : 'Waiting for the host to start…';
+  }
+  const NEXT = ' You are in the next one!';
+  if (!cup) return (phase === 'results' ? 'The race just finished.' : 'A race is on.') + NEXT;
+  const last = cup.raceIndex >= cup.tracks.length - 1;
+  if (cup.finished || phase === 'podium' || (phase === 'results' && last)) return `The cup just finished.${NEXT}`;
+  if (last && phase !== 'draft') return `The last cup race is on.${NEXT}`;
+  const what =
+    phase === 'draft'
+      ? 'The racers are picking upgrades.'
+      : `Cup ${raceOf(cup)} ${phase === 'results' ? 'just finished' : 'is on'}.`;
+  return `${what} ${seatInCup(room, cup, myPlayerId) ? 'You are in the next race!' : 'The cup is full: you race when it ends.'}`;
+}
+
+/** What the Start button says. */
+export function startLabel(room: LobbyState): string {
+  const held = cupOnHold(room);
+  if (held) return `Start ${raceOf(held)}`;
+  return room.settings.mode === 'cup' ? 'Start the cup' : 'Start race';
+}
 
 function selectText(node: HTMLElement): void {
   const selection = window.getSelection();
@@ -178,8 +233,8 @@ export const lobbyScreen: ViewFactory = (ctx) => {
   list.append(restRow);
 
   const form = raceSettingsForm(actions, { withFill: true });
-  const startLabel = el('span', '');
-  const start = button([art(ICON.flag), startLabel], 'primary', () => {
+  const startText = el('span', '');
+  const start = button([art(ICON.flag), startText], 'primary', () => {
     enterFullscreen(ctx.get().isTouch);
     actions.startRace();
   });
@@ -255,17 +310,20 @@ export const lobbyScreen: ViewFactory = (ctx) => {
       setShown(start, host);
       setShown(waiting, !host);
       // Someone who arrives mid-race sits in the lobby until it ends: say so, or it looks stuck.
-      setText(waitingText, guestWaitingText(room.phase));
-      setText(startLabel, room.settings.mode === 'cup' ? 'Start the cup' : 'Start race');
+      const note = lobbyStatusText(room, state.myPlayerId, host);
+      setText(waitingText, host ? '' : note);
+      setText(startText, startLabel(room));
       setText(
         hint,
         !host
           ? ''
-          : alone
-            ? room.settings.fillCpu
-              ? 'Just you so far. Share the link, or race the CPUs.'
-              : 'Just you so far. Share the link to bring friends in.'
-            : `${room.players.length} racers ready. Anyone with the link can still join.`,
+          : note !== ''
+            ? note
+            : alone
+              ? room.settings.fillCpu
+                ? 'Just you so far. Share the link, or race the CPUs.'
+                : 'Just you so far. Share the link to bring friends in.'
+              : `${room.players.length} racers ready. Anyone with the link can still join.`,
       );
       setShown(hint, hint.textContent !== '');
     },

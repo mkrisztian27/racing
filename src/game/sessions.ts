@@ -187,6 +187,7 @@ export function createSessions(shell: Shell): Sessions {
         skipIntro: flags.skipIntro,
         // The driving controls go away with the finish, not only with the results.
         onLocalFinish: () => shell.sync(store.get()),
+        onFault: (text) => shell.reportProblem(text),
       });
       // A best time must be the player's own, over the track's real distance.
       runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
@@ -322,7 +323,8 @@ export function createSessions(shell: Shell): Sessions {
     screen: 'setup' | 'loading',
     resume?: LobbyState,
   ): NetSession {
-    const authority = createRoomAuthority('SOLO', settings, {
+    // Solo always fills the grid: "CPUs: None" chosen in a lobby is a choice about that room.
+    const authority = createRoomAuthority('SOLO', { ...settings, fillCpu: true }, {
       ...shell.roomOptions(),
       ...(resume ? { resume } : {}),
     });

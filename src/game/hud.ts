@@ -3,7 +3,7 @@ import type { HudFrame, MinimapDot, StandingRow } from '@/core/app';
 import { clamp01, distance } from '@/core/math';
 import type { IWorld, KartState, SimEvent } from '@/core/sim';
 import { Item } from '@/core/types';
-import { COUNTDOWN, TOP_SPEED } from '@/sim/tuning';
+import { COUNTDOWN, RACE, TOP_SPEED } from '@/sim/tuning';
 
 export function makeHudFrame(): HudFrame {
   return {
@@ -29,6 +29,7 @@ export function makeHudFrame(): HudFrame {
     finished: false,
     spectating: false,
     hostSilent: false,
+    endsIn: null,
     track: null,
     dots: [],
     standings: [],
@@ -96,6 +97,56 @@ export class ThreatTracker {
   }
 }
 
+/** The abandoned-race clock is only worth showing near its end: a slow lap must not look like a threat. */
+export const ABANDON_NOTICE = 20;
+
+/**
+ * The two clocks that end a race for those still driving (design §6.4), read from what the world
+ * shows: the time the others get once the first person has finished (RACE.finishGrace), and the end
+ * of a race nobody is driving (every computer driver home, no person on new ground for
+ * RACE.abandonTime). The simulation keeps its own books for the second one; this keeps the same
+ * books from the outside, frame by frame, so it is an honest estimate rather than the exact tick.
+ */
+export class EndClock {
+  /** The furthest each kart has been seen, and the race time at which it got there. */
+  private readonly best: number[] = [];
+  private readonly bestAt: number[] = [];
+
+  /** Seconds until the race ends for everyone, or null while no clock is running. */
+  read(world: IWorld): number | null {
+    const time = world.time;
+    let firstFinish = -1;
+    let people = 0;
+    let stillRacing = 0;
+    let computerOut = false;
+    let lastGround = 0;
+    for (const k of world.karts) {
+      const best = this.best[k.id];
+      if (best === undefined || k.maxProgress > best + RACE.groundStep || time <= 0) {
+        this.best[k.id] = k.maxProgress;
+        this.bestAt[k.id] = Math.max(0, time);
+      }
+      if (k.setup.human) people++;
+      if (k.finished) {
+        if (k.setup.human && (firstFinish < 0 || k.finishTime < firstFinish)) firstFinish = k.finishTime;
+      } else if (k.setup.human) {
+        stillRacing++;
+        lastGround = Math.max(lastGround, this.bestAt[k.id]!);
+      } else {
+        computerOut = true;
+      }
+    }
+    if (world.phase !== 'racing') return null;
+    let left = Infinity;
+    if (firstFinish >= 0) left = firstFinish + RACE.finishGrace - time;
+    if (people > 0 && stillRacing > 0 && !computerOut) {
+      const abandoned = lastGround + RACE.abandonTime - time;
+      if (abandoned <= ABANDON_NOTICE) left = Math.min(left, abandoned);
+    }
+    return Number.isFinite(left) ? Math.max(0, left) : null;
+  }
+}
+
 export interface HudContext {
   /** Kart driven (or watched) on this device, -1 for a spectator. */
   myKart: number;
@@ -103,6 +154,8 @@ export interface HudContext {
   intro: boolean;
   threat: Threat;
   hostSilent: boolean;
+  /** EndClock.read(): seconds until the race ends for everyone still driving, if a clock is running. */
+  endsIn?: number | null;
 }
 
 const mapPoint: [number, number] = [0, 0];
@@ -166,6 +219,7 @@ export function buildHudFrame(out: HudFrame, world: IWorld, ctx: HudContext): Hu
   out.wrongWay = !!mine && mine.wrongWay && !mine.finished && world.phase === 'racing';
   out.warning = out.finished ? 'none' : ctx.threat.warning;
   out.warningLevel = out.finished ? 0 : ctx.threat.level;
+  out.endsIn = mine && !mine.finished && world.phase === 'racing' ? (ctx.endsIn ?? null) : null;
   out.finalLap = !!subject && laps > 1 && subject.lap === laps && !subject.finished && world.phase === 'racing';
 
   out.dots.length = Math.min(out.dots.length, karts.length);

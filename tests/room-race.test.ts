@@ -85,7 +85,7 @@ function expectSoundState(state: LobbyState): void {
 }
 
 describe('room: the grid', () => {
-  it('fills the grid to eight with computer drivers in front and the people behind them', () => {
+  it('fills the grid to eight with the people in the first rows and computer drivers behind them', () => {
     const room = roomWith([
       ['ann', 'nova'],
       ['bo', 'nova'],
@@ -94,16 +94,16 @@ describe('room: the grid', () => {
     expectSoundSetup(setup);
     expect(room.state.phase).toBe('loading');
     expect(setup.karts).toHaveLength(8);
-    expect(setup.karts.map((k) => k.human)).toEqual([false, false, false, false, false, false, true, true]);
+    expect(setup.karts.map((k) => k.human)).toEqual([true, true, false, false, false, false, false, false]);
     expect(
       setup.karts
-        .slice(6)
+        .slice(0, 2)
         .map((k) => k.entrant)
         .sort(),
     ).toEqual(['ann', 'bo']);
     expect(
       setup.karts
-        .slice(0, 6)
+        .slice(2)
         .map((k) => k.entrant)
         .sort(),
     ).toEqual(['cpu:0', 'cpu:1', 'cpu:2', 'cpu:3', 'cpu:4', 'cpu:5']);
@@ -179,9 +179,9 @@ describe('room: the grid', () => {
     ];
     const orderFor = (seed: number): string => {
       const setup = roomWith(humans).beginRace(seed);
-      expect(setup.karts.slice(0, 4).every((k) => !k.human)).toBe(true);
+      expect(setup.karts.slice(4).every((k) => !k.human)).toBe(true);
       return setup.karts
-        .slice(4)
+        .slice(0, 4)
         .map((k) => k.entrant)
         .join(',');
     };

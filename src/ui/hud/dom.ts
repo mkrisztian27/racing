@@ -37,6 +37,7 @@ export interface HudDom {
   meterSpeed: Text;
   countdown: HTMLDivElement;
   finalLap: HTMLDivElement;
+  endsIn: HTMLDivElement;
   warning: HTMLDivElement;
   warningIcons: Map<'seeker' | 'comet', HTMLDivElement>;
   warningText: HTMLDivElement;
@@ -101,6 +102,9 @@ export function buildHud(parent: HTMLElement, mapCanvas: HTMLCanvasElement): Hud
 
   // Alerts sit in the sky above the road, never over the kart.
   const alerts = el('nd-hud-alerts', root);
+  // The clock that ends the race for those still driving: first in the column, so it never jumps.
+  const endsIn = el('nd-hud-endsin', alerts);
+  endsIn.setAttribute('role', 'timer');
   const wrongWay = el('nd-hud-wrongway', alerts);
   wrongWay.innerHTML = WRONG_WAY_ICON;
   el('', wrongWay, 'WRONG WAY');
@@ -149,6 +153,7 @@ export function buildHud(parent: HTMLElement, mapCanvas: HTMLCanvasElement): Hud
     meterSpeed,
     countdown,
     finalLap,
+    endsIn,
     warning,
     warningIcons,
     warningText,

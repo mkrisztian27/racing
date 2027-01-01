@@ -68,6 +68,11 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
     setRaceSettings(patch) {
       const s = shell.session;
       if (!s || s.role === 'guest') return;
+      if (s.role === 'solo') {
+        // Solo has no "CPUs: None": the choice made in a lobby stays that lobby's.
+        const { fillCpu: _lobbyOnly, ...solo } = patch ?? {};
+        patch = solo;
+      }
       shell.chooseRaceSettings(patch);
       s.setSettings(patch);
       shell.sound('toggle');

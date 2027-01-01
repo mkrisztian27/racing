@@ -201,9 +201,14 @@ describe('the Nebula Cup, solo', () => {
       buildTrack(getTrackDef(setup.trackId)),
     );
     plain.karts.forEach((k) => plain.setControl(k.id, 'ai'));
-    while (plain.tick < second.tick) plain.step();
+    // A sharp computer driver can earn the start boost by itself: then the two are about level.
+    let earnedItAnyway = false;
+    while (plain.tick < second.tick) {
+      plain.step();
+      if (plain.time > 0 && plain.time < 0.3 && plain.karts[mine.id]!.boostT > 0) earnedItAnyway = true;
+    }
     expect(plain.time).toBeCloseTo(second.time, 6);
-    expect(mine.progress).toBeGreaterThan(plain.karts[mine.id]!.progress + 2);
+    expect(mine.progress).toBeGreaterThan(plain.karts[mine.id]!.progress + (earnedItAnyway ? -1 : 2));
   });
 
   it('restarts the current cup race without losing the standings or the upgrades', async () => {

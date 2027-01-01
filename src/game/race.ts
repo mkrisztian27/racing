@@ -11,7 +11,7 @@ import type { TrackRuntime } from '@/core/track';
 import type { AudioEngine, CameraMode, GameRenderer, InputManager, UiHandle } from '@/core/view';
 import { helpSteer } from '@/sim/assist';
 import { COUNTDOWN, DT } from '@/sim/tuning';
-import { buildHudFrame, makeHudFrame, ThreatTracker, type Threat } from './hud';
+import { buildHudFrame, EndClock, makeHudFrame, ThreatTracker, type Threat } from './hud';
 import { messagesFor } from './messages';
 import { interpolationAlpha, MAX_STEPS_PER_FRAME, planSteps, raceTimeAt } from './stepper';
 
@@ -38,6 +38,8 @@ export interface RaceDeps {
   skipIntro: boolean;
   /** The local kart crossed the line: from here a computer driver has it. */
   onLocalFinish?: () => void;
+  /** Something threw in the middle of a frame and was contained: told once per kind of fault. */
+  onFault?: (text: string) => void;
 }
 
 export interface FrameResult {
@@ -70,6 +72,9 @@ export class RaceRunner {
   private finalLap = false;
   private readonly threats = new ThreatTracker();
   private readonly threat: Threat = { warning: 'none', level: 0 };
+  private readonly endClock = new EndClock();
+  /** The kinds of fault already reported in this race. */
+  private readonly faults = new Set<string>();
   private readonly input: InputState = neutralInput();
   /** What Steering help makes of `input`; the player's own input is never changed. */
   private readonly helped: InputState = neutralInput();
@@ -166,10 +171,17 @@ export class RaceRunner {
         const live = !this.ended;
         if (live) deps.session.beforeStep();
         if (canDrive) {
-          const use = this.steerHelp ? helpSteer(world, this.myKart, this.input, this.helped) : this.input;
+          // A fault in the help costs the help, never the player's own steering.
+          let use = this.input;
+          if (this.steerHelp) {
+            this.guarded('steering help', () => {
+              use = helpSteer(world, this.myKart, this.input, this.helped);
+            });
+          }
           world.setInput(this.myKart, use);
         }
-        world.step();
+        // A step that throws has not moved the clock: trying again this frame would only throw again.
+        if (!this.guarded('simulation step', () => world.step())) break;
         if (live) deps.session.afterStep();
         this.stepsLastFrame++;
         if ((i & 15) === 15 && performance.now() - started > CATCH_UP_BUDGET_MS) break;
@@ -185,18 +197,39 @@ export class RaceRunner {
     if (hidden) return { draw: false, alpha: 0 };
 
     if (events.length > 0 && this.stepsLastFrame <= STALE_EVENT_STEPS) {
-      deps.renderer.handleEvents(events);
+      // Each consumer on its own: a bad event may cost an effect, never the camera, the HUD or the draw.
+      this.guarded('race effects', () => deps.renderer.handleEvents(events));
       if (wasLive) {
-        deps.audio.handleEvents(events, world, this.myKart);
-        this.threats.onEvents(events, this.myKart, world.time);
+        this.guarded('race sounds', () => deps.audio.handleEvents(events, world, this.myKart));
+        this.guarded('race warnings', () => this.threats.onEvents(events, this.myKart, world.time));
         const ui = deps.ui();
-        if (ui) for (const line of messagesFor(events, world, this.myKart)) ui.message(line);
+        if (ui)
+          this.guarded('race messages', () => {
+            for (const line of messagesFor(events, world, this.myKart)) ui.message(line);
+          });
       }
     }
 
     this.updateCamera();
     this.updateHud();
     return { draw: plan.draw, alpha: interpolationAlpha(target, world.time) };
+  }
+
+  /**
+   * Runs `work`; a throw is contained and reported once per kind of fault (it would otherwise be
+   * reported sixty times a second). Returns false when it threw.
+   */
+  private guarded(what: string, work: () => void): boolean {
+    try {
+      work();
+      return true;
+    } catch (error) {
+      if (!this.faults.has(what)) {
+        this.faults.add(what);
+        this.deps.onFault?.(`${what} failed: ${String(error)}`);
+      }
+      return false;
+    }
   }
 
   /**
@@ -266,6 +299,8 @@ export class RaceRunner {
       intro: this.inIntro,
       threat: this.threat,
       hostSilent: deps.session.status.hostSilent,
+      // Once the results are in, the world is a backdrop: its clocks mean nothing.
+      endsIn: this.ended ? null : this.endClock.read(world),
     });
     deps.ui()?.updateHud(hud);
     deps.input.setTouchHud({ item: hud.item, itemCount: hud.itemCount, rolling: hud.rolling, driftTier: hud.driftTier });
