@@ -146,6 +146,7 @@ function createFakeGame(initial: AppState): { store: AppStore; actions: AppActio
     },
     dismissToast: () => (log('dismissToast'), set({ toast: null })),
     hostNow: () => performance.now(),
+    copyDiagnostics: async () => (log('copyDiagnostics'), true),
   };
 
   return {

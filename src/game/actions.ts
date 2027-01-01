@@ -160,6 +160,10 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
         return false;
       }
     },
+    diagnostics,
+    hostNow() {
+      return shell.session ? shell.session.hostNow() : performance.now();
+    },
     dismissToast() {
       store.update({ toast: null });
     },
