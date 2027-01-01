@@ -87,6 +87,8 @@ export const NET = {
   handoverRetryMs: 500,
   /** One look for the re-formed room, after the first, takes at most this long. */
   handoverLookMs: 3500,
+  /** A host lost without a goodbye: one last look for it, before the room opens under a new one, takes at most this. */
+  handoverCheckMs: 4000,
   /** No new host and no way to become one after this long: the room is over. */
   handoverGiveUpMs: 30000,
   /** A new host keeps the seats of the players it expects back for this long. */

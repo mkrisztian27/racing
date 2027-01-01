@@ -202,6 +202,22 @@ export function withHandover(
       (error: unknown) => (error instanceof JoinRejected && error.reason === 'kicked' ? 'kicked' : null),
     );
 
+  /** One short look for the host this device lost, at the room's own address and the share link's. */
+  const checkOldHost = (g: number, seat: string): Promise<NetSession | 'kicked' | null> =>
+    new Promise((resolve) => {
+      let late = false;
+      const cancel = timer(() => {
+        late = true;
+        resolve(null);
+      }, NET.handoverCheckMs);
+      void look([g], g === 0 ? [] : [0], seat, 0, 0).then((found) => {
+        if (!late) {
+          cancel();
+          resolve(found);
+        } else if (found && found !== 'kicked') found.leave();
+      });
+    });
+
   const sleep = (ms: number): Promise<void> => new Promise((resolve) => void timer(resolve, ms));
 
   // ---- a guest whose host is gone ---------------------------------------------------------------
@@ -233,7 +249,7 @@ export function withHandover(
       else finish('host-left', 'The host left and nobody could take over the room.');
     };
     // The loop below gives up by itself, unless the network leaves one of its steps hanging.
-    timer(giveUp, NET.handoverGiveUpMs + NET.handoverLookMs + 2000);
+    timer(giveUp, NET.handoverGiveUpMs + NET.handoverLookMs + NET.handoverCheckMs + 2000);
     // Later generations too (this device may have missed a handover), and the addresses of the
     // host it just lost: after a mere network blip on this side, that host is still there.
     const others = [...new Set([g + 2, g + 3, 0, g])].filter((n) => n !== g + 1);
@@ -263,7 +279,21 @@ export function withHandover(
           port?.close();
           return;
         }
-        if (port) return becomeHost(port, room, myId, offset);
+        if (port) {
+          // No goodbye: perhaps only this device was cut off. It has its network back (the address
+          // is open), so see whether the old host is still there before a second room comes of it.
+          // Whoever knocks on the new address meanwhile waits there.
+          const old = silent ? await checkOldHost(g, myId) : null;
+          if (!old && !job.dead) return becomeHost(port, room, myId, offset);
+          port.close();
+          if (job.dead) {
+            if (old && old !== 'kicked') old.leave();
+            return;
+          }
+          if (old === 'kicked') return finish('kicked', 'The host removed you from this room.');
+          if (old) swap(old);
+          return;
+        }
         wait = 0;
         await sleep(round === 0 ? 50 : 1000);
       }

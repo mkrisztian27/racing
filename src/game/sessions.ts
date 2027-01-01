@@ -17,6 +17,7 @@ import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
 import { cancellableJoin, type CancellableJoin } from './joining';
+import { forgetOwnRoom, ownRoom, rememberOwnRoom } from './last-room';
 import { RaceRunner } from './race';
 import { estimateFinishes } from './results';
 import type { SessionOptions, TakeOver } from '@/net';
@@ -160,6 +161,8 @@ export function createSessions(shell: Shell): Sessions {
       // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
       // A host alone has no room to come back to.
       const company = room.players.some((p) => p.id !== s.myPlayerId && p.connected);
+      // From now on the room can live on without this device: it must not open it a second time.
+      if (company) forgetOwnRoom(deps.storage);
       if (company !== (state.joinCode !== null)) {
         store.update({ joinCode: company ? room.roomCode : null });
         try {
@@ -379,7 +382,9 @@ export function createSessions(shell: Shell): Sessions {
 
   async function openRoom(my: number): Promise<void> {
     let lastError: unknown = null;
-    // A fresh code can collide with a room that already exists ('closed'): try another.
+    // The room this device opened before its page was reloaded, if nobody had joined it yet.
+    const again = ownRoom(deps.storage);
+    // A code can belong to a room that already exists ('closed'): try another.
     for (let tries = 0; tries < 3; tries++) {
       try {
         const authority = createRoomAuthority(
@@ -392,13 +397,14 @@ export function createSessions(shell: Shell): Sessions {
           transport,
           authority,
           shell.profile(),
-          roomSessionOptions(),
+          { ...roomSessionOptions(), ...(again !== null && tries === 0 ? { roomCode: again } : {}) },
         );
         if (my !== shell.attempt) {
           s.leave();
           return;
         }
         shell.connecting = false;
+        rememberOwnRoom(deps.storage, s.room.roomCode);
         adopt(s, { screen: 'lobby' });
         shell.sound('join');
         return;

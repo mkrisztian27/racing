@@ -19,6 +19,7 @@ import { buildTrack } from '@/sim/track/build';
 import { COUNTDOWN } from '@/sim/tuning';
 import { getTrackDef } from '@/tracks';
 import { menuLineup } from './flow';
+import { forgetOwnRoom } from './last-room';
 import type { RaceRunner } from './race';
 import { bestsBySpeed, loadSave, sanitizeRaceSettings, storeSave, type StorageLike } from './settings';
 import { createStore, type WritableStore } from './store';
@@ -357,6 +358,7 @@ export function createShell(deps: AppDeps): Shell {
     joinDead: false,
     forgetRoom() {
       shell.joinDead = false;
+      forgetOwnRoom(deps.storage);
       if (store.get().joinCode !== null) store.update({ joinCode: null });
       try {
         deps.setAddressRoom?.(null);
