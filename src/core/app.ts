@@ -5,7 +5,7 @@
  */
 import type { CupState, LobbyState, NetStatus, RaceSettings } from './net';
 import type { RaceResult } from './sim';
-import type { ItemId, PilotId, Quality, TrackId } from './types';
+import type { ItemId, PilotId, Quality, SpeedClass, TrackId } from './types';
 
 export type Screen = 'home' | 'join' | 'setup' | 'lobby' | 'loading' | 'race' | 'results' | 'draft' | 'podium';
 export type Overlay = 'none' | 'settings' | 'howto' | 'pause';
@@ -28,6 +28,8 @@ export interface Settings {
 }
 
 export type BestTimes = Partial<Record<TrackId, { lap: number; race: number }>>;
+/** Best times are kept per speed class: a lap on Hyper is no measure for one on Cruise. */
+export type BestTimesBySpeed = Partial<Record<SpeedClass, BestTimes>>;
 
 export interface ResultsState {
   trackId: TrackId;
@@ -38,6 +40,12 @@ export interface ResultsState {
   me: string;
   newBestLap: boolean;
   newBestRace: boolean;
+  /**
+   * Optional. This device's best race time here (this speed class, no upgrades), this race
+   * included, in seconds. Absent when this race could not count as one (a cup race with upgrades,
+   * a spectator).
+   */
+  bestTime?: number;
   /**
    * Optional. Estimated finishing times in seconds, by kart id, for karts that were still racing
    * when the race ended (from the distance they had left and their pace). 0 = still racing, but no
@@ -53,6 +61,7 @@ export interface AppState {
   /** null on the home screen. */
   mode: 'solo' | 'host' | 'guest' | null;
   settings: Settings;
+  /** Best times by track, for the speed class the room is set to (or was last used here). */
   bests: BestTimes;
   /** The room: players, race settings, cup and draft. Present in solo too (a room of one). */
   room: LobbyState | null;

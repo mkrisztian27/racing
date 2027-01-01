@@ -3,7 +3,7 @@
  * Everything read back is validated field by field, and every storage call may fail (private
  * browsing, storage switched off, quota) without breaking the game.
  */
-import type { BestTimes, Settings, TouchScheme } from '@/core/app';
+import type { BestTimes, BestTimesBySpeed, Settings, TouchScheme } from '@/core/app';
 import { cleanName, RANDOM_NAMES } from '@/core/catalog';
 import type { RaceSettings } from '@/core/net';
 import { CPU_LEVELS, PILOT_IDS, SPEED_CLASSES, TRACK_IDS, type PilotId, type Quality, type TrackId } from '@/core/types';
@@ -19,7 +19,13 @@ export interface StorageLike {
 
 export interface SaveData {
   settings: Settings;
+  /**
+   * Best times as they were kept before there was one table per speed class. Still written (the
+   * table on show), so that a page loaded before the update finds times it can read.
+   */
   bests: BestTimes;
+  /** Best times per speed class. Absent in a save from before; see bestsBySpeed(). */
+  times?: BestTimesBySpeed;
   /** The race set up last on this device (track, speed, computer drivers, single race or cup). */
   race?: Partial<RaceSettings>;
 }
@@ -94,6 +100,21 @@ export function sanitizeBests(raw: unknown): BestTimes {
   return bests;
 }
 
+/** The tables that are there, each cleaned like sanitizeBests. */
+function sanitizeTimes(raw: Record<string, unknown>): BestTimesBySpeed {
+  const times: BestTimesBySpeed = {};
+  for (const speed of SPEED_CLASSES) if (isRecord(raw[speed])) times[speed] = sanitizeBests(raw[speed]);
+  return times;
+}
+
+/**
+ * The best times of a save, per speed class. An old save does not say at which speed its times were
+ * driven: they are taken for times of the class used last on the device, or else of the normal one.
+ */
+export function bestsBySpeed(save: SaveData): BestTimesBySpeed {
+  return save.times ?? { [save.race?.speed ?? 'race']: save.bests };
+}
+
 /** The valid fields of a remembered race setup; anything else is left to the defaults. */
 export function sanitizeRaceSettings(raw: unknown): Partial<RaceSettings> {
   const race: Partial<RaceSettings> = {};
@@ -120,6 +141,7 @@ export function loadSave(storage: StorageLike | null, random: () => number = Mat
   return {
     settings: sanitizeSettings(parsed.settings, defaults),
     bests: sanitizeBests(parsed.bests),
+    ...(isRecord(parsed.times) ? { times: sanitizeTimes(parsed.times) } : {}),
     race: sanitizeRaceSettings(parsed.race),
   };
 }
@@ -130,7 +152,13 @@ export function storeSave(storage: StorageLike | null, data: SaveData): boolean 
   try {
     storage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ v: SAVE_VERSION, settings: data.settings, bests: data.bests, race: data.race ?? {} }),
+      JSON.stringify({
+        v: SAVE_VERSION,
+        settings: data.settings,
+        bests: data.bests,
+        ...(data.times ? { times: data.times } : {}),
+        race: data.race ?? {},
+      }),
     );
     return true;
   } catch {
@@ -144,7 +172,7 @@ export interface BestsUpdate {
   newBestRace: boolean;
 }
 
-/** Folds one finished race into the best times. A first time on a track counts as a new best. */
+/** Folds one finished race into the best times of its speed class. A first time on a track counts as a new best. */
 export function recordBests(bests: BestTimes, trackId: TrackId, race: { finished: boolean; time: number; bestLap: number }): BestsUpdate {
   if (!race.finished || !isTime(race.time) || !isTime(race.bestLap)) return { bests, newBestLap: false, newBestRace: false };
   const old = bests[trackId];

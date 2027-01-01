@@ -124,4 +124,59 @@ describe('the end of a solo race', () => {
     runUntil(shorter.app, () => screen(shorter.app) === 'results', 60 * 400, 50);
     expect(shorter.app.store.get().bests.megacity).toEqual(best);
   });
+
+  it('keeps best times apart by speed class, and shows the ones of the chosen speed', async () => {
+    const fast = rig('?cpu=0&skipintro=1&render=0');
+    const raceAt = async (speed: 'race' | 'hyper') => {
+      const { app } = fast;
+      app.actions.openSolo();
+      app.actions.setRaceSettings({ speed });
+      app.actions.startRace();
+      await settle();
+      runUntil(app, () => screen(app) === 'results', 60 * 400, 50);
+      const { results, bests } = app.store.get();
+      app.actions.goHome();
+      return { results: results!, best: bests.megacity! };
+    };
+    const hyper = await raceAt('hyper');
+    const normal = await raceAt('race');
+    expect(normal.best.race).toBeGreaterThan(hyper.best.race);
+    // The slower class has records of its own to set.
+    expect(normal.results).toMatchObject({ newBestLap: true, newBestRace: true, bestTime: normal.best.race });
+
+    // After a reload, too; and the cards follow the speed switch.
+    const { app } = rig('', { storage: fast.storage });
+    expect(app.store.get().bests.megacity).toEqual(normal.best);
+    app.actions.openSolo();
+    app.actions.setRaceSettings({ speed: 'hyper' });
+    expect(app.store.get().bests.megacity).toEqual(hyper.best);
+    app.actions.setRaceSettings({ speed: 'cruise' });
+    expect(app.store.get().bests).toEqual({});
+    app.actions.setRaceSettings({ speed: 'race' });
+    expect(app.store.get().bests.megacity).toEqual(normal.best);
+  });
+
+  it('a cup race driven with upgrades sets no best time; the first race of the cup does', async () => {
+    const { app } = rig('?cpu=0&skipintro=1&render=0');
+    app.actions.openSolo();
+    app.actions.setRaceSettings({ mode: 'cup' });
+    app.actions.startRace();
+    await settle();
+    runUntil(app, () => screen(app) === 'results', 60 * 400, 50);
+    const first = app.store.get();
+    expect(first.results).toMatchObject({ newBestRace: true });
+    expect(Object.keys(first.bests)).toHaveLength(1);
+
+    app.actions.advance();
+    runUntil(app, () => false, 20, 500);
+    app.actions.advance();
+    await settle();
+    expect(app.race()!.karts[0]!.upgrades).toHaveLength(1);
+    runUntil(app, () => screen(app) === 'results', 60 * 400, 50);
+    const second = app.store.get();
+    expect(second.results!.trackId).not.toBe(first.results!.trackId);
+    expect(second.results).toMatchObject({ newBestLap: false, newBestRace: false });
+    expect(second.results!.bestTime).toBeUndefined();
+    expect(second.bests).toEqual(first.bests);
+  });
 });

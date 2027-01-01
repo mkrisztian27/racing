@@ -43,7 +43,7 @@ export const resultsScreen: ViewFactory = ({ actions, get }) => {
   const title = el('h1', 'nd-heading');
   const sub = el('span', 'nd-results__sub');
   const bestLap = el('span', 'nd-tag');
-  const bestRace = el('span', 'nd-tag nd-tag--gold', 'New best time!');
+  const bestRace = el('span', 'nd-tag');
   const list = el('ol', 'nd-results__list');
 
   let state: AppState = get();
@@ -145,7 +145,11 @@ export const resultsScreen: ViewFactory = ({ actions, get }) => {
       setText(bestLap, results.newBestLap ? `New best lap! ${lap}` : `Your best lap ${lap}`);
       bestLap.classList.toggle('nd-tag--gold', results.newBestLap);
       setShown(bestLap, results.newBestLap || lap !== '');
-      setShown(bestRace, results.newBestRace);
+      // The time to beat on this track at this speed: in gold when it was just set.
+      const time = results.bestTime ? formatTime(results.bestTime) : '';
+      setText(bestRace, results.newBestRace ? 'New best time!' : `Best time ${time}`);
+      bestRace.classList.toggle('nd-tag--gold', results.newBestRace);
+      setShown(bestRace, results.newBestRace || time !== '');
       fastest = fastestLapEntrant(results.results);
       rows.update([...results.results].sort((a, b) => a.rank - b.rank));
 

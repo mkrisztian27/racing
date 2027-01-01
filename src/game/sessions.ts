@@ -108,6 +108,7 @@ export function createSessions(shell: Shell): Sessions {
       myPlayerId: s.myPlayerId,
       canControl: s.role !== 'guest',
       net: { ...s.status },
+      bests: shell.bestsFor(s.room.settings.speed),
       // Anyone in a room can pass the link on, not only the host.
       shareUrl: s.role !== 'solo' ? shareLink(deps.baseUrl, s.room.roomCode) : null,
       results: null,
@@ -138,6 +139,8 @@ export function createSessions(shell: Shell): Sessions {
     const moved = s.role !== 'solo' && hostBefore !== null && host !== undefined && host.id !== hostBefore;
     store.update({
       room,
+      // The track cards show the times of the chosen speed.
+      bests: shell.bestsFor(room.settings.speed),
       // After a handover this device may be the host now (or, as a host left behind, a guest).
       mode: s.role,
       myPlayerId: s.myPlayerId,
@@ -206,8 +209,12 @@ export function createSessions(shell: Shell): Sessions {
         onLocalFinish: () => shell.sync(store.get()),
         onFault: (text) => shell.reportProblem(text),
       });
-      // A best time must be the player's own, over the track's real distance.
-      runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
+      // A best time must be the player's own, over the track's real distance, in an ordinary kart.
+      runner.recordable =
+        kart >= 0 &&
+        controls[kart] === 'local' &&
+        setup.laps === track.def.laps &&
+        setup.karts[kart]!.upgrades.length === 0;
     } catch (error) {
       shell.reportProblem(`could not build the race: ${String(error)}`);
       shell.toast('That race could not be loaded.');
@@ -261,30 +268,35 @@ export function createSessions(shell: Shell): Sessions {
       return;
     }
     const mine = runner.myKart >= 0 ? results.find((r) => r.kart === runner.myKart) : undefined;
-    let bests = state.bests;
+    const { trackId, speed } = runner.setup;
     let newBestLap = false;
     let newBestRace = false;
+    let bestTime: number | undefined;
     if (mine && runner.recordable) {
-      ({ bests, newBestLap, newBestRace } = recordBests(bests, runner.setup.trackId, mine));
+      const update = recordBests(shell.bestsFor(speed), trackId, mine);
+      ({ newBestLap, newBestRace } = update);
+      bestTime = update.bests[trackId]?.race;
+      if (newBestLap || newBestRace) shell.keepBests(speed, update.bests);
     }
     runner.end();
     store.update({
       room,
-      bests,
+      bests: shell.bestsFor(room.settings.speed),
       screen: 'results',
       overlay: state.overlay === 'pause' ? 'none' : state.overlay,
       loadingText: null,
       results: {
-        trackId: runner.setup.trackId,
+        trackId,
         results,
         cup: room.cup,
         me: mine ? mine.entrant : '',
         newBestLap,
         newBestRace,
+        ...(bestTime !== undefined ? { bestTime } : {}),
         estimates: estimateFinishes(runner.world, results, room),
       },
     });
-    if (bests !== state.bests) shell.persist();
+    if (newBestLap || newBestRace) shell.persist();
   }
 
   function onStatus(s: NetSession, status: NetStatus): void {

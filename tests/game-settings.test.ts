@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RANDOM_NAMES } from '@/core/catalog';
 import { PILOT_IDS } from '@/core/types';
 import {
+  bestsBySpeed,
   defaultSettings,
   loadSave,
   recordBests,
@@ -124,6 +125,29 @@ describe('save file', () => {
     const loaded = loadSave(storage, () => 0.9);
     expect(loaded.settings).toEqual(settings);
     expect(loaded.bests).toEqual({ orbital: { lap: 40, race: 130 } });
+  });
+
+  it('keeps one table of best times per speed class, and finds a place for the times of an old save', () => {
+    const settings = defaultSettings(() => 0);
+    const old = { megacity: { lap: 30, race: 95 } };
+    // An old save has one table and does not say at which speed: the one used last on the device.
+    expect(bestsBySpeed({ settings, bests: old })).toEqual({ race: old });
+    expect(bestsBySpeed({ settings, bests: old, race: { speed: 'hyper' } })).toEqual({ hyper: old });
+
+    const storage = memoryStorage();
+    const times = { race: { alien: { lap: 50, race: 155 } }, hyper: old };
+    storeSave(storage, { settings, bests: old, times, race: { speed: 'cruise' } });
+    expect(bestsBySpeed(loadSave(storage))).toEqual(times);
+
+    storage.data[STORAGE_KEY] = JSON.stringify({
+      v: SAVE_VERSION,
+      settings,
+      bests: old,
+      times: { race: { megacity: { lap: -1, race: 9 }, moon: { lap: 1, race: 2 } }, warp: old, hyper: 'fast' },
+    });
+    expect(bestsBySpeed(loadSave(storage))).toEqual({ race: {} });
+    storage.data[STORAGE_KEY] = JSON.stringify({ v: SAVE_VERSION, settings, bests: old, times: 'none' });
+    expect(bestsBySpeed(loadSave(storage))).toEqual({ race: old });
   });
 
   it('starts fresh from damaged text, another version, or no storage at all', () => {
