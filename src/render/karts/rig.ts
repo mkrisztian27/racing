@@ -40,10 +40,29 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
+/**
+ * Paint that differs from the catalogue's two colours, so that every model has one dominant
+ * colour, one secondary and one dark neutral: Rook is a deep royal purple with gunmetal armour
+ * (white is kept for the horns), Nova's kart is orange all over and leaves white to the pilot.
+ */
+const PAINT: Partial<Record<PilotId, Partial<KartColors>>> = {
+  rook: { body: '#6a35e8', trim: '#3a3f63' },
+  nova: { panel: '#e2571a' },
+  pix: { panel: '#f2fbff' },
+  boulder: { panel: '#5a4632' },
+};
+
 export function kartColors(pilot: PilotId, seat: number): KartColors {
   const info = PILOTS[pilot];
   const n = SEAT_COLORS.length;
-  return { body: info.color, trim: info.trim, accent: SEAT_COLORS[((seat % n) + n) % n] ?? '#ffffff' };
+  const index = ((seat % n) + n) % n;
+  return {
+    body: info.color,
+    trim: info.trim,
+    accent: SEAT_COLORS[index] ?? '#ffffff',
+    seat: index,
+    ...PAINT[pilot],
+  };
 }
 
 export class KartRig {
@@ -109,6 +128,11 @@ export class KartRig {
   private blinkLeft = 0;
   private blinkSeed: number;
   private shownIcon = -1;
+  private brow = 0;
+  private browY = 0;
+  private signal = 0;
+  private shieldPop = 0;
+  private shieldVel = 0;
 
   constructor(
     pilot: PilotId,
@@ -117,7 +141,6 @@ export class KartRig {
     private readonly reducedMotion = false,
   ) {
     this.shared = acquireShared();
-    const info = PILOTS[pilot];
     const colors = kartColors(pilot, seat);
     const def = PILOT_DEFS[pilot];
     this.pilotRig = def.rig;
@@ -127,7 +150,7 @@ export class KartRig {
 
     const solid = new GeoBuilder(quality, 'solid');
     const glow = new GeoBuilder(quality, 'glow');
-    const L = buildChassis(info.weight, solid, glow, colors);
+    const L = buildChassis(pilot, solid, glow, colors);
     this.layout = L;
     solid.setFrame(L.seat, L.pilotScale);
     glow.setFrame(L.seat, L.pilotScale);
@@ -144,8 +167,8 @@ export class KartRig {
     this.glow.renderOrder = 2;
 
     this.shield = new Mesh(this.shared.shield, this.shared.materials.glow);
-    this.shield.position.set(0, 0.8, 0.05);
-    this.shield.scale.set(L.halfWidth * 1.55, 1.05, L.halfLength * 1.3);
+    this.shield.name = 'shield';
+    this.shield.position.set(0, 0.68, 0.05);
     this.shield.renderOrder = 3;
     this.shield.visible = false;
 
@@ -213,6 +236,8 @@ export class KartRig {
     pivots[Bone.Brake] = L.nozzle;
     pivots[Bone.Flame] = L.nozzle;
     pivots[Bone.Boost] = L.nozzle;
+    pivots[Bone.Brow] = inSeat(rig.blink);
+    pivots[Bone.Signal] = inSeat(rig.signal ?? rig.blink);
     const parents: number[] = [];
     parents[Bone.Pilot] = Bone.Root;
     parents[Bone.Head] = Bone.Pilot;
@@ -221,6 +246,8 @@ export class KartRig {
     parents[Bone.Feature] = rig.featureOn === 'head' ? Bone.Head : Bone.Pilot;
     parents[Bone.Feature2] = Bone.Head;
     parents[Bone.Blink] = rig.blinkOn === 'feature' ? Bone.Feature : Bone.Head;
+    parents[Bone.Brow] = Bone.Head;
+    parents[Bone.Signal] = rig.signalOn === 'pilot' ? Bone.Pilot : Bone.Head;
     for (const b of [Bone.Yoke, Bone.Spin, Bone.Brake, Bone.Flame, Bone.Boost]) {
       parents[b] = Bone.Root;
     }
@@ -235,6 +262,7 @@ export class KartRig {
       joint.position.set(at[0] - from[0], at[1] - from[1], at[2] - from[2]);
       this.joints[parent]?.add(joint);
     }
+    this.browY = this.joints[Bone.Brow]?.position.y ?? 0;
     this.joints[Bone.Root]?.updateMatrixWorld(true);
     return new Skeleton(this.joints);
   }
@@ -245,7 +273,10 @@ export class KartRig {
 
   /** The pilot ducks and shuts its eyes for a moment: something is homing in on the kart. */
   react(cue: 'targeted'): void {
-    if (cue === 'targeted') this.flinch = 1;
+    if (cue !== 'targeted') return;
+    this.flinch = 1;
+    // A raised shield takes the knock: it squashes and rings back.
+    if (this.shieldPop > 0.5 && !this.reducedMotion) this.shieldVel -= 4.5;
   }
 
   /** A number in 0..1 from the kart's own little generator (blink timing). */
@@ -342,14 +373,16 @@ export class KartRig {
       ? 1
       : 1 + Math.sin(time * 38 + this.phase * 5) * 0.09 + Math.sin(time * 61 + this.phase) * 0.05;
     const idle = stalled || carried;
-    const flameWidth = idle ? 0.4 : 0.8 + 0.25 * speed01;
-    const flameLen = idle ? 0.08 : 0.28 + speed01 * 1.05 + k.input.throttle * 0.2;
+    // Cruising, the plume is about as long as the nozzle; only a boost stretches it.
+    const flutter = calm ? 1 : 1 + Math.sin(time * 53 + this.phase * 3) * 0.07;
+    const flameWidth = (idle ? 0.45 : 0.86 + 0.14 * speed01) * flutter;
+    const flameLen = idle ? 0.14 : 0.5 + speed01 * 0.32 + k.input.throttle * 0.12;
     this.boost = damp(this.boost, boosting ? 1 : 0, 18, dt);
     // The ion flame narrows inside the boost flame, or the two together burn out to white.
-    const ion = flameWidth * (1 - 0.55 * this.boost);
-    this.joint(Bone.Flame).scale.set(ion, ion, flameLen * flicker);
-    const boostWidth = Math.max(HIDDEN, this.boost * (0.92 + 0.08 * flicker));
-    const boostLen = Math.max(HIDDEN, this.boost * (0.85 + Math.max(0, k.boostMul - 1) * 1.6) * flicker);
+    const ion = flameWidth * (1 - 0.6 * this.boost);
+    this.joint(Bone.Flame).scale.set(ion, ion, flameLen * flicker * (1 - 0.35 * this.boost));
+    const boostWidth = Math.max(HIDDEN, this.boost * (0.9 + 0.1 * flicker) * flutter);
+    const boostLen = Math.max(HIDDEN, this.boost * (0.72 + Math.max(0, k.boostMul - 1) * 1.1) * flicker);
     this.joint(Bone.Boost).scale.set(boostWidth, boostWidth, boostLen);
     this.brake = damp(this.brake, braking ? 1 : 0, 25, dt);
     this.joint(Bone.Brake).scale.setScalar(Math.max(HIDDEN, this.brake));
@@ -368,17 +401,32 @@ export class KartRig {
       warpMesh.scale.set(L.halfWidth * 1.35 * size, 0.95 * size, L.halfLength * 1.5 * size);
     }
 
-    // Shield bubble: breathes, and flickers in its last second.
+    // Shield bubble: pops open with a wobble, breathes, and flickers in its last second. It is a
+    // child of the body, so a landing or a bump squashes and stretches it with the kart.
     const shield = this.shield;
-    shield.visible = k.shieldT > 0 && (calm || k.shieldT > 1 || Math.sin(time * 26) > -0.2);
+    const shielded = k.shieldT > 0;
+    this.shieldVel += ((shielded ? 1 : 0) - this.shieldPop) * 240 * dt - this.shieldVel * 13 * dt;
+    this.shieldPop = Math.max(0, Math.min(1.4, this.shieldPop + this.shieldVel * dt));
+    if (!shielded) {
+      this.shieldPop = 0;
+      this.shieldVel = 0;
+    }
+    shield.visible = shielded && (calm || k.shieldT > 1 || Math.sin(time * 26) > -0.2);
     if (shield.visible) {
-      const pulse = 1 + Math.sin(time * 5) * 0.03;
-      shield.scale.set(L.halfWidth * 1.55 * pulse, 1.05 * pulse, L.halfLength * 1.3 * pulse);
-      shield.rotation.y = time * 0.8;
+      const pop = calm ? 1 : 0.3 + 0.7 * this.shieldPop;
+      const pulse = 1 + Math.sin(time * 5) * 0.025;
+      // A snug fit: about 1.15 times the kart with its pilot.
+      shield.scale.set(
+        L.halfWidth * 1.3 * pop * pulse,
+        1.2 * pop * (2 - pulse),
+        L.halfLength * 1.16 * pop * pulse,
+      );
+      // The honeycomb drifts upward; it holds still when motion is reduced.
+      this.shared.materials.glow.uniforms.uTime!.value = calm ? 0 : time;
     }
 
     this.poseIcon(k, time, carried);
-    this.shards.update(dt, k.grounded ? k.driftDir : 0, k.driftTier, stalled, L.spark, L.engine);
+    this.shards.update(dt, k.grounded ? k.driftDir : 0, k.driftTier, stalled, L.spark, L.engine, calm);
   }
 
   private posePilot(k: KartState, dt: number, t: number, steer: number, speed01: number): void {
@@ -398,12 +446,14 @@ export class KartRig {
 
     // The body leans into the corner and turns with a look over the shoulder.
     pilot.position.y = this.pilotY + jump + this.bounce - duck * 0.07;
-    pilot.rotation.set(duck * -0.2, this.twist - steer * 0.1, this.lean * 0.5 - steer * 0.12);
+    pilot.rotation.set(duck * -0.2, this.twist - steer * 0.14, this.lean * 0.6 - steer * 0.2);
     pilot.scale.set(1 + duck * 0.06, 1 - duck * 0.13 + this.bounce * 0.5, 1 + duck * 0.06);
 
     // The head looks into the turn, over the shoulder when looking back, and lolls in a spin-out.
     const head = this.joint(Bone.Head);
-    const headTarget = lookBack ? 2.0 : k.finished ? Math.sin(t * 2.2) * 0.5 : -steer * 0.5;
+    // Into a corner the head turns far enough (about 37 degrees) for the chase camera to catch a
+    // cheek and an eye.
+    const headTarget = lookBack ? 2.0 : k.finished ? Math.sin(t * 2.2) * 0.5 : -steer * 0.65;
     this.headYaw = damp(this.headYaw, headTarget, 10, dt);
     const dizzy = spinning && !calm;
     head.rotation.set(
@@ -422,6 +472,16 @@ export class KartRig {
     }
     const shut = this.blinkLeft > 0 || duck > 0.2 || spinning;
     this.joint(Bone.Blink).scale.setScalar(shut ? 1 : HIDDEN);
+    // Brows: up in alarm on a hit, down and set on a boost, with a little life in between.
+    const browTarget = duck > 0.05 || spinning ? 1 : k.boostT > 0 ? -1 : k.finished ? 0.6 : 0;
+    this.brow = damp(this.brow, browTarget, 14, dt);
+    this.joint(Bone.Brow).position.y =
+      this.browY + (this.brow * 0.04 + Math.sin(t * 0.7) * 0.004) * this.layout.pilotScale;
+    // The signal: a beacon that flashes once a second, or something that lights up with speed.
+    const beacon = this.pilotRig.signalMode === 'beacon';
+    const signalOn = beacon ? calm || t % 1.1 < 0.35 : k.boostT > 0 || (k.driftDir !== 0 && k.driftTier > 0);
+    this.signal = beacon ? (signalOn ? 1 : 0) : damp(this.signal, signalOn ? 1 : 0, 16, dt);
+    this.joint(Bone.Signal).scale.setScalar(Math.max(HIDDEN, this.signal));
 
     // Arms: hands follow the yoke; both go up to cheer at the finish, or half up to shield the face.
     const up = Math.max(this.cheer, duck * 0.45);
@@ -455,16 +515,26 @@ export class KartRig {
         feature.rotation.set(0, this.featureSpin, 0);
         break;
       case 'swish':
-        feature.rotation.set(speed01 * 0.22, 0, Math.sin(t * 3.3) * 0.3 + this.featureAngle);
+        // A tail: it whips from side to side, further when the kart changes direction.
+        feature.rotation.set(
+          speed01 * 0.22 + Math.sin(t * 6.6) * 0.06,
+          0,
+          Math.sin(t * 3.3) * 0.42 + this.featureAngle * 1.4,
+        );
         break;
       default:
         feature.rotation.set(speed01 * 0.2 + flutter + Math.sin(t * 1.4) * 0.03, 0, this.featureAngle + sway);
     }
-    this.joint(Bone.Feature2).rotation.set(
-      speed01 * 0.12 + Math.sin(t * 2.3 + 1) * 0.05 + this.feature2Angle * 0.4,
-      0,
-      this.feature2Angle + Math.sin(t * 1.7) * 0.05,
-    );
+    if (this.pilotRig.feature2Motion === 'wind') {
+      // A wind-up key: it turns about the axis it sticks out along, faster with speed.
+      this.joint(Bone.Feature2).rotation.set(0, 0, (t * (1.5 + speed01 * 7)) % TAU);
+    } else {
+      this.joint(Bone.Feature2).rotation.set(
+        speed01 * 0.12 + Math.sin(t * 2.3 + 1) * 0.05 + this.feature2Angle * 0.4,
+        0,
+        this.feature2Angle + Math.sin(t * 1.7) * 0.05,
+      );
+    }
   }
 
   private poseIcon(k: KartState, time: number, carried: boolean): void {

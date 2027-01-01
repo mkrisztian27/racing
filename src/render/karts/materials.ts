@@ -11,8 +11,9 @@
  *    and brighter than white, so the bloom pass picks it up.
  *  - glow: flames, beams, glass, bubbles, halos. Premultiplied blending, so one material does both
  *    added light (alpha 0) and see-through surfaces (alpha > 0). `aColor.a` in 2..4 marks
- *    glass-like parts that show mostly at grazing angles; 4 and up marks halos, which are brightest
- *    face-on and fade to nothing at their outline.
+ *    glass-like parts that show mostly at grazing angles; 4..6 marks halos, which are brightest
+ *    face-on and fade to nothing at their outline; 6..8 flames, the same but fuller; 8 and up the
+ *    shield's force field: only a rim of light and a honeycomb that drifts upward with `uTime`.
  */
 import {
   CustomBlending,
@@ -35,7 +36,9 @@ varying vec4 vColor;
 varying float vGloss;
 varying vec3 vNormal;
 varying vec3 vToEye;
+varying vec3 vLocal;
 void main() {
+  vLocal = position;
   #include <beginnormal_vertex>
   #include <skinbase_vertex>
   #include <skinnormal_vertex>
@@ -71,10 +74,16 @@ void main() {
   // Rim light from above and behind, tinted by the sky and a little by the surface itself.
   float fres = pow(1.0 - max(dot(n, v), 0.0), 2.6);
   float rim = smoothstep(0.32, 0.62, fres) * smoothstep(-0.55, 0.25, n.y);
-  lit += (vec3(0.42, 0.72, 1.0) * 0.42 + vColor.rgb * 0.5) * rim * (0.55 + 0.5 * vGloss);
-  // Glossy parts: a small hard highlight and a faint sheen of sky on what faces up.
-  float spec = smoothstep(0.93, 0.955, dot(n, normalize(l + v)));
-  lit += (spec * 0.75 + smoothstep(0.3, 0.95, n.y) * 0.07) * smoothstep(0.3, 0.7, vGloss);
+  lit += (vec3(0.42, 0.72, 1.0) * 0.5 + vColor.rgb * 0.55) * rim * (0.6 + 0.5 * vGloss);
+  // A thin dark edge on what faces down and away: it keeps the outline against a bright road.
+  lit *= 1.0 - 0.45 * smoothstep(0.55, 0.9, fres) * smoothstep(0.1, -0.5, n.y);
+  // Glossy parts: a small crisp streak of light, tinted by the paint, and a faint sheen of sky on
+  // what faces up.
+  vec3 hv = normalize(l + v);
+  float spec = smoothstep(0.972, 0.984, dot(n, hv));
+  float glossy = smoothstep(0.55, 0.85, vGloss);
+  lit += mix(vec3(1.0), vColor.rgb, 0.5) * spec * 0.85 * glossy;
+  lit += smoothstep(0.3, 0.95, n.y) * 0.06 * glossy;
   vec3 neon = vColor.rgb * ${NEON_GAIN.toFixed(2)} + 0.05;
   gl_FragColor = vec4(mix(lit, neon, clamp(vColor.a, 0.0, 1.0)), 1.0);
   #include <tonemapping_fragment>
@@ -89,12 +98,36 @@ const GLOW_FRAGMENT = /* glsl */ `
 varying vec4 vColor;
 varying vec3 vNormal;
 varying vec3 vToEye;
+varying vec3 vLocal;
+uniform float uTime;
+// Distance to the nearest edge of a honeycomb of unit cells: 0 on an edge, 0.5 in a cell's middle.
+float comb(vec2 p) {
+  const vec2 s = vec2(1.0, 1.7320508);
+  vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
+  vec4 h = vec4(p - c.xy * s, p - (c.zw + 0.5) * s);
+  vec2 q = abs(dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw);
+  return 0.5 - max(dot(q, s * 0.5), q.x);
+}
 void main() {
   float alpha = vColor.a;
   float k = 1.0;
-  // Halos are marked by adding 4, glass by adding 2. Test well below: interpolation returns
-  // 1.9999 on some pixels.
-  if (alpha > 3.5) {
+  vec3 tint = vColor.rgb;
+  // Halos are marked by adding 4, glass by adding 2, flames 6, force fields 8. Test well below:
+  // interpolation returns 1.9999 on some pixels.
+  if (alpha > 7.5) {
+    alpha -= 8.0;
+    float facing = abs(dot(normalize(vNormal), normalize(vToEye)));
+    float edge = pow(max(1.0 - facing, 0.0), 4.0);
+    // Sixteen cells round the bubble, drifting upward.
+    vec2 cell = vec2(atan(vLocal.x, vLocal.z) * 2.5464791, vLocal.y * 7.0 - uTime * 0.6);
+    float line = smoothstep(0.07, 0.015, comb(cell));
+    k = edge * 1.1 + line * (0.035 + 0.35 * edge);
+    tint = mix(tint, vec3(1.0), edge * 0.4);
+  } else if (alpha > 5.5) {
+    alpha -= 6.0;
+    float facing = abs(dot(normalize(vNormal), normalize(vToEye)));
+    k = facing * facing;
+  } else if (alpha > 3.5) {
     alpha -= 4.0;
     float facing = abs(dot(normalize(vNormal), normalize(vToEye)));
     k = facing * facing * facing;
@@ -104,7 +137,7 @@ void main() {
     // max(): rounding can push the dot product just past 1, and pow() of a negative number is undefined.
     k = 0.05 + 0.95 * pow(max(1.0 - facing, 0.0), 2.2);
   }
-  gl_FragColor = vec4(vColor.rgb * k, alpha * k);
+  gl_FragColor = vec4(tint * k, alpha * k);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #ifdef USE_FOG
@@ -137,7 +170,7 @@ export function createKartMaterials(): KartMaterials {
     name: 'kart-glow',
     vertexShader: VERTEX,
     fragmentShader: GLOW_FRAGMENT,
-    uniforms: UniformsUtils.clone(UniformsLib.fog),
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: { value: 0 } },
     fog: true,
     toneMapped: false,
     transparent: true,

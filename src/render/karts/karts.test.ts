@@ -343,4 +343,96 @@ describe('kart visuals', () => {
       expect(layout.halfLength).toBeLessThanOrEqual(1.35);
     }
   });
+
+  it('gives every kart its own proportions, never more than a fifth from its class', () => {
+    const shapes = new Set<string>();
+    for (const pilot of PILOT_IDS) {
+      const layout = getKartLayout(pilot);
+      shapes.add(`${layout.halfWidth.toFixed(3)} ${layout.halfLength.toFixed(3)}`);
+      // The nozzles, spark corners and seat moved with the hull.
+      expect(layout.nozzle[2], pilot).toBeLessThanOrEqual(layout.halfLength + 0.12);
+      expect(layout.spark[0], pilot).toBeLessThanOrEqual(layout.halfWidth + 0.05);
+      expect(Math.abs(layout.seat[0]), pilot).toBeLessThan(1e-6);
+    }
+    expect(shapes.size).toBe(PILOT_IDS.length);
+    const light = ['pix', 'blip', 'sprocket'] as const;
+    const lengths = light.map((pilot) => getKartLayout(pilot).halfLength);
+    expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(1.1);
+    expect(Math.max(...lengths) / Math.min(...lengths)).toBeLessThan(1.25);
+  });
+
+  it('turns the head into a corner, sets the brow on a boost and raises it on a hit', () => {
+    const visual = createKartVisual('boulder', 7, 'medium', { reducedMotion: false });
+    const skinned = meshes(visual.object)[0] as Mesh & { skeleton: { bones: Object3D[] } };
+    const bones = skinned.skeleton.bones;
+    expect(bones.length).toBe(15);
+    const k = sampleKartState(7, 'boulder', 7);
+    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, i / 60);
+    const rest = (bones[13] as Object3D).position.y;
+    k.steer = 1;
+    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, 2 + i / 60);
+    // Between 30 and 40 degrees: enough for the chase camera to catch a cheek.
+    const yaw = Math.abs((bones[2] as Object3D).rotation.y);
+    expect(yaw).toBeGreaterThan(0.52);
+    expect(yaw).toBeLessThan(0.7);
+    k.steer = -1;
+    const right = (bones[2] as Object3D).rotation.y;
+    for (let i = 0; i < 90; i++) visual.update(k, 1 / 60, 4 + i / 60);
+    expect(Math.sign((bones[2] as Object3D).rotation.y)).toBe(-Math.sign(right));
+    k.steer = 0;
+    k.boostT = 1;
+    for (let i = 0; i < 60; i++) visual.update(k, 1 / 60, 6 + i / 60);
+    const set = (bones[13] as Object3D).position.y;
+    expect(set).toBeLessThan(rest - 0.01);
+    // The crystals on the back light up with the boost.
+    expect((bones[14] as Object3D).scale.x).toBeGreaterThan(0.9);
+    k.boostT = 0;
+    k.spinT = 1;
+    for (let i = 0; i < 60; i++) visual.update(k, 1 / 60, 8 + i / 60);
+    expect((bones[13] as Object3D).position.y).toBeGreaterThan(rest + 0.01);
+    expect((bones[14] as Object3D).scale.x).toBeLessThan(0.1);
+    visual.dispose();
+  });
+
+  it('flashes the beacon on a pack once a second, and holds it lit when motion is reduced', () => {
+    for (const reducedMotion of [false, true]) {
+      const visual = createKartVisual('nova', 3, 'low', { reducedMotion });
+      const skinned = meshes(visual.object)[0] as Mesh & { skeleton: { bones: Object3D[] } };
+      const signal = skinned.skeleton.bones[14] as Object3D;
+      const k = sampleKartState(3, 'nova', 3);
+      let lit = 0;
+      for (let i = 0; i < 330; i++) {
+        visual.update(k, 1 / 60, i / 60);
+        if (signal.scale.x > 0.5) lit++;
+      }
+      if (reducedMotion) expect(lit).toBe(330);
+      else {
+        expect(lit).toBeGreaterThan(60);
+        expect(lit).toBeLessThan(170);
+      }
+      visual.dispose();
+    }
+  });
+
+  it('knocks a raised shield when something homes in, and leaves it alone under reduced motion', () => {
+    for (const reducedMotion of [false, true]) {
+      const visual = createKartVisual('mimi', 5, 'medium', { reducedMotion });
+      const k = sampleKartState(5, 'mimi', 5);
+      k.shieldT = 5;
+      for (let i = 0; i < 120; i++) visual.update(k, 1 / 60, i / 60);
+      const shield = visibleMeshes(visual.object).find((m) => m.name === 'shield') as Mesh | undefined;
+      expect(shield, 'shield mesh').toBeDefined();
+      if (!shield) continue;
+      const before = shield.scale.y;
+      visual.react?.('targeted');
+      let lowest = before;
+      for (let i = 0; i < 12; i++) {
+        visual.update(k, 1 / 60, 2 + i / 60);
+        lowest = Math.min(lowest, shield.scale.y);
+      }
+      if (reducedMotion) expect(lowest).toBeGreaterThan(before * 0.97);
+      else expect(lowest).toBeLessThan(before * 0.93);
+      visual.dispose();
+    }
+  });
 });

@@ -11,7 +11,8 @@
  *   - solid (toon) material: how much the surface glows by itself, 0..1;
  *   - glow (fx) material: how much it hides what is behind it, 0..1, plus 2 when the part should
  *     only show at grazing angles (glass, bubbles), plus 4 when it is a soft halo that is
- *     brightest face-on and fades to nothing at its outline. See materials.ts.
+ *     brightest face-on and fades to nothing at its outline, plus 6 for a flame (softer than a
+ *     halo), plus 8 for a force field with a honeycomb that drifts upward. See materials.ts.
  *
  * build() bakes light into the colours of solid geometry: a top-to-bottom gradient, darker
  * undersides, and contact shadow where one part meets or sinks into another.
@@ -72,6 +73,10 @@ export interface PartOpts {
   shade?: boolean;
   /** false: this part casts no contact shadow onto others (thin, bent or see-through things). */
   cast?: boolean;
+  /** Glow parts only: a soft body of light, brightest face-on and gone at its outline (flames). */
+  soft?: boolean;
+  /** Keep the Medium tier's roundness on Low: heads, faces, eyes. */
+  fine?: boolean;
 }
 
 /** One cross-section of a lofted hull, looking along +Z. */
@@ -95,10 +100,15 @@ export interface LoftOpts extends PartOpts {
   lift?: number;
   /** Fewer or more points round the section than the tier's default. */
   around?: number;
+  /**
+   * Leave the underside out: the surface reaches this many turns down each side from the top
+   * centre (0.5 would close it). For hulls nobody ever sees from below.
+   */
+  open?: number;
 }
 
 /** Segment counts per quality tier: round things get rounder when there are triangles to spare. */
-const ROUND_SEGMENTS: Record<Quality, number> = { low: 7, medium: 9, high: 12 };
+const ROUND_SEGMENTS: Record<Quality, number> = { low: 8, medium: 10, high: 14 };
 const LOD: Record<Quality, 0 | 1 | 2> = { low: 0, medium: 1, high: 2 };
 
 const MIRROR_X = new Matrix4().makeScale(-1, 1, 1);
@@ -256,8 +266,27 @@ export class GeoBuilder {
   }
 
   /** Everything added from now on is placed relative to `offset` and scaled by `scale`. */
-  setFrame(offset: V3, scale: number): void {
-    this.base.makeScale(scale, scale, scale).setPosition(offset[0], offset[1], offset[2]);
+  setFrame(offset: V3, scale: number | V3): void {
+    if (typeof scale === 'number') this.base.makeScale(scale, scale, scale);
+    else this.base.makeScale(scale[0], scale[1], scale[2]);
+    this.base.setPosition(offset[0], offset[1], offset[2]);
+  }
+
+  /** Runs `fn` with everything it adds scaled by `k` about `pivot` (given in the current frame). */
+  scaled(pivot: V3, k: number, fn: () => void): void {
+    const saved = this.base.clone();
+    this.base.multiply(
+      new Matrix4()
+        .makeScale(k, k, k)
+        .setPosition(pivot[0] * (1 - k), pivot[1] * (1 - k), pivot[2] * (1 - k)),
+    );
+    fn();
+    this.base.copy(saved);
+  }
+
+  /** The tier to take segment counts from: `fine` parts keep Medium's on Low. */
+  private tier(o: PartOpts): 0 | 1 | 2 {
+    return this.lod === 0 && o.fine ? 1 : this.lod;
   }
 
   /** A plain box: only for small strips and lenses set into something rounder. */
@@ -274,7 +303,7 @@ export class GeoBuilder {
     const least = Math.min(w, h, d);
     const most = Math.max(w, h, d);
     if (
-      (this.lod === 0 && (most < 0.32 || least <= 0.06)) ||
+      (this.lod === 0 && !o.fine && (most < 0.32 || least <= 0.06)) ||
       least <= 0.04 ||
       (this.lod === 1 && least <= 0.05)
     ) {
@@ -286,13 +315,19 @@ export class GeoBuilder {
 
   /** `trim` takes that many sides and rings off, for balls that are half hidden or far from the eye. */
   ball(r: number, o: PartOpts, trim = 0): this {
-    const geo = new SphereGeometry(r, this.seg - trim, ([4, 6, 8][this.lod] as number) - Math.min(trim, 2));
+    const t = this.tier(o);
+    const geo = new SphereGeometry(
+      r,
+      ([8, 10, 14][t] as number) - trim,
+      ([5, 6, 8][t] as number) - Math.min(trim, 2),
+    );
     return this.add(geo, o, ballSolid(0, 0, 0, r, r, r));
   }
 
-  /** A small ball for details (eyes, hands, lamps): far fewer faces than ball(). */
-  bead(r: number, o: PartOpts): this {
-    const geo = new SphereGeometry(r, this.lod === 2 ? 8 : 6, [3, 4, 5][this.lod]);
+  /** A small ball for details (eyes, hands, lamps): far fewer faces than ball(). `trim` 1 for the least seen. */
+  bead(r: number, o: PartOpts, trim = 0): this {
+    const t = this.tier(o);
+    const geo = new SphereGeometry(r, ([6, 8, 10][t] as number) - trim * 2, ([4, 5, 6][t] as number) - trim);
     return this.add(geo, { cast: false, ...o }, ballSolid(0, 0, 0, r, r, r));
   }
 
@@ -319,8 +354,8 @@ export class GeoBuilder {
   }
 
   /** The top part of a ball, open underneath: lids, visors, caps. `open` is how far down it reaches, in turns (0.25 = half). */
-  dome(r: number, o: PartOpts, open = 0.25, around = [6, 8, 10][this.lod] as number): this {
-    const geo = new SphereGeometry(r, around, this.lod === 2 ? 3 : 2, 0, Math.PI * 2, 0, open * Math.PI * 2);
+  dome(r: number, o: PartOpts, open = 0.25, around = [8, 10, 12][this.lod] as number): this {
+    const geo = new SphereGeometry(r, around, [2, 3, 3][this.lod], 0, Math.PI * 2, 0, open * Math.PI * 2);
     return this.add(geo, { cast: false, ...o }, ballSolid(0, 0, 0, r, r, r));
   }
 
@@ -340,14 +375,21 @@ export class GeoBuilder {
   }
 
   /** A sausage standing on the Y axis: `len` is the straight part between the round ends. */
-  capsule(r: number, len: number, o: PartOpts, sides = Math.max(6, this.seg - 2)): this {
+  capsule(r: number, len: number, o: PartOpts, sides = Math.max(6, this.seg - 4)): this {
     const geo = new CapsuleGeometry(r, len, this.lod === 0 ? 2 : 3, sides);
     return this.add(geo, o, ballSolid(0, 0, 0, r, len / 2 + r, r));
   }
 
-  torus(radius: number, tube: number, o: PartOpts, arc = Math.PI * 2, sides = this.seg): this {
+  torus(
+    radius: number,
+    tube: number,
+    o: PartOpts,
+    arc = Math.PI * 2,
+    sides = [8, 10, 12][this.lod] as number,
+    radial = [3, 4, 4][this.lod] as number,
+  ): this {
     const around = Math.max(4, Math.round((sides * arc) / (Math.PI * 2)));
-    const geo = new TorusGeometry(radius, tube, [3, 4, 5][this.lod], around, arc);
+    const geo = new TorusGeometry(radius, tube, radial, around, arc);
     return this.add(geo, { cast: false, ...o }, null);
   }
 
@@ -417,7 +459,9 @@ export class GeoBuilder {
     rings.push(get(sections.length - 1));
 
     const lift = o.lift ?? 0;
-    const arc = o.arc;
+    // A stripe lying on another loft is a decal: no end caps, no baked shadow.
+    const decal = o.arc !== undefined;
+    const arc = o.arc ?? (o.open !== undefined ? ([-o.open, o.open] as const) : undefined);
     const full = o.around ?? (this.lod === 0 ? 8 : this.lod === 1 ? 12 : 16);
     const steps = arc ? Math.max(2, Math.round(full * (arc[1] - arc[0]))) : full;
     const perRing = arc ? steps + 1 : steps;
@@ -445,14 +489,14 @@ export class GeoBuilder {
         idx.push(p0, p2, p1, p0, p3, p2);
       }
     }
-    if (!arc) {
+    if (!decal) {
       for (const end of [0, last]) {
         const ring = rings[end] as Required<Section>;
         const centre = pos.length / 3;
         pos.push(ring.x, (ring.y0 + ring.y1) / 2, ring.z);
         for (let k = 0; k < steps; k++) {
           const p0 = end * perRing + k;
-          const p1 = end * perRing + ((k + 1) % steps);
+          const p1 = end * perRing + (arc ? k + 1 : (k + 1) % steps);
           if (end === 0) idx.push(centre, p0, p1);
           else idx.push(centre, p1, p0);
         }
@@ -485,8 +529,8 @@ export class GeoBuilder {
     };
     return this.add(
       geo,
-      { crease: 50, cast: !arc, shade: !arc && o.shade !== false, ...o },
-      arc ? null : solid,
+      { crease: 50, cast: !decal, shade: !decal && o.shade !== false, ...o },
+      decal ? null : solid,
     );
   }
 
@@ -617,14 +661,16 @@ export class GeoBuilder {
    */
   halo(r: number, o: PartOpts): this {
     if (this.kind !== 'glow' || this.lod === 2) return this;
-    const geo = new IcosahedronGeometry(r, 0);
+    // Smaller and dimmer on Low, where several overlap on a small screen and bleach what they sit on.
+    const k = this.lod === 0 ? 0.72 : 1;
+    const geo = new IcosahedronGeometry(r * k, 0);
     const pos = geo.getAttribute('position');
     const nrm = geo.getAttribute('normal');
     for (let i = 0; i < pos.count; i++) {
       this.v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
       nrm.setXYZ(i, this.v.x, this.v.y, this.v.z);
     }
-    return this.add(geo, o, null, 4);
+    return this.add(geo, { ...o, glow: (o.glow ?? 1) * (this.lod === 0 ? 0.8 : 1) }, null, 4);
   }
 
   /** Adds any geometry (and disposes it: the builder keeps its own copy of the numbers). */
@@ -706,7 +752,8 @@ export class GeoBuilder {
 
     c.set(o.color);
     const glow = o.glow ?? (this.kind === 'glow' ? 1 : 0);
-    const extra = this.kind === 'glow' ? (o.alpha ?? 0) + (o.fresnel ? 2 : 0) + flag : glow;
+    const extra =
+      this.kind === 'glow' ? (o.alpha ?? 0) + (o.fresnel ? 2 : 0) + (o.soft ? 6 : 0) + flag : glow;
     const gain = this.kind === 'glow' ? glow : 1;
     const bone = o.bone ?? 0;
     // Parts that take no baked shadow are numbered -1.
@@ -800,7 +847,9 @@ export class GeoBuilder {
         open = Math.min(open, t * t * (3 - 2 * t));
       }
       const height = (y - minY) / span;
-      const shade = (0.8 + 0.26 * height) * (0.8 + 0.2 * Math.min(1, ny + 1)) * (0.6 + 0.4 * open);
+      // Tops catch the sky, undersides sit in their own shadow, and the whole model darkens towards the ground.
+      const facing = ny < 0 ? 0.66 + 0.34 * (ny + 1) : 1 + 0.07 * ny;
+      const shade = (0.66 + 0.42 * height) * facing * (0.55 + 0.45 * open);
       // Shadows lean a little towards blue-violet, as they do under a night sky full of neon.
       const cool = 1 - Math.min(1, shade);
       colors[i * 4] = (colors[i * 4] ?? 0) * shade * (1 - 0.18 * cool);

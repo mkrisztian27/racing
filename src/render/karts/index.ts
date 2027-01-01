@@ -6,17 +6,20 @@
  * orientation every frame; everything inside (hover bob, lean, hop, spin-out, flames, sparks,
  * shield bubble, item icon, carrier beam …) is animated by update().
  *
+ * Every pilot's kart has its own proportions and signature parts (see chassis.ts), and the rear -
+ * what the chase camera shows all race - carries the most detail: wing, thrusters, tail lamps, the
+ * seat's number, and something on the back of each pilot.
+ *
  * Cost per kart: 2 draw calls always (solid body, glow parts) and up to 4 more while they show
  * (sparks or smoke, shield bubble, item icon, carrier beam or warp shell). All karts share two materials. Light is baked into
  * the vertex colours (gradient, undersides, contact shadow), so the models read as solid under the
  * shared cartoon shader whatever the scene's lights do.
  */
 import { Group, Mesh, type Object3D } from 'three';
-import { PILOTS } from '@/core/catalog';
 import type { KartState } from '@/core/sim';
 import type { PilotId, Quality } from '@/core/types';
 import { GeoBuilder } from './builder';
-import { Bone, CHASSIS, type ChassisLayout } from './chassis';
+import { Bone, kartLayout, type ChassisLayout } from './chassis';
 import { PILOT_DEFS } from './pilots';
 import { KartRig, kartColors } from './rig';
 import { acquireShared, releaseShared } from './shared';
@@ -78,7 +81,7 @@ function prefersReducedMotion(): boolean {
  * throws drift sparks, the engine, the seat. For effects that want to attach to a kart.
  */
 export function getKartLayout(pilot: PilotId): ChassisLayout {
-  return CHASSIS[PILOTS[pilot].weight];
+  return kartLayout(pilot);
 }
 
 /**
@@ -93,6 +96,8 @@ export function createPilotBust(pilot: PilotId, seat = 0, quality: Quality = 'hi
   // No skeleton here, so nothing could hide the closed eyelids: leave them out.
   solid.omit(Bone.Blink);
   glow.omit(Bone.Blink);
+  solid.omit(Bone.Signal);
+  glow.omit(Bone.Signal);
   PILOT_DEFS[pilot].build(solid, glow, kartColors(pilot, seat));
   const bust = new Group();
   bust.name = `bust:${pilot}`;
