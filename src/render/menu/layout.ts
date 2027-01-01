@@ -4,12 +4,11 @@
  *
  * The menus lie on top of the picture, so the racers go where the menus leave room (measured on
  * pictures of the real screens):
- *   - home, two columns (laptops; phones held sideways): title and buttons left, the racer card
- *     right. Free: a band along the top and the strip under the card. The hero stands under the
- *     card, bottom right.
- *   - home, one narrow column (a phone held upright): the menu covers nearly everything. The hero
- *     stands at the very top, behind and above the title.
- *   - home, one column on a wide window (960 x 540): the hero stands beside the column.
+ *   - home: the screen keeps an empty box for the hero and the stage measures it (slotRoom). Two
+ *     columns (laptops; phones held sideways): under the racer card, bottom right. One column
+ *     (phones and tablets held upright): between the title and the card.
+ *   - setup and join, and a lobby with one racer in it: no box; the hero stands where the older
+ *     home screen left room (the numbers in heroFraming).
  *   - lobby: one panel over the middle of the screen. The racers line up along the bottom edge.
  * Stage space: +Y up, the line-up along X at z = 0 facing +Z, the deck stretching away to -Z.
  */
@@ -55,6 +54,9 @@ export interface FreeRect {
   right: number;
   bottom: number;
 }
+
+/** A hero in a room lower than this would be a toy: the menus have the screen to themselves (split screens, the smallest phones). */
+export const HERO_MIN_ROOM = 48;
 
 /** A box as getBoundingClientRect() gives it. */
 type Box = Readonly<FreeRect>;
@@ -107,8 +109,8 @@ function fitHero(w: number, h: number, room: FreeRect, tall: number, fov: number
 /**
  * The home screen: one hero, `tall` metres from the deck to the top of its pilot (horns and
  * antennae included). `width` and `height` are the window's CSS pixels. `free` is the room the
- * menus leave for the hero when the menus say so; without it the room is what the home screen's
- * style sheet leaves today (src/ui/styles/home.css, measured on pictures).
+ * menus leave for the hero when the menus say so or the screen marks it (slotRoom); without it the
+ * hero stands in a room assumed for the size of the window.
  */
 export function heroFraming(width: number, height: number, tall = KART_HEIGHT, free: FreeRect | null = null): Framing {
   const w = Math.max(1, width);

@@ -33,20 +33,20 @@ The menus lie on top, so the racers go where the menus leave room (`heroFraming`
 its horns or antennae) and the whole figure, ring included, is fitted into that room: nothing is
 cut by a card or by the edge of the screen.
 
-The room is either **told** by the menus or **assumed** from today's style sheets:
+The room is **marked** by the screen, **told** by the menus or **assumed**:
 
+- **Home**: the screen keeps an empty box for the racer, `[data-nd-hero-slot]` (`src/ui/screens/home.ts`,
+  laid out in `home.css`). The stage looks for it twice a second and whenever the window or the
+  line-up changes (`MenuStage.lookForSlot`, `slotRoom`), and fits the hero into it. Two columns
+  (laptops, sideways phones): under the racer card, down to the edge of the window. One column
+  (upright phones and tablets): between the title and the card. A box lower than 48 px: nobody
+  is shown. `node e2e/menu-hero.cjs` checks the box at nine sizes and saves the pictures.
 - `setMenuRoom({ screen: 'home' | 'lobby', free: { left, top, right, bottom } })` (exported from
-  `index.ts` and `core/menuScene.ts`; CSS pixels). `screen: 'lobby'` gives a lone host the
-  lobby's framing with a name tag; `free` is the rectangle the racers may use. `setMenuRoom(null)`
-  goes back to the assumptions below. Nothing calls it yet: it is there for the menus.
-- **Home, two columns** (laptops): the strip under the racer card (the card is centred, so the
-  strip is `height / 2 - 158` px tall: 202 px at 720). **Sideways phones**: the same strip is
-  only 62 px, so the hero is about 45 px tall there.
-- **Home, one column on a wide window** (960 x 540): beside the column, on the right; the camera
-  looks a little to the left so that the start lights hang above the hero, not behind the title.
-- **Home on a phone held upright**: the column is centred; when the band above it is at least
-  96 px (tall phones) the hero stands in it, otherwise the pilot looks out over the title with
-  its head just under the top edge.
+  `index.ts` and `core/menuScene.ts`; CSS pixels) says the same from code and wins over the box.
+  `screen: 'lobby'` gives a lone host the lobby's framing with a name tag. `setMenuRoom(null)`
+  takes it back. Only the preview page calls it.
+- **Setup, join, a lobby with one racer**: no box, so the hero stands where `heroFraming` assumes
+  room for that size of window: bottom right on wide windows, at the top on upright phones.
 - **Lobby**: a row under the panel with a name tag in front of every kart. Seat 0 is in the
   middle, the next to its right, then left, and so on: nobody moves when somebody joins, the
   camera glides instead. Where the panel leaves less than 96 px (phones, small windows) nobody

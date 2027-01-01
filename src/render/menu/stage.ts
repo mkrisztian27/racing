@@ -21,7 +21,7 @@ import { createThemeSky, type ThemeSky } from '../sky';
 import { buildCircuit, sampleCircuit, type Circuit, type P3 } from './circuit';
 import { buildDeck, buildStation } from './deck';
 import { idleKart, type MenuEntry } from './idle';
-import { aimAt, beamLevel, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, roadLevel, rowSpan, scenicFraming, slotPosition, slotRoom, standFor, type Aim, type Framing, type FreeRect, type Stand } from './layout';
+import { aimAt, beamLevel, distanceFor, HERO_MIN_ROOM, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, roadLevel, rowSpan, scenicFraming, slotPosition, slotRoom, standFor, type Aim, type Framing, type FreeRect, type Stand } from './layout';
 import { createDeckLights, type DeckLights } from './lights';
 import { createPads, type Pads } from './pads';
 import { createPlanet, type Planet } from './planet';
@@ -482,7 +482,8 @@ export class MenuStage {
   private reframe(width: number, height: number): Framing {
     this.lobby = room.screen ? room.screen === 'lobby' : this.count > 1;
     const free = room.free ?? (this.lobby ? null : this.slotFree);
-    const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : heroFraming(width, height, this.tall, free);
+    const cramped = free !== null && free.bottom - free.top < HERO_MIN_ROOM;
+    const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : cramped ? null : heroFraming(width, height, this.tall, free);
     this.hidden = framing === null || this.count === 0;
     for (let i = 0; i < MAX_RACERS; i++) {
       const visual = (this.seats[i] as Seat).visual;
