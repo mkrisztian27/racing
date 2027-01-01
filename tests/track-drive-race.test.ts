@@ -137,6 +137,8 @@ describe('difficulty ramp for a first-time player', () => {
     expect(medium.lost).toBeLessThan(hard.lost);
     expect(easy.walls).toBeLessThanOrEqual(medium.walls);
     expect(medium.walls).toBeLessThan(hard.walls);
-    expect(medium.falls).toBeLessThanOrEqual(hard.falls);
+    // Falls are not ordered between the two harder tracks: each has its own open-edged stretch,
+    // and which one catches a first-timer more often moves with small changes to the driving model.
+    expect(easy.falls).toBeLessThanOrEqual(Math.min(medium.falls, hard.falls));
   });
 });
