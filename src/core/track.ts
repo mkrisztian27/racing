@@ -377,6 +377,29 @@ export interface GridSlot {
   d: number;
 }
 
+/** Where a tagged control point ended up. */
+export interface TagRuntime {
+  ribbon: number;
+  s: number;
+}
+
+/** A set-piece prop from the track definition, resolved to world space. */
+export interface PropRuntime {
+  kind: string;
+  pos: Vec3;
+  /** Local frame of the prop: forward, up and right (already turned by the prop's `rot`). */
+  fwd: Vec3;
+  up: Vec3;
+  right: Vec3;
+  /** The place in track coordinates, or ribbon -1 for a prop given as a world position. */
+  ribbon: number;
+  s: number;
+  d: number;
+  h: number;
+  scale: number;
+  params: Readonly<Record<string, number | string | boolean>>;
+}
+
 export interface MinimapRuntime {
   /** Outline of each ribbon as x,y pairs in [0,1] (aspect preserved, y down), index = ribbon index. */
   outlines: Float32Array[];
@@ -421,6 +444,10 @@ export interface TrackRuntime {
   /** Eight grid places on the main ribbon, pole position first. */
   readonly grid: readonly GridSlot[];
   readonly minimap: MinimapRuntime;
+  /** Every tagged control point by name (scenery, audio and tests hook onto these). */
+  readonly tags: ReadonlyMap<string, TagRuntime>;
+  /** The author's set-piece props (`def.scenery.props`), resolved to world space. */
+  readonly props: readonly PropRuntime[];
 
   /** Interpolated frame at distance s (wraps on closed ribbons, clamps on open ones). */
   frameAt(ribbon: number, s: number, out: Frame): Frame;
@@ -444,4 +471,6 @@ export interface TrackRuntime {
    * distance along the stretch of main that a branch stands in for.
    */
   mainS(ribbon: number, s: number): number;
+  /** Distance along a ribbon (default: the main one) of a `Loc` as written in the track definition. */
+  sOf(loc: Loc, ribbon?: number): number;
 }

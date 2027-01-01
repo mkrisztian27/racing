@@ -120,3 +120,40 @@ describe('buildTrack', () => {
     expect(oval.mainS(0, 42)).toBeCloseTo(42, 5);
   });
 });
+
+describe('tags and props', () => {
+  it('exposes tagged control points and resolves set-piece props', () => {
+    const def = makeOvalDef('megacity', 'Props', 'megacity');
+    def.scenery = {
+      seed: 7,
+      props: [
+        { kind: 'tower', at: { tag: 'turn1mid' }, d: 30, h: 2, scale: 2, params: { floors: 12 } },
+        { kind: 'sign', at: { tag: 'start', m: 10 }, rot: 90 },
+        { kind: 'moon', pos: [100, 300, -200] },
+      ],
+    };
+    const track = buildTrack(def);
+    expect(track.tags.get('start')).toEqual({ ribbon: 0, s: track.sOf({ tag: 'start' }) });
+    expect(track.sOf({ tag: 'start', m: 30 })).toBeCloseTo(track.startS, 6);
+    expect(track.tags.get('turn1mid')!.s).toBeGreaterThan(track.tags.get('turn1in')!.s);
+    expect(track.tags.has('nope')).toBe(false);
+
+    expect(track.props.length).toBe(3);
+    const [tower, sign, moon] = track.props;
+    const expected = track.toWorld(0, track.sOf({ tag: 'turn1mid' }), 30, 2, vec3());
+    expect(tower!.pos.x).toBeCloseTo(expected.x, 6);
+    expect(tower!.pos.y).toBeCloseTo(expected.y, 6);
+    expect(tower!.pos.z).toBeCloseTo(expected.z, 6);
+    expect(tower!.scale).toBe(2);
+    expect(tower!.params.floors).toBe(12);
+    // a quarter turn clockwise (seen from above) faces the road's right-hand side
+    const F = track.frameAt(0, track.sOf({ tag: 'start', m: 10 }), makeFrame());
+    expect(sign!.fwd.x).toBeCloseTo(F.r.x, 6);
+    expect(sign!.fwd.z).toBeCloseTo(F.r.z, 6);
+    expect(sign!.right.x).toBeCloseTo(-F.t.x, 6);
+    expect(sign!.right.z).toBeCloseTo(-F.t.z, 6);
+    expect(F.r.x).toBeGreaterThan(0.99);
+    expect(moon!.ribbon).toBe(-1);
+    expect(moon!.pos.y).toBe(300);
+  });
+});

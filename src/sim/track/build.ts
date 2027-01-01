@@ -23,10 +23,13 @@ import {
   type Loc,
   type MinimapDef,
   type MinimapRuntime,
+  type PropDef,
+  type PropRuntime,
   type RibbonDef,
   type RibbonLink,
   type RibbonRuntime,
   type SurfaceKind,
+  type TagRuntime,
   type TrackDef,
   type TrackPos,
   type TrackRuntime,
@@ -432,6 +435,10 @@ class Track implements TrackRuntime {
   startS = 0;
   grid: GridSlot[] = [];
   minimap!: MinimapRuntime;
+  tags = new Map<string, TagRuntime>();
+  props: PropRuntime[] = [];
+  /** Loc → distance, one function per ribbon (set by buildTrack). */
+  locators: Array<(loc: Loc) => number> = [];
 
   private readonly fA = makeFrame();
   private readonly fB = makeFrame();
@@ -639,6 +646,12 @@ class Track implements TrackRuntime {
     return out;
   }
 
+  sOf(loc: Loc, ribbon = 0): number {
+    const locate = this.locators[ribbon];
+    if (!locate) throw new Error(`track has no ribbon ${ribbon}`);
+    return locate(loc);
+  }
+
   mainS(ribbon: number, s: number): number {
     if (ribbon === 0) return wrap(s, this.length);
     const rb = this.ribbons[ribbon] as RibbonRuntime;
@@ -776,6 +789,67 @@ function linkBranchEnd(track: Track, branch: RibbonRuntime, atStart: boolean): v
     { side: 'L', from: bFrom, to: bTo, other: 0, otherS: mainS },
     { side: 'R', from: bFrom, to: bTo, other: 0, otherS: mainS },
   );
+}
+
+function buildTags(track: Track, built: BuiltRibbon[]): void {
+  for (const b of built) {
+    for (const point of b.points) {
+      // The main ribbon is first, so its tags win over a branch that reuses a name.
+      if (point.tag === undefined || track.tags.has(point.tag)) continue;
+      track.tags.set(point.tag, { ribbon: b.rt.index, s: b.sOf({ tag: point.tag }) });
+    }
+  }
+}
+
+function buildProps(track: Track, built: BuiltRibbon[], defs: readonly PropDef[]): void {
+  const F = makeFrame();
+  for (const def of defs) {
+    const prop: PropRuntime = {
+      kind: def.kind,
+      pos: vec3(),
+      fwd: vec3(0, 0, -1),
+      up: vec3(0, 1, 0),
+      right: vec3(1, 0, 0),
+      ribbon: -1,
+      s: 0,
+      d: def.d ?? 0,
+      h: def.h ?? 0,
+      scale: def.scale ?? 1,
+      params: def.params ?? {},
+    };
+    if (def.pos) {
+      prop.pos.x = def.pos[0];
+      prop.pos.y = def.pos[1];
+      prop.pos.z = def.pos[2];
+    } else {
+      const b = def.ribbon === undefined ? built[0] : built.find((x) => x.rt.id === def.ribbon);
+      if (!b) throw new Error(`track prop "${def.kind}" refers to unknown ribbon "${def.ribbon}"`);
+      prop.ribbon = b.rt.index;
+      prop.s = b.sOf(def.at ?? 0);
+      track.frameAt(prop.ribbon, prop.s, F);
+      track.toWorld(prop.ribbon, prop.s, prop.d, prop.h, prop.pos);
+      prop.fwd = vec3(F.t.x, F.t.y, F.t.z);
+      prop.up = vec3(F.n.x, F.n.y, F.n.z);
+      prop.right = vec3(F.r.x, F.r.y, F.r.z);
+    }
+    const a = (def.rot ?? 0) * DEG;
+    if (a !== 0) {
+      // turn forward and right about the local up axis (positive = clockwise seen from above)
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      const { fwd, right } = prop;
+      const fx = fwd.x * c + right.x * sn;
+      const fy = fwd.y * c + right.y * sn;
+      const fz = fwd.z * c + right.z * sn;
+      right.x = right.x * c - fwd.x * sn;
+      right.y = right.y * c - fwd.y * sn;
+      right.z = right.z * c - fwd.z * sn;
+      fwd.x = fx;
+      fwd.y = fy;
+      fwd.z = fz;
+    }
+    track.props.push(prop);
+  }
 }
 
 function buildFeatures(track: Track, built: BuiltRibbon[], defs: readonly FeatureDef[]): void {
@@ -978,6 +1052,8 @@ export function buildTrack(def: TrackDef): TrackRuntime {
     built.map((b) => b.rt),
   );
   const mainBuilt = built[0] as BuiltRibbon;
+  track.locators = built.map((b) => b.sOf);
+  buildTags(track, built);
 
   (def.branches ?? []).forEach((br, i) => {
     const rt = (built[i + 1] as BuiltRibbon).rt;
@@ -996,6 +1072,7 @@ export function buildTrack(def: TrackDef): TrackRuntime {
   }
 
   buildFeatures(track, built, def.features);
+  buildProps(track, built, def.scenery.props ?? []);
   track.minimap = buildMinimap(track, def.minimap ?? { kind: 'top' });
   return track;
 }
