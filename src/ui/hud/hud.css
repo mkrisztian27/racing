@@ -77,6 +77,13 @@
   padding: 4px 0 0 4px;
 }
 
+/* Browsers without color-mix() (iOS before 16.2, Chrome before 111) would drop the whole declaration. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-hud-place {
+    filter: drop-shadow(0 0 6px var(--place-color));
+  }
+}
+
 .nd-hud-place[data-rank='1'] {
   --place-color: #ffd23f;
 }
@@ -105,6 +112,14 @@
   font-size: calc(var(--h-place) * 0.26);
   color: #c9d6ff;
   -webkit-text-stroke-width: 4px;
+}
+
+/* See the end of hud-parts.css: older Chromium lays the outline over the letters. */
+@supports not (color: light-dark(red, blue)) {
+  .nd-hud-place,
+  .nd-hud-place-t {
+    -webkit-text-stroke-width: 2px;
+  }
 }
 
 .nd-hud-lap {
@@ -165,6 +180,13 @@
   box-shadow:
     0 0 14px color-mix(in srgb, var(--item-color) 60%, transparent),
     inset 0 0 12px rgba(0, 0, 0, 0.5);
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-hud-item {
+    background: var(--glass);
+    box-shadow: 0 0 10px var(--item-color);
+  }
 }
 
 .nd-hud-item.is-empty {

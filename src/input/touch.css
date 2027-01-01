@@ -136,6 +136,16 @@
     background-color 0.06s;
 }
 
+/*
+ * color-mix() came with iOS 16.2 and Chrome 111. Before that, a declaration that mixes a variable
+ * counts as none at all: these blocks give such browsers a plain version.
+ */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-tbtn {
+    box-shadow: 0 0 10px var(--btn-color);
+  }
+}
+
 /* A thumb that lands a little off still hits: the touch area is larger than the drawing. */
 .nd-tbtn::after {
   content: '';
@@ -147,6 +157,12 @@
 .nd-tbtn.is-down {
   transform: scale(0.93);
   background: color-mix(in srgb, var(--btn-color) 55%, rgba(7, 12, 36, 0.6));
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-tbtn.is-down {
+    background: rgba(70, 90, 160, 0.8);
+  }
 }
 
 .nd-tbtn-drift {
@@ -168,6 +184,12 @@
   box-shadow:
     0 0 26px var(--tier-color),
     inset 0 0 22px color-mix(in srgb, var(--tier-color) 55%, transparent);
+}
+
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .nd-touch:not([data-tier='0']) .nd-tbtn-drift {
+    box-shadow: 0 0 26px var(--tier-color);
+  }
 }
 
 .nd-tbtn-item {
