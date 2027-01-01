@@ -149,8 +149,9 @@ export function planGate(
   const before = GATE_REACH / v + margin;
   const after = (group.span + GATE_REACH) / v + margin;
   const own = d < 0 ? -1 : 1;
-  // A slow kart cannot move sideways quickly: it turns its speed, it does not slide.
-  const sideways = Math.min(AI.lateralSpeed, 0.3 * Math.max(speed, 1));
+  // A slow kart cannot move sideways quickly: it turns its speed, it does not slide. What counts
+  // is the speed it will have on the way there, or a kart pulling away would wait for nothing.
+  const sideways = Math.min(AI.lateralSpeed, 0.3 * Math.max(speed, dist / Math.max(eta, 0.1), 1));
   // To use the other half it has to get past the end of the barrier, not all the way to its lane.
   const across = (Math.abs(d) + KART.radius + 0.5) / sideways;
   nextWindow(group, now + eta, before, after, own, out);

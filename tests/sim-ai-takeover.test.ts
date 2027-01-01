@@ -127,6 +127,18 @@ describe('taking over a kart mid-race', () => {
     }
   });
 
+  it('standing behind a parked kart: it goes round and gets away at once', () => {
+    const world = skipCountdown(makeWorld(megacity, { karts: 2 }));
+    run(world, 30);
+    const k = world.karts[0]!;
+    placeKart(world, 0, { s: 200, d: 0.4, speed: 0 });
+    placeKart(world, 1, { s: 207, d: 0, speed: 0 });
+    const from = k.progress;
+    world.setControl(0, 'ai');
+    run(world, seconds(2));
+    expect(k.progress - from).toBeGreaterThan(22);
+  });
+
   it('during the countdown', () => {
     const world = makeWorld(megacity, { karts: 1 });
     const k = world.karts[0]!;

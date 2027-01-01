@@ -263,6 +263,29 @@ describe('planning round obstacles', () => {
     }
   });
 
+  it('from a near standstill crosses to the open half instead of waiting for its own', () => {
+    // 20 m short at walking pace, in the half that has just shut for 3 s while the other is
+    // open. There is time to get across, so it does not dawdle until its own half opens.
+    const track = trackWith([{ type: 'gate', at: AT, period: 6 }]);
+    const world = makeWorld(track);
+    const gate = track.features.find((f): f is GateRuntime => f.type === 'gate')!;
+    for (let i = 0; i < COUNTDOWN * TICK_RATE + 30; i++) world.step();
+    const before = gateBlockedSide(gate, world.time);
+    while (gateBlockedSide(gate, world.time) === before) world.step();
+    const k = world.karts[0]!;
+    const shut = gateBlockedSide(gate, world.time);
+    place(world, k, gate.s - 20, shut * 4.5, 1.7);
+    let touched = false;
+    for (let tick = 0; tick < 2.4 * TICK_RATE; tick++) {
+      world.step();
+      const side = gateBlockedSide(gate, world.time);
+      if (Math.abs(k.at.s - gate.s) < 1.6 && side * k.at.d > -KART.radius) touched = true;
+    }
+    expect(touched).toBe(false);
+    expect(k.at.s - gate.s).toBeGreaterThan(2);
+    expect(gateBlockedSide(gate, world.time)).toBe(shut);
+  });
+
   it('holds back when the gate would swap just as it arrives', () => {
     // Arrival 2 s from now, swap at t = 15: start at 13.
     const { world, k } = setUp([{ type: 'gate', at: AT, period: 6 }], 13);
