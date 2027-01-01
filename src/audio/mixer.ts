@@ -14,10 +14,20 @@ export interface Mixer {
   readonly sfxVerb: GainNode;
   /** The last node before the destination: tap it with an analyser to measure the output. */
   readonly output: GainNode;
+  /** The two dynamics stages, so a test can read how hard they are working (`reduction`, dB). */
+  readonly glue: DynamicsCompressorNode;
+  readonly limiter: DynamicsCompressorNode;
   readonly samples: Record<SampleName, AudioBuffer>;
+  /** Running totals for the leak checks: sources that have started and not yet ended, pieces of music alive. */
+  readonly live: { sources: number; musicPieces: number };
+  /** Call for every source that is started: counts it until it ends. No allocation per call. */
+  track(source: AudioScheduledSourceNode): void;
   setVolumes(music: number, sfx: number): void;
-  /** Dips the music for `seconds` so a fanfare can be heard over it. */
-  duckMusic(amount: number, seconds: number): void;
+  /**
+   * Dips the music by `amount` (0..1) for `seconds` so a fanfare or an important effect is heard
+   * over it, then lets it back with time constant `recover`. A smaller dip never cuts a deeper one short.
+   */
+  duckMusic(amount: number, seconds: number, recover?: number): void;
   dispose(): void;
 }
 
@@ -117,6 +127,13 @@ export function createMixer(ctx: BaseAudioContext): Mixer {
   };
   apply(true);
 
+  let duckUntil = 0;
+  let duckDepth = 0;
+  const live = { sources: 0, musicPieces: 0 };
+  const ended = () => {
+    live.sources--;
+  };
+
   return {
     ctx,
     musicIn,
@@ -124,17 +141,27 @@ export function createMixer(ctx: BaseAudioContext): Mixer {
     musicVerb,
     sfxVerb,
     output,
+    glue,
+    limiter,
     samples,
+    live,
+    track(source) {
+      live.sources++;
+      source.addEventListener('ended', ended);
+    },
     setVolumes(music, sfx) {
       musicVolume = Math.min(1, Math.max(0, Number.isFinite(music) ? music : 1));
       sfxVolume = Math.min(1, Math.max(0, Number.isFinite(sfx) ? sfx : 1));
       apply(false);
     },
-    duckMusic(amount, seconds) {
+    duckMusic(amount, seconds, recover = 0.5) {
       const t = ctx.currentTime;
+      if (t < duckUntil && amount < duckDepth) return;
+      duckDepth = amount;
+      duckUntil = t + seconds;
       duck.gain.cancelScheduledValues(t);
-      duck.gain.setTargetAtTime(1 - amount, t, 0.08);
-      duck.gain.setTargetAtTime(1, t + seconds, 0.5);
+      duck.gain.setTargetAtTime(1 - amount, t, Math.min(0.08, recover / 4));
+      duck.gain.setTargetAtTime(1, t + seconds, recover);
     },
     dispose() {
       output.disconnect();

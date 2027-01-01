@@ -16,7 +16,7 @@ export interface Slot {
   end: number;
 }
 
-export const MAX_SFX = 12;
+export const MAX_SFX = 8;
 
 export class SfxKit {
   readonly ctx: BaseAudioContext;
@@ -45,20 +45,23 @@ export class SfxKit {
   }
 
   /**
-   * Claims a slot. When all are busy an ordinary effect is dropped (returns null); an important
-   * one takes over the slot that was closest to finishing.
+   * Claims a slot. When all are busy, or `limit` effects are already sounding, an ordinary effect
+   * is dropped (returns null); an important one takes over the slot that was closest to finishing.
    */
-  begin(gain: number, pan: number, verb: number, priority: boolean): Slot | null {
+  begin(gain: number, pan: number, verb: number, priority: boolean, limit = MAX_SFX): Slot | null {
     const now = this.ctx.currentTime;
     let chosen: Slot | null = null;
     let soonest: Slot = this.slots[0] as Slot;
+    let busy = 0;
     for (const slot of this.slots) {
       if (slot.end <= now) {
-        chosen = slot;
-        break;
+        if (!chosen) chosen = slot;
+        continue;
       }
+      busy++;
       if (slot.end < soonest.end) soonest = slot;
     }
+    if (!priority && busy >= limit) return null;
     if (!chosen) {
       if (!priority) return null;
       chosen = soonest;
@@ -79,6 +82,7 @@ export class SfxKit {
   }
 
   private finish(slot: Slot, source: AudioScheduledSourceNode, t0: number, dur: number): void {
+    this.mixer.track(source);
     source.start(t0);
     source.stop(t0 + dur + 0.03);
     slot.end = Math.max(slot.end, t0 + dur + 0.03);
@@ -114,6 +118,7 @@ export class SfxKit {
     this.envelope(g, t0, dur, peak, attack);
     source.connect(f).connect(g).connect(slot.out);
     // A different stretch of the noise each time, so repeats do not sound identical.
+    this.mixer.track(source);
     source.start(t0, Math.random() * 1.5);
     source.stop(t0 + dur + 0.03);
     slot.end = Math.max(slot.end, t0 + dur + 0.03);
@@ -156,6 +161,7 @@ export class SfxKit {
     const g = ctx.createGain();
     g.gain.value = peak;
     source.connect(g).connect(slot.out);
+    this.mixer.track(source);
     source.start(t0);
     slot.end = Math.max(slot.end, t0 + buffer.duration / rate);
   }

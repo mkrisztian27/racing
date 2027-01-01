@@ -11,6 +11,10 @@ export interface SfxDef {
   verb?: number;
   /** Important sounds are never dropped when all slots are busy. */
   priority?: boolean;
+  /** How far the music steps back (0..1) while this plays for the local kart: the sounds a player steers by. */
+  duck?: number;
+  /** Seconds before the same effect may sound again: a kart grinding along a wall is one scrape, not twenty. */
+  gap?: number;
   make(k: SfxKit, s: Slot, a: number): void;
 }
 
@@ -21,24 +25,30 @@ function whoosh(k: SfxKit, s: Slot, strength: number, dur: number): void {
   k.tone(s, 'sawtooth', 120, 480, 0, dur * 0.8, 0.18 * strength, dur * 0.15);
 }
 
-const def = (gain: number, make: SfxDef['make'], verb = 0.15, priority = false): SfxDef => ({ gain, verb, priority, make });
+const def = (gain: number, make: SfxDef['make'], verb = 0.15, priority = false, extra: Pick<SfxDef, 'duck' | 'gap'> = {}): SfxDef => ({
+  gain,
+  verb,
+  priority,
+  make,
+  ...extra,
+});
 
 export const SFX = {
   // ---- race flow ----
   countBeep: def(0.5, (k, s) => {
     k.tone(s, 'sine', 660, 660, 0, 0.22, 0.6);
     k.tone(s, 'square', 660, 660, 0, 0.12, 0.08);
-  }, 0.2, true),
+  }, 0.2, true, { duck: 0.3 }),
   go: def(0.6, (k, s) => {
     for (const f of [990, 1320, 1980]) k.tone(s, 'sine', f, f, 0, 0.7, 0.35);
     k.tone(s, 'square', 1320, 1320, 0, 0.25, 0.08);
     k.noise(s, 'highpass', 2500, 6000, 0.7, 0, 0.5, 0.25, 0.05);
-  }, 0.4, true),
+  }, 0.4, true, { duck: 0.3 }),
   lap: def(0.5, (k, s) => {
     k.brass(s, hz(69), 0, 0.13, 0.5);
     k.brass(s, hz(74), 0.14, 0.55, 0.6);
     k.tone(s, 'sine', 2349, 2349, 0.14, 0.5, 0.12);
-  }, 0.5, true),
+  }, 0.5, true, { duck: 0.3 }),
   finalLap: def(0.55, (k, s) => {
     k.brass(s, hz(62), 0, 0.09, 0.5);
     k.brass(s, hz(62), 0.1, 0.09, 0.5);
@@ -48,7 +58,7 @@ export const SFX = {
     k.brass(s, hz(57), 0.45, 0.8, 0.4);
     k.noise(s, 'bandpass', 400, 6000, 1.5, 0, 0.45, 0.3, 0.4);
     k.sample(s, 'impact', 0.45, 1.3, 0.5);
-  }, 0.6, true),
+  }, 0.6, true, { duck: 0.35 }),
   /** a = finishing place, 1 = winner. */
   finish: def(0.6, (k, s, a) => {
     if (a <= 1) {
@@ -97,7 +107,7 @@ export const SFX = {
     k.tone(s, 'sine', f, f, 0, 0.3, 0.6);
     k.tone(s, 'sine', f * 2, f * 2, 0, 0.18, 0.25);
     k.tone(s, 'triangle', f * 1.5, f * 1.5, 0.04, 0.2, 0.2);
-  }, 0.3),
+  }, 0.3, false, { duck: 0.25 }),
   jump: def(0.3, (k, s) => {
     k.tone(s, 'sine', 280, 720, 0, 0.18, 0.5);
     k.noise(s, 'bandpass', 800, 2400, 1, 0, 0.2, 0.25, 0.05);
@@ -106,17 +116,17 @@ export const SFX = {
   land: def(0.5, (k, s, a) => {
     k.tone(s, 'sine', 120, 45, 0, 0.22, 0.5 + 0.5 * a);
     k.noise(s, 'lowpass', 900, 300, 0.7, 0, 0.12, 0.3 + 0.3 * a);
-  }),
+  }, 0.15, false, { gap: 0.12 }),
   /** a = how hard, 0..1: a thud and a scrape of metal. */
   wallHit: def(0.5, (k, s, a) => {
     k.tone(s, 'sine', 110, 50, 0, 0.16, 0.4 + 0.5 * a);
     k.noise(s, 'bandpass', 2200, 1400, 3, 0, 0.16 + 0.2 * a, 0.5 + 0.3 * a, 0.01);
     k.tone(s, 'sawtooth', 700, 420, 0, 0.12, 0.08);
-  }),
+  }, 0.15, false, { gap: 0.22 }),
   bump: def(0.45, (k, s, a) => {
     k.tone(s, 'sine', 170, 70, 0, 0.13, 0.5 + 0.4 * a);
     k.noise(s, 'lowpass', 1200, 500, 0.7, 0, 0.07, 0.4);
-  }),
+  }, 0.15, false, { gap: 0.18 }),
   stall: def(0.4, (k, s) => {
     for (let i = 0; i < 4; i++) k.tone(s, 'sawtooth', 95 - i * 12, 60 - i * 8, i * 0.11, 0.09, 0.5);
     k.noise(s, 'lowpass', 500, 200, 0.7, 0, 0.5, 0.2);
@@ -138,13 +148,13 @@ export const SFX = {
   boxTaken: def(0.4, (k, s) => {
     [1319, 1760, 2637].forEach((f, i) => k.tone(s, 'sine', f, f, i * 0.045, 0.18, 0.45));
     k.noise(s, 'highpass', 5000, 7000, 0.7, 0, 0.1, 0.2);
-  }, 0.3),
+  }, 0.3, false, { duck: 0.2 }),
   rouletteTick: def(0.16, (k, s, a) => k.tone(s, 'square', 1300 + 500 * a, 1300 + 500 * a, 0, 0.035, 0.6, 0.001), 0),
   itemGot: def(0.45, (k, s) => {
     k.tone(s, 'triangle', 1175, 1175, 0, 0.1, 0.6);
     k.tone(s, 'triangle', 1568, 1568, 0.09, 0.3, 0.6);
     k.tone(s, 'sine', 3136, 3136, 0.09, 0.25, 0.15);
-  }, 0.3, true),
+  }, 0.3, true, { duck: 0.3 }),
   turbo: def(0.6, (k, s) => {
     whoosh(k, s, 1, 0.7);
     k.tone(s, 'square', 220, 880, 0, 0.3, 0.1, 0.02);
@@ -193,7 +203,7 @@ export const SFX = {
     k.tone(s, 'sawtooth', 520, 70, 0, 0.36, 0.35, 0.002);
     const whirls = a > 0.5 ? 2 : 3;
     for (let i = 0; i < whirls; i++) k.tone(s, 'sine', 1000 - i * 120, 380, 0.12 + i * 0.2, 0.18, 0.22, 0.02);
-  }, 0.3, true),
+  }, 0.3, true, { duck: 0.35 }),
   shieldUp: def(0.4, (k, s) => k.tone(s, 'sine', 400, 1400, 0, 0.3, 0.4, 0.1), 0.4),
   shieldPop: def(0.5, (k, s) => {
     k.tone(s, 'sine', 1900, 380, 0, 0.14, 0.6, 0.001);
@@ -208,7 +218,7 @@ export const SFX = {
     } else {
       k.tone(s, 'square', 1900, 1900, 0, 0.06, 0.5, 0.001);
     }
-  }, 0.05, true),
+  }, 0.05, true, { duck: 0.3 }),
   pulseBurst: def(0.6, (k, s) => {
     k.tone(s, 'sine', 75, 30, 0, 0.7, 0.8, 0.005);
     k.noise(s, 'bandpass', 300, 2800, 1.2, 0, 0.5, 0.5, 0.02);

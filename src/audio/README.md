@@ -19,6 +19,33 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
   beeps, and the music's intensity (lap 1, 2, 3+ of the local kart). Pass `null` outside a race.
 - `handleEvents` plays the one-shots. The local kart's `finalLap` event also switches the final-lap
   arrangement on, so `setFinalLap(true)` from the game is optional (and harmless).
+- `window.__ndAudio` (set by `createAudio`) exposes the context, mixer, player and effects log to the
+  browser tests; nothing in the game reads it.
+
+## The score
+
+- **Form.** After a two-bar intro (held until GO) the two themes A and B alternate in eight-bar sections,
+  but each section is arranged by `FORM` in `music/compose.ts`: drum feel (full, driving, breakdown,
+  build), brass part (slow swells, accents, a long swell out of silence), lead (as written, an octave
+  down, answering phrases only, resting), string register, and key (the bridge sits a minor third up).
+  The cycle is eight sections, about two minutes; no section is arranged like either of the two before it.
+- **Section changes.** Every section opens on an impact and a sub drop and is announced by a riser; the
+  last brass swell of a section runs over the bar line into the next.
+- **Laps.** The lap sets the intensity (more layers). The final lap stops the score for 0.42 s of riser
+  and drum roll (under the fanfare's pickup), then lands a whole tone higher and 12% faster with every
+  layer in, the low drum on every beat and its own four-section form with no breakdowns. Across the
+  line the score drops back to its first-lap arrangement.
+- **Melodies** come from the track's seed by the rules in `music/song.ts`; nothing is quoted.
+
+## The mix
+
+- Effects the player steers by (countdown, item pickup and result, drift tiers, incoming warning, being
+  hit, lap stingers) dip the music by 2-4 dB for as long as they sound, and only when they are the local
+  kart's own. The finish fanfare dips it further for two seconds.
+- Other karts are quieter with distance and panned by the local kart's own right vector (`spatial.ts`).
+- Voices: 8 effect slots, and the engine lowers that while the score and the race sounds are busy
+  (`VOICE_BUDGET` = 24). A drum that is struck again stops ringing, which caps the score's percussion.
+  Effects such as wall scrapes have a minimum gap so a kart grinding along a wall is one sound.
 
 ## Layout
 
@@ -29,13 +56,21 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
 | `music/player.ts` | Look-ahead scheduler on the audio clock; jumps for GO and the final lap. |
 | `samples.ts` | Drum hits, noise and the reverb impulse response, computed as plain arrays. |
 | `mixer.ts` | Buses, hall reverb, compressor, limiter and a ceiling the output cannot pass. |
-| `sfx/` | `kit.ts` building blocks and the 12-slot pool, `recipes.ts` every effect, `events.ts` which event plays what. |
+| `sfx/` | `kit.ts` building blocks and the 8-slot pool, `recipes.ts` every effect, `events.ts` which event plays what. |
 | `loops.ts`, `spatial.ts` | Continuous race sounds; distance and left/right from the local kart's own frame. |
 | `engine.ts`, `offline.ts` | The `AudioEngine`; rendering the score offline for measurements. |
 
 ## Checking it
 
-- `npm test` covers the composition rules, placement, samples and the silent engine.
-- `node e2e/audio-measure.cjs` renders each theme offline and measures it (level, peak, spectrum, tempo,
-  final lap against lap 1 and lap 3), then plays every effect in a live context.
+- `npm test` covers the composition rules and the form (`tests/audio-compose.test.ts`), placement, samples
+  and the silent engine (`tests/audio-engine.test.ts`), and the lifecycle on a fake Web Audio with a clock
+  turned by hand: unlock, interruption, hidden page, three races, ducking, the voice budget
+  (`tests/audio-lifecycle.test.ts`).
+- `node e2e/audio-measure.cjs` renders each track's theme offline and measures it: level and peak, energy
+  in five bands (sub, low drums, brass, strings, air), loudness second by second, tempo, how far each
+  section is from the one and two before it, the final lap against lap 1; then plays every effect in a
+  live context. Slow: about ten minutes on a shared machine.
+- `node e2e/audio-game.cjs [track]` drives the real game with clicks, un-muted, through a two-lap race
+  with eight karts and meters the master: menu theme, countdown beeps against the race clock, GO, final
+  lap, fanfare, level and peak, limiter activity, voices, pause, hidden page, volumes, three races.
 - To listen: `npm run dev`, then open `/tools/audio-preview/index.html`.

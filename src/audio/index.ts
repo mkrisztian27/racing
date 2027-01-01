@@ -3,7 +3,7 @@
  * audio files. Where the API is missing (tests in Node, very old browsers) the engine is silent.
  */
 import type { AudioEngine } from '@/core/view';
-import { createWebAudioEngine } from './engine';
+import { createWebAudioEngine, type AudioDebug } from './engine';
 
 /** Does nothing, successfully. */
 export function createSilentAudio(): AudioEngine {
@@ -20,14 +20,17 @@ export function createSilentAudio(): AudioEngine {
   };
 }
 
-type WithWebkit = typeof globalThis & { webkitAudioContext?: typeof AudioContext };
+type WithWebkit = typeof globalThis & { webkitAudioContext?: typeof AudioContext; __ndAudio?: AudioDebug };
 
 export function createAudio(): AudioEngine {
   const scope = globalThis as WithWebkit;
   const ContextClass = typeof AudioContext !== 'undefined' ? AudioContext : scope.webkitAudioContext;
   if (typeof ContextClass !== 'function') return createSilentAudio();
   try {
-    return createWebAudioEngine(ContextClass);
+    const engine = createWebAudioEngine(ContextClass);
+    // For the browser tests: the only way to tap the master output of the running game.
+    scope.__ndAudio = engine.debug;
+    return engine;
   } catch {
     return createSilentAudio();
   }

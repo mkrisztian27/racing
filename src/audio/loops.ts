@@ -40,7 +40,8 @@ export function warningInterval(distance: number): number {
 
 /** Moves an AudioParam only when the wanted value has really changed, to keep its timeline short. */
 class Follow {
-  private last = Number.NaN;
+  /** The value last asked for. */
+  last = Number.NaN;
   constructor(
     private readonly param: AudioParam,
     private readonly timeConstant: number,
@@ -92,8 +93,8 @@ export class RaceLoops {
     const gainNode = (value: number, to: AudioNode | AudioParam): GainNode => {
       const g = ctx.createGain();
       g.gain.value = value;
-      if (to instanceof AudioParam) g.connect(to);
-      else g.connect(to);
+      // connect() takes a node or a parameter; the overloads only differ in their return type.
+      g.connect(to as AudioNode);
       return g;
     };
     const filter = (type: BiquadFilterType, freq: number, q: number, to: AudioNode): BiquadFilterNode => {
@@ -171,7 +172,10 @@ export class RaceLoops {
     }
 
     const now = ctx.currentTime;
-    for (const s of this.sources) s.start(now);
+    for (const s of this.sources) {
+      mixer.track(s);
+      s.start(now);
+    }
   }
 
   /** The local kart has just been targeted: beep until the threat is gone. */
@@ -321,6 +325,14 @@ export class RaceLoops {
       this.warnTimer = warningInterval(threat < Infinity ? threat : 30);
       this.sfx.play('targetBeep', 1, 0, this.warnComet ? 1 : 0);
     }
+  }
+
+  /** How many of the continuous sounds are audible right now. */
+  audible(): number {
+    const on = (gain: Follow) => (gain.last > 0.004 ? 1 : 0);
+    let n = on(this.engineGain) + on(this.boostGain) + on(this.driftGain) + on(this.windGain) + on(this.rumbleGain);
+    for (let i = 0; i < this.rivals.length; i++) n += on((this.rivals[i] as RivalVoice).gain);
+    return n;
   }
 
   dispose(): void {
