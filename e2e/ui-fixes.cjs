@@ -406,6 +406,35 @@ async function main() {
       await sideways.context().close();
     }
 
+    // ---- a long message: time to read it, the width of the phone, and gone when the race starts -----------
+    {
+      const HANDOVER =
+        'You are hosting now. The race was called off because the host left. ' +
+        'The cup standings are kept: Start runs this race again.';
+      const page = await openIn(PHONE, 'screen=lobby&role=host&players=2&touch=1');
+      await page.evaluate((text) => window.__uiPreview.set({ toast: text }), HANDOVER);
+      await pause(4000);
+      // The game clears its own copy after four seconds: that must not cut the message short.
+      await page.evaluate(() => window.__uiPreview.set({ toast: null }));
+      await pause(1500);
+      const shown = await page.evaluate(() => {
+        const node = document.querySelector('.nd-toast');
+        const box = node.getBoundingClientRect();
+        return { hidden: node.hidden, left: box.left, right: box.right, width: box.width, alert: node.className };
+      });
+      assert.equal(shown.hidden, false, 'still up after five seconds');
+      assert.ok(shown.width > 300 && shown.left >= 0 && shown.right <= 390, `uses the phone's width: ${shown.width}`);
+      assert.ok(!shown.alert.includes('alert'), 'not drawn as an alert');
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await page.evaluate(() => window.__uiPreview.go('screen=race&role=host&players=2&touch=1'));
+      assert.ok(
+        !(await page.textContent('.nd-toast')).includes('hosting now') ||
+          (await page.evaluate(() => document.querySelector('.nd-toast').hidden)),
+        'it does not hang over the race',
+      );
+      await page.context().close();
+    }
+
     assert.deepEqual(errors, [], 'no console errors');
   } finally {
     if (browser) await browser.close();

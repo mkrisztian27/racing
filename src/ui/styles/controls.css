@@ -290,6 +290,8 @@
   top: max(12px, calc(var(--safe-top) + 8px));
   z-index: 5;
   pointer-events: none;
+  /* Without this a box that starts at the middle gets only half the screen before its words wrap. */
+  width: max-content;
   max-width: min(92%, 440px);
   padding: 11px 18px;
   border-radius: 16px;
@@ -304,7 +306,7 @@
   animation: nd-toast-in 180ms ease-out;
 }
 /* A message that explains why the room is gone: unmissable. */
-.nd-toast--long {
+.nd-toast--alert {
   padding: 14px 20px;
   font-size: 1.08em;
   color: #fff;

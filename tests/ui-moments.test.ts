@@ -6,6 +6,7 @@ import {
   howToIsDue,
   leftRoom,
   splitLink,
+  toastIsAlert,
   toastTime,
   toastToShow,
 } from '@/ui/components/moments';
@@ -54,13 +55,22 @@ describe('messages from the game', () => {
 
 describe('a message that explains why the room is gone', () => {
   it('stays up much longer than an ordinary one', () => {
-    expect(toastTime(0)).toBe(TOAST_THROWN_OUT_MS);
-    expect(toastTime(40)).toBe(TOAST_THROWN_OUT_MS);
+    expect(toastIsAlert(0)).toBe(true);
+    expect(toastIsAlert(40)).toBe(true);
+    expect(toastTime('The host left.', true)).toBe(TOAST_THROWN_OUT_MS);
     expect(TOAST_THROWN_OUT_MS).toBeGreaterThanOrEqual(2 * TOAST_MS);
   });
   it('is an ordinary message when no room has just ended', () => {
-    expect(toastTime(null)).toBe(TOAST_MS);
-    expect(toastTime(5000)).toBe(TOAST_MS);
+    expect(toastIsAlert(null)).toBe(false);
+    expect(toastIsAlert(5000)).toBe(false);
+    expect(toastTime('Link copied', false)).toBe(TOAST_MS);
+  });
+  it('a long ordinary message (a new host, a race called off) stays long enough to be read', () => {
+    const handover =
+      'You are hosting now. The race was called off because the host left. ' +
+      'The cup standings are kept: Start runs this race again.';
+    expect(toastTime(handover, false)).toBeGreaterThanOrEqual(7000);
+    expect(toastTime(handover.repeat(5), false)).toBe(TOAST_THROWN_OUT_MS);
   });
   it('counts only a host or a guest losing the room, not the end of a solo game', () => {
     expect(leftRoom('guest', null)).toBe(true);

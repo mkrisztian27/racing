@@ -33,6 +33,8 @@ export function guestWaitingText(phase: RoomPhase): string {
 
 export const TOAST_MS = 2600;
 export const TOAST_THROWN_OUT_MS = 8000;
+/** Reading time of a longer message: a quick glance per letter, for someone who was looking elsewhere. */
+const TOAST_MS_PER_LETTER = 60;
 
 /** True when this change of state is a room ending under the player or being left. */
 export function leftRoom(previousMode: AppState['mode'], mode: AppState['mode']): boolean {
@@ -40,15 +42,21 @@ export function leftRoom(previousMode: AppState['mode'], mode: AppState['mode'])
 }
 
 /**
- * How long a message from the game stays up. One that arrives as a room ends under the player (the
- * host left, the host removed them, the connection dropped) explains why they are suddenly on the
- * home screen: it has to survive a glance away from the phone. The game sends it just after the
- * room is gone, so "as the room ends" means within a moment of it.
+ * True when a message from the game arrives as a room ends under the player (the host left, the
+ * host removed them, the connection dropped): it explains why they are suddenly on the home screen.
+ * The game sends it just after the room is gone, so "as the room ends" means within a moment of it.
  */
-export function toastTime(msSinceLeftRoom: number | null): number {
-  return msSinceLeftRoom !== null && msSinceLeftRoom >= 0 && msSinceLeftRoom < 1000
-    ? TOAST_THROWN_OUT_MS
-    : TOAST_MS;
+export function toastIsAlert(msSinceLeftRoom: number | null): boolean {
+  return msSinceLeftRoom !== null && msSinceLeftRoom >= 0 && msSinceLeftRoom < 1000;
+}
+
+/**
+ * How long a message from the game stays up: an alert has to survive a glance away from the phone;
+ * any other message stays long enough to be read ("You are hosting now. The race was called off…").
+ */
+export function toastTime(message: string, alert: boolean): number {
+  if (alert) return TOAST_THROWN_OUT_MS;
+  return Math.min(TOAST_THROWN_OUT_MS, Math.max(TOAST_MS, message.length * TOAST_MS_PER_LETTER));
 }
 
 /** 'https://host/path?r=CODE' → ['https://', 'host/path?r=CODE']; no scheme → ['', text]. */

@@ -247,7 +247,7 @@ async function lobbyJourney(browser, url, size, faults) {
     await L.press(host, '.nd-seat button[aria-label^="Remove"]:visible');
     await L.press(host, '.nd-remove button.nd-remove__yes');
     await L.waitForScreen(third, 'home');
-    await third.waitForSelector('.nd-toast--long:not([hidden])');
+    await third.waitForSelector('.nd-toast--alert:not([hidden])');
     assert.match(await third.textContent('.nd-toast'), /removed you/);
     await L.shot(third, size, 'friends-11-removed');
     await host.waitForFunction(() => window.__nd.state().room.players.length === 1);
@@ -299,7 +299,7 @@ async function troubleJourney(browser, url, size, faults) {
     // The host leaves: the guest is told why the room is gone, for long enough to read it.
     await L.press(host, '.nd-lobby button:has-text("Leave")');
     await L.waitForScreen(guest, 'home');
-    await guest.waitForSelector('.nd-toast--long:not([hidden])');
+    await guest.waitForSelector('.nd-toast--alert:not([hidden])');
     assert.match(await guest.textContent('.nd-toast'), /host/i);
     await L.look(guest, size, 'friends-21-host-left', faults);
     await guest.waitForTimeout(4000);
@@ -313,7 +313,7 @@ async function troubleJourney(browser, url, size, faults) {
     await L.waitForScreen(other, 'lobby');
     await host.close();
     await L.waitForScreen(other, 'home', 40_000);
-    await other.waitForSelector('.nd-toast--long:not([hidden])');
+    await other.waitForSelector('.nd-toast--alert:not([hidden])');
     assert.match(await other.textContent('.nd-toast'), /host/i);
 
     assert.deepEqual(problems, [], `${size}: the pages reported problems`);
