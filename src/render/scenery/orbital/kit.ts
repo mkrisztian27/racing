@@ -6,7 +6,9 @@ import type { Quality } from '@/core/types';
 import { linear, PALETTES } from '../../core/palette';
 import { NEON_GAIN } from '../../track/ribbonGeometry';
 import { roadClearance } from '../common/placement';
-import { cross, dot, Geo, mad, norm, vec, type Basis, type RGB, type V } from './geo';
+import { Vector3 } from 'three';
+import { at, cross, dot, Geo, mad, norm, vec, type Basis, type FxParams, type RGB, type V } from './geo';
+import type { Fx } from './shaders';
 
 /** A position with a local frame: what a set piece is attached to (a track prop, a roadside spot). */
 export interface Place {
@@ -60,8 +62,14 @@ export interface Kit {
   /** 0.4 / 0.7 / 1: how much of the optional dressing is built. */
   readonly density: number;
   readonly rng: Rng;
-  /** Static lit geometry, static glow, chase lamps (u = phase along the run) and see-through light. */
+  /** The clock, tier and sun every material of this world shares. */
+  readonly fx: Fx;
+  /**
+   * Static lit geometry; lit parts that move (see Geo.motion); glow (its `fx` picks the animation);
+   * chase lamps (u = place along the run; drawn with the glow); and see-through light added on top.
+   */
   readonly lit: Geo;
+  readonly mov: Geo;
   readonly neon: Geo;
   readonly chase: Geo;
   readonly field: Geo;
@@ -76,18 +84,23 @@ export interface Kit {
 /** How far the deck lies under the road plane: enough for the low edge of a banked turn. */
 export const DECK_DROP = 1.5;
 
-export function createKit(track: TrackRuntime, quality: Quality): Kit {
+export function createKit(track: TrackRuntime, quality: Quality, calm = false): Kit {
   const start = placeAt(track, 0, track.startS);
   const deckN = vec(start.up);
+  const sun = norm(pal.sunDir);
+  const chase = new Geo('fx');
+  chase.fx = [1, 1, 0, 0];
   return {
     track,
     quality,
+    fx: { time: { value: 0 }, quality, calm, sun: new Vector3(sun[0], sun[1], sun[2]) },
     density: quality === 'low' ? 0.4 : quality === 'medium' ? 0.7 : 1,
     rng: new Rng(track.def.scenery.seed),
-    lit: new Geo(),
-    neon: new Geo(),
-    chase: new Geo(),
-    field: new Geo(),
+    lit: new Geo('panel'),
+    mov: new Geo('panel', true),
+    neon: new Geo('fx'),
+    chase,
+    field: new Geo('fx', true),
     deckO: mad(vec(start.pos), deckN, -DECK_DROP),
     deckN,
     signals: [],
@@ -181,3 +194,44 @@ export function glyphs(geo: Geo, b: Basis, count: number, size: number, color: R
     }
   }
 }
+
+/** Runs `build` with an effect set on a glow or light builder, then puts the steady one back. */
+export function withFx(geo: Geo, fx: FxParams, build: () => void, metres = false): void {
+  const before = geo.fx;
+  const m = geo.metres;
+  geo.fx = fx;
+  geo.metres = metres;
+  build();
+  geo.fx = before;
+  geo.metres = m;
+}
+
+/**
+ * A soft round card of light that always faces the camera. The Low tier has no bloom, so the
+ * lights that matter get one there; pass `always` for lights that want a halo on every tier.
+ */
+export function halo(kit: Kit, p: V, size: number, color: RGB, options: { always?: boolean; rate?: number; phase?: number; flicker?: number } = {}): void {
+  if (kit.quality !== 'low' && !options.always) return;
+  const g = kit.field;
+  const fx = g.fx;
+  const motion = g.motion;
+  g.fx = [0, options.rate ?? 0, options.phase ?? 0, options.flicker ?? 0];
+  g.motion = { kind: 5, pivot: p, axis: [0, 1, 0], rate: 0, phase: 0, amp: size };
+  const c: RGB = kit.quality === 'low' ? [color[0] * 0.55, color[1] * 0.55, color[2] * 0.55] : [color[0] * 0.4, color[1] * 0.4, color[2] * 0.4];
+  g.quad(p, p, p, p, c, [0, 0, 1, 1]);
+  g.fx = fx;
+  g.motion = motion;
+}
+
+/** A pane of lit windows: `w` x `h` metre panes, some dark, a few switching now and then. */
+export function windows(kit: Kit, a: V, b: V, c: V, d: V, color: RGB, w: number, h: number, seed: number): void {
+  withFx(kit.neon, [4, w, h, seed], () => kit.neon.quad(a, b, c, d, color), true);
+}
+
+/** A screen of scrolling data. */
+export function screen(kit: Kit, a: V, b: V, c: V, d: V, color: RGB, cols: number, rows: number, seed: number): void {
+  withFx(kit.neon, [5, cols, rows, seed], () => kit.neon.quad(a, b, c, d, color));
+}
+
+/** A basis standing at a point of another, same axes. */
+export const standAt = (b: Basis, x: number, y: number, z: number): Basis => ({ o: at(b, x, y, z), x: b.x, y: b.y, z: b.z });
