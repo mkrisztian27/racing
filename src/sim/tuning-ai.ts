@@ -13,7 +13,7 @@ export interface CpuProfile {
   reaction: number;
   /** Share of the corner-speed limit the driver dares to use. */
   corner: number;
-  /** Chance of taking a shortcut when it comes up without a boost. */
+  /** Chance of taking a shortcut on an approach where it pays (see ai/shortcut.ts). */
   shortcut: number;
 }
 
@@ -26,9 +26,9 @@ export const CPU: Record<CpuLevel, CpuProfile> = {
     itemSkill: 0.7,
     reaction: 0.2,
     corner: 0.93,
-    shortcut: 0,
+    shortcut: 0.5,
   },
-  hard: { speed: 1, mistakes: 0.15, drift: true, itemSkill: 1, reaction: 0.1, corner: 1.03, shortcut: 0.85 },
+  hard: { speed: 1, mistakes: 0.15, drift: true, itemSkill: 1, reaction: 0.1, corner: 1.03, shortcut: 1 },
 };
 /** Mild rubber band for computer drivers: top-speed change at most this far ahead of / behind the humans. */
 export const CPU_RUBBER_BAND = 0.05;
@@ -57,10 +57,20 @@ export const AI = {
   // ---- speed profile ----
   /** Share of the theoretical corner speed used when baking the profile. */
   cornerSafety: 0.94,
+  /** Where the line has less than narrowRoom metres to move in, corners are taken at narrowSafety instead. */
+  narrowRoom: 5,
+  narrowSafety: 0.8,
   /** Corner speed allowed in a drift zone relative to gripping through it. */
   driftCornerGain: 1.12,
   /** Braking the profile plans with, m/s² (the kart brakes harder than this). */
   brakeDecel: 17,
+  /**
+   * The brake comes on once the kart is this far over its target speed (a drifting kart gets a
+   * little more: braking costs it charge) and is fully on at brakeFull over, m/s.
+   */
+  brakeBand: 1.0,
+  brakeBandDrift: 1.5,
+  brakeFull: 3,
   /** The profile is capped at this multiple of top speed so boosted karts still brake for corners. */
   profileCap: 1.4,
 
@@ -79,6 +89,8 @@ export const AI = {
    */
   driftEnterMargin: 0.15,
   driftStayMargin: 0.08,
+  /** A corner is drifted only if the slide going into it fits in this share of the room between the walls. */
+  driftSlideRoom: 0.3,
   /** A zone is worth drifting if the charge it gives is at least this multiple of the first tier. */
   driftWorth: 1.15,
   /** …and a drift is only started while what is left of the zone still gives this multiple. */
@@ -100,6 +112,20 @@ export const AI = {
   hazardFirst: 1.6,
   /** Extra room kept from the end of a gate barrier, metres. */
   gateClear: 1.2,
+  /**
+   * Timing a gate: the half a driver uses must have been open this long before it arrives and
+   * stay open this long after, plus gateSlackPerSecond for every second it still has to drive
+   * (and half the driver's reaction time). Arriving early, it lifts so as to arrive on time.
+   */
+  gateSlack: 0.12,
+  gateSlackPerSecond: 0.07,
+  /** Timing a sweeper: it is taken to be anywhere it can get to within this long of the kart's arrival. */
+  sweeperSlack: 0.15,
+  sweeperSlackPerSecond: 0.08,
+  /** With the doors this many seconds away and the timing right, the driver commits to its run. */
+  gateCommit: 0.9,
+  /** Waiting at a shut gate, a driver stops this far short of it. */
+  gateHold: 2.5,
   /** Share of top speed a driver eases to while no way past a moving hazard is open. */
   hazardEase: 0.6,
   /** To get past something a driver will use this much of the wall margin. */
@@ -116,6 +142,40 @@ export const AI = {
   /** A kart ahead matters inside passRange metres, or passTime seconds at the closing speed if that is further. */
   passRange: 14,
   passTime: 1.7,
+
+  // ---- following ----
+  /**
+   * Behind a kart in the same lane (within followWidth sideways, followRange ahead) a driver goes
+   * no faster than that kart plus (gap − followGap) / followTime, so it arrives at followGap
+   * behind it at matching speed instead of in its bumper. Never slower than followCrawl, so it
+   * can still steer round something that has stopped.
+   */
+  followRange: 16,
+  followWidth: 2.3,
+  followGap: 1.2,
+  followTime: 0.45,
+  followCrawl: 4,
+  /** This far before a hole in the road nobody lifts for traffic: the jump needs the speed, m. */
+  jumpRunUp: 50,
+
+  // ---- shortcuts ----
+  /** The choice is made once, between these distances before the junction, metres. */
+  shortcutDecideAt: 40,
+  shortcutDecideNear: 10,
+  /** A shortcut is taken only if it saves at least this many seconds for the kart as it is now. */
+  shortcutMinGain: 0.7,
+  /** A shortcut with doors is left alone with another kart this close ahead or behind, metres. */
+  shortcutClearAhead: 45,
+  shortcutClearBehind: 15,
+  /** Extra timing slack asked of doors on a shortcut: a miss there costs far more than the main road. */
+  shortcutGateSlack: 0.1,
+  /**
+   * Rough ground without a boost: the kart bleeds down toward the off-road speed but does not
+   * reach it on a short stretch (roughCarry is the share of top speed it keeps above it), and
+   * then needs roughRecover seconds more than a kart that never slowed to get back up to pace.
+   */
+  roughCarry: 0.1,
+  roughRecover: 0.5,
 
   // ---- stuck ----
   stuckSpeed: 2,
@@ -147,8 +207,12 @@ export const ITEM_AI = {
   pulseRange: 16,
   /** A threat this close behind (bolt) is worth a shield. */
   threatRange: 30,
-  /** Seconds after which a held item is used anyway so the slot frees up. */
-  patience: 14,
+  /** Seconds after which a held item is used at the next half-decent moment so the slot frees up. */
+  patience: 12,
+  /** ...and after this multiple of it, at once. */
+  staleAfter: 1.6,
+  /** A turbo waits this long for a proper straight, then settles for any stretch without a sharp corner, s. */
+  turboPatience: 5,
   /** Comets cannot be called this early in the race. */
   cometEarliest: 30,
   /** A turbo wants this many seconds of straight road ahead. */

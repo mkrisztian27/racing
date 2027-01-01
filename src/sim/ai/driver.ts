@@ -14,44 +14,21 @@ import { BOOST, DRIFT, DT, TOP_SPEED } from '../tuning';
 import { AI, CPU, MISTAKE, type CpuProfile } from '../tuning-ai';
 import type { World } from '../world';
 import { planAround, rubberBand, type Plan } from './awareness';
-import { bakedTrack, sampleAt, sampleIndex, signedDistance, type BakedTrack } from './line';
+import { bakedTrack, sampleAt, sampleIndex, type BakedTrack } from './line';
 import type { AiMemory } from './memory';
 import { speedProfiles, yawLimit, type SpeedProfile } from './profile';
 import { pathPoint, type PathPoint } from './route';
-import { shouldUseItem } from './use-items';
+import { chooseShortcut, turboPlan } from './shortcut';
+import { shouldUseItem, type ItemView } from './use-items';
 
 const frame = makeFrame();
 const point: PathPoint = { ribbon: 0, s: 0 };
 const target = vec3();
-const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0 };
-const itemView = { skill: 0, straightAhead: false, heldFor: 0 };
+const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0, waiting: false };
+const itemView: ItemView = { skill: 0, straightAhead: false, openAhead: false, heldFor: 0, turbo: 0 };
 
 /** Distances ahead at which the speed profile is checked, so braking also works across junctions. */
 const SPEED_PROBES = [0, 10, 22, 36, 52, 70];
-
-function chooseShortcut(k: KartState, mem: AiMemory, baked: BakedTrack, level: CpuProfile): void {
-  if (baked.ribbons.length < 2) return;
-  if (k.at.ribbon !== 0) {
-    mem.branch = 0;
-    return;
-  }
-  const L = baked.ribbons[0]!.length;
-  for (let r = 1; r < baked.ribbons.length; r++) {
-    const b = baked.ribbons[r]!;
-    const toEntry = signedDistance(k.at.s, b.entryS, L);
-    if (toEntry > 8 && toEntry < 80) {
-      if (mem.decidedFor !== r) {
-        mem.decidedFor = r;
-        mem.branch = mem.rng.chance(level.shortcut) ? r : 0;
-      }
-      // Anyone takes it with a boost running: that is what makes the rough entry worth it.
-      if (mem.branch === 0 && toEntry < 40 && k.boostT > 0.7) mem.branch = r;
-    } else if (mem.decidedFor === r && (toEntry < -60 || toEntry > 120)) {
-      mem.decidedFor = 0;
-      if (mem.branch === r) mem.branch = 0;
-    }
-  }
-}
 
 function updateMistake(world: World, mem: AiMemory, level: CpuProfile): void {
   const now = world.time;
@@ -157,6 +134,7 @@ function useItems(
   mem: AiMemory,
   level: CpuProfile,
   straightAhead: boolean,
+  openAhead: boolean,
   out: InputState,
 ): void {
   const now = world.time;
@@ -174,7 +152,9 @@ function useItems(
   if (now < mem.itemPauseUntil) return;
   itemView.skill = level.itemSkill;
   itemView.straightAhead = straightAhead;
+  itemView.openAhead = openAhead;
   itemView.heldFor = now - mem.itemSince;
+  itemView.turbo = turboPlan(world, k, mem);
   const want = shouldUseItem(world, k, itemView);
   if (mem.itemReactT < 0) {
     if (want)
@@ -215,7 +195,7 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   const speed = Math.max(0, k.speed);
   const now = world.time;
 
-  chooseShortcut(k, mem, baked, level);
+  chooseShortcut(world, k, mem, level);
   updateMistake(world, mem, level);
   const mistake = k.finished ? 'none' : mem.mistake;
 
@@ -294,8 +274,11 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   const offLine = 1 - Math.min(AI.offLineMax, AI.offLineSlow * Math.abs(mem.offset - mem.lane));
   const corner = level.corner * offLine * (mistake === 'lateBrake' ? MISTAKE.lateBrake : 1);
   const targetSpeed = Math.min(planned.now * corner, top * share, plan.speedCap);
-  if (speed > targetSpeed + (drifting ? 4 : 1.5)) {
-    out.brake = clamp01((speed - targetSpeed) / 4);
+  if (targetSpeed < 1) {
+    // Holding at a shut gate: stand still, off the pedal (a held pedal would call the rescue drone).
+    out.brake = speed > 0.3 ? 1 : 0;
+  } else if (speed > targetSpeed + (drifting ? AI.brakeBandDrift : AI.brakeBand)) {
+    out.brake = clamp01((speed - targetSpeed) / AI.brakeFull);
   } else {
     // The pedal asks for a share of top speed; the kart coasts down to it when it is going faster.
     out.throttle = clamp(targetSpeed / top, 0.1, 1);
@@ -370,12 +353,15 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
 
   out.steer = steer;
   if (k.finished) return;
-  if (recover(world, k, mem, steer, out)) return;
+  if (plan.waiting) {
+    mem.slowT = 0;
+    mem.reverseT = 0;
+  } else if (recover(world, k, mem, steer, out)) return;
   // Facing the wrong way at a crawl: full lock round, no brake.
   const heading = dot(k.fwd, track.frameAt(k.at.ribbon, k.at.s, frame).t);
   if (heading < 0 && speed < 6) {
     out.brake = 0;
     out.throttle = 0.6;
   }
-  useItems(world, k, mem, level, straightAhead, out);
+  useItems(world, k, mem, level, straightAhead, planned.min >= top * 0.85, out);
 }

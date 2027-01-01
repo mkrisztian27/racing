@@ -45,13 +45,19 @@ describe.each(tracks)('racing line on %s', (_name, track) => {
     }
   });
 
-  it('is smooth: no sideways jumps between samples', () => {
+  it('is smooth: it crosses the road gently and never kinks', () => {
+    // Through an S-bend the line runs from one wall to the other. On the real layouts that
+    // crossing reaches 1.08 m per 2 m sample (megacity chicane, s = 1122) and 1.04 m (Halo
+    // Station glass tube, s = 344): a diagonal, each step within 0.2 m of the one before, not a
+    // jump. What must not happen is a kink, a step that differs sharply from its neighbours.
     for (const rb of baked.ribbons) {
       const last = rb.closed ? rb.n : rb.n - 1;
       for (let i = 0; i < last; i++) {
-        const jump = Math.abs(rb.d[(i + 1) % rb.n]! - rb.d[i]!);
-        // TODO(retune): 0.5 held on the first test ovals; the real layouts reach 0.52 at a junction.
-        expect(jump).toBeLessThan(0.6 * rb.step);
+        const before = rb.d[(i - 1 + rb.n) % rb.n]!;
+        const here = rb.d[i]!;
+        const after = rb.d[(i + 1) % rb.n]!;
+        expect(Math.abs(after - here)).toBeLessThan(0.65 * rb.step);
+        if (rb.closed || i > 0) expect(Math.abs(before - 2 * here + after)).toBeLessThan(0.17 * rb.step);
       }
     }
   });

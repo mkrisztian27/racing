@@ -21,10 +21,18 @@ export interface AiMemory {
   avoidSide: -1 | 0 | 1;
   avoidUntil: number;
 
+  /** Gate group the driver is timing (index in gateGroups(), -1 none) and the half it has picked. */
+  gateGroup: number;
+  gateSide: -1 | 0 | 1;
+  /** While race time is below this the driver is on its run at those doors and does not re-plan. */
+  gateGoUntil: number;
+
   /** Shortcut the driver means to take at the next junction (ribbon index), 0 = stay on the main road. */
   branch: number;
   /** Shortcut the choice above was made for, so it is made once per approach. */
   decidedFor: number;
+  /** Shortcut whose rough ground the held Turbo is being kept for (ribbon index), 0 = none. */
+  turboFor: number;
 
   /** Drift button state and bookkeeping. */
   driftHeld: boolean;
@@ -72,8 +80,12 @@ export function aiMemory(world: World, k: KartState): AiMemory {
       offset: 0,
       avoidSide: 0,
       avoidUntil: 0,
+      gateGroup: -1,
+      gateSide: 0,
+      gateGoUntil: 0,
       branch: 0,
       decidedFor: 0,
+      turboFor: 0,
       driftHeld: false,
       driftDir: 0,
       driftSince: 0,

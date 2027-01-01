@@ -8,6 +8,7 @@ import { bakedTrack } from '@/sim/ai/line';
 import { aiMemory } from '@/sim/ai/memory';
 import { speedProfiles } from '@/sim/ai/profile';
 import { distanceAhead, pathPoint } from '@/sim/ai/route';
+import { shortcuts } from '@/sim/ai/shortcut';
 import { buildTrack } from '@/sim/track/build';
 import { BOOST, COUNTDOWN, DT, TICK_RATE, TOP_SPEED } from '@/sim/tuning';
 import { AI } from '@/sim/tuning-ai';
@@ -325,25 +326,25 @@ describe('shortcuts', () => {
     expect(distanceAhead(baked, 1, 10, 0, 0, (cut.exitS + 30) % L)).toBeCloseTo(cut.length - 10 + 30, 6);
   });
 
-  function choice(cpu: CpuLevel, seed: number, boostT: number): number {
+  function choice(cpu: CpuLevel, seed: number): number {
     const world = makeWorld(track, cpu, seed, 1);
     world.phase = 'racing';
     world.time = 20;
     const k = world.karts[0]!;
     place(world, k, 0, cut.entryS - 30, 0, 26);
-    k.boostT = boostT;
     aiInput(world, k, k.input);
     return aiMemory(world, k).branch;
   }
 
-  it('are taken on Hard, and by anyone who arrives boosting', () => {
-    const seeds = Array.from({ length: 20 }, (_, i) => i + 1);
-    const hard = seeds.filter((seed) => choice('hard', seed, 0) === 1).length;
-    expect(hard).toBeGreaterThan(12);
-    for (const cpu of ['easy', 'normal'] as const) {
-      expect(seeds.filter((seed) => choice(cpu, seed, 0) === 1)).toEqual([]);
-      expect(choice(cpu, 1, 1.5)).toBe(1);
-    }
+  it('are never taken on Easy, sometimes on Normal, and on Hard whenever they pay', () => {
+    // The cut has no rough ground and no doors: it simply saves time.
+    expect(shortcuts(track, TOP_SPEED.race)[0]!.gain).toBeGreaterThan(AI.shortcutMinGain);
+    const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+    const taken = (cpu: CpuLevel): number => seeds.filter((seed) => choice(cpu, seed) === 1).length;
+    expect(taken('easy')).toBe(0);
+    expect(taken('hard')).toBe(seeds.length);
+    expect(taken('normal')).toBeGreaterThan(6);
+    expect(taken('normal')).toBeLessThan(24);
   });
 
   it('are steered into when chosen and driven past when not', () => {
