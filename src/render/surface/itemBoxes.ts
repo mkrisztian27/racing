@@ -40,8 +40,9 @@ varying vec2 vState;
 void main() {
   float shown = aBox.z;
   float burst = aBox.w;
-  // returning: swell past full size and settle; taken: blow up and fade
-  float scale = mix(shown * (1.0 + 0.45 * sin(shown * PI)), 1.0 + (1.0 - shown) * 0.9, burst);
+  // returning: swell past full size and settle; taken: blow up, then shrink to the ghost that
+  // marks the empty place
+  float scale = mix(shown * (1.0 + 0.45 * sin(shown * PI)), 0.8 + 0.2 * shown + 0.9 * sin((1.0 - shown) * PI), burst);
   float ang = TAU * fract(uTime * 0.25 + aBox.x);
   float bob = uHover + 0.14 * sin(TAU * (uTime * 0.35 + aBox.x));
   vec4 mvPosition;
@@ -85,6 +86,7 @@ void main() {
   vec3 tint = 0.5 + 0.5 * cos(TAU * (vHue + vec3(0.0, 0.33, 0.67)));
   vec3 col;
   float alpha;
+  float ghost = 0.0;
   if (vPart < 0.5) {
     vec2 e = 0.5 - abs(vUv - 0.5);
     float ed = min(e.x, e.y);
@@ -98,12 +100,15 @@ void main() {
     k = (k + fres * fres * 0.9) * (0.76 + 0.24 * sin(gl_FragCoord.y * 1.3 - TAU * uTime * 1.2));
 #endif
     col = tint * k * 1.1 + vec3(edge * edge * 0.5);
-    alpha = 0.24 + 0.5 * edge;
+    alpha = 0.42 + 0.45 * edge;
+    // a taken box leaves a faint outline where it will return
+    ghost = edge * 0.3;
   } else {
     // a question mark drawn as a distance field: hook, stem, dot
     vec2 p = vUv - 0.5;
     vec2 h = p - vec2(0.0, 0.13);
-    float hook = (h.y >= 0.0 || h.x >= 0.0) ? abs(length(h) - 0.16) - 0.052 : 1.0;
+    // (in the open quarter of the hook: the distance to the arc's two ends, so the halo has no seam)
+    float hook = (h.y >= 0.0 || h.x >= 0.0) ? abs(length(h) - 0.16) - 0.052 : min(length(h + vec2(0.16, 0.0)), length(h + vec2(0.0, 0.16))) - 0.052;
     vec2 st = abs(p - vec2(0.0, -0.09)) - vec2(0.052, 0.075);
     float stem = max(st.x, st.y);
     float dotD = length(p - vec2(0.0, -0.30)) - 0.064;
@@ -114,17 +119,17 @@ void main() {
     col = vec3(core * 1.9) + tint * halo * 0.9;
     alpha = core * 0.9 + halo * 0.25;
   }
-  float fade = mix(smoothstep(0.0, 0.3, vState.x), vState.x * vState.x, vState.y);
+  float fade = mix(smoothstep(0.0, 0.3, vState.x), max(vState.x * vState.x, ghost), vState.y);
   // a box about to be driven through must not white out the screen
   fade *= 0.4 + 0.6 * smoothstep(1.5, 7.0, -vViewPos.z);
-  col *= fade * (1.0 + 2.0 * vState.y * (1.0 - vState.x));
+  col *= fade * (1.0 + 2.0 * vState.y * sin((1.0 - vState.x) * PI));
   gl_FragColor = vec4(col, alpha * fade);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
 
 /** Rotation that takes model axes (x right, y up, z back) to a track frame. */
-function frameBasis(f: Frame, out: Matrix4): Matrix4 {
+export function frameBasis(f: Frame, out: Matrix4): Matrix4 {
   return out.set(f.r.x, f.n.x, -f.t.x, 0, f.r.y, f.n.y, -f.t.y, 0, f.r.z, f.n.z, -f.t.z, 0, 0, 0, 0, 1);
 }
 
@@ -169,7 +174,7 @@ export function createItemBoxMaterial(ctx: SurfaceContext): ShaderMaterial {
   const tilt = new Matrix4().makeRotationAxis(new Vector3(1, 0, -1).normalize(), Math.atan(Math.SQRT2));
   return new ShaderMaterial({
     name: 'surface-item-box',
-    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: ctx.time, uTilt: { value: new Matrix3().setFromMatrix4(tilt) }, uHover: { value: BOX_HOVER } },
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), uTime: ctx.clock, uTilt: { value: new Matrix3().setFromMatrix4(tilt) }, uHover: { value: BOX_HOVER } },
     defines: { ...ctx.defines },
     vertexShader: BOX_VERTEX,
     fragmentShader: BOX_FRAGMENT,

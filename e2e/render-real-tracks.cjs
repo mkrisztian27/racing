@@ -168,9 +168,9 @@ async function intro(open, browser, track) {
   return contactSheet(browser, track, 'intro', files);
 }
 
-// Low must leave room for the scenery: 100 draw calls and 120k triangles in all, of which at
-// least 25 calls and 60k triangles are the scenery's.
-const BUDGET = { low: { calls: 75, triangles: 60_000 }, medium: { calls: 150, triangles: 150_000 }, high: { calls: 250, triangles: 400_000 } };
+// The whole frame: track, eight karts, effects and the world's scenery (the scenery is in the scene
+// now, so Low is held to the frame total of e2e/render-check.cjs rather than to the track's share).
+const BUDGET = { low: { calls: 100, triangles: 120_000 }, medium: { calls: 150, triangles: 150_000 }, high: { calls: 250, triangles: 400_000 } };
 
 /** Draw calls and triangles with all eight karts and their effects in view: on the grid and in the pack. */
 async function budget(open, track) {

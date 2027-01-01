@@ -8,11 +8,11 @@
  * Lighting is done in view space: "up" is the camera's up, exactly where the scene's own lights
  * are aimed, so nothing here ever reads world +Y.
  */
-import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, type IUniform } from 'three';
+import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { linear } from '../core/palette';
+import { TUNNEL_SHADE } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
-import { Vector3 } from 'three';
 
 const STRUCT_VERTEX = /* glsl */ `
 attribute vec4 aQuad;
@@ -67,8 +67,9 @@ void main() {
   float detail = (1.0 - smoothstep(0.1, 0.45, max(qw.x, qw.y))) * hasQuad;
   float isWall = 1.0 - step(0.02, distance(vCol, uWall));
   float isTunnel = 1.0 - step(0.02, distance(vCol, uTunnel));
-  // which way is up on this face: decided on screen, so it holds on any wall the camera is upright to
-  float vv = dFdy(q.y) >= 0.0 ? q.y : 1.0 - q.y;
+  // up the face: the builder writes v from the foot of a wall to its top (ribbonGeometry.ts, facing),
+  // so this holds on a wall seen from any side, the far side of the ring included
+  float vv = q.y;
   vec3 glow = mix(uGlowL, uGlowR, 0.5);
 
   // every quad is a panel: a dark joint at both ends
@@ -92,7 +93,8 @@ void main() {
   emit += uHemiSky * rim * rim * rim * 0.10;
 #endif
 
-  gl_FragColor = vec4(min(base * light * RECIPROCAL_PI + emit, vec3(4.0)), 1.0);
+  // the lit surface stays under the bloom threshold; only the light on it may pass
+  gl_FragColor = vec4(min(min(base * light * RECIPROCAL_PI, vec3(0.95)) + emit, vec3(2.5)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -120,7 +122,8 @@ void main() {
   // a hot core down the middle of every strip, and a current running along it
   float core = 1.0 - abs(q.y * 2.0 - 1.0);
   float flow = tail(fract(q.x - uTime * 1.5));
-  c *= mix(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion), hasQuad * (1.0 - isKerb));
+  // (never brighter than the colour the builder wrote: that one is held at the neon luma limit)
+  c *= mix(1.0, min(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion)), hasQuad * (1.0 - isKerb));
 #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -139,19 +142,20 @@ varying vec3 vViewPos;
 ${GLSL_COMMON}
 
 void main() {
-  float a = uOpacity;
+  // (flat: exactly as faint as the plain additive glass this replaces)
+  float a = uOpacity * 0.6;
 #if SURF_TIER >= 1
   vec3 V = normalize(-vViewPos);
   vec3 N = normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
   float fres = 1.0 - abs(dot(N, V));
   // a highlight that slides over the panes as the camera moves, and one that sweeps by itself
   vec3 dl = reflect(-V, N) - uSunView;
-  float spec = exp(-(dl.x * dl.x * 9.0 + dl.y * dl.y * 9.0));
+  float spec = exp(-(dl.x * dl.x * 22.0 + dl.y * dl.y * 22.0));
   vec2 q = vQuad.xy;
   float hasQuad = step(0.00001, fwidth(q.x) + fwidth(q.y));
   float sweep = tail(fract(q.x * 0.5 + q.y * 0.5 - uTime * 0.35)) * hasQuad;
   float frame = line(0.5 - abs(q.y - 0.5), 0.03, fwidth(q.y) + 0.0005) * hasQuad;
-  a = uOpacity * 0.6 + 0.34 * fres * fres + 0.5 * spec + 0.07 * sweep + 0.16 * frame;
+  a = uOpacity * 0.6 + 0.08 * fres * fres + 0.10 * spec + 0.03 * sweep + 0.07 * frame;
 #endif
   gl_FragColor = vec4(vCol * a * 1.7, 1.0);
   #include <colorspace_fragment>
@@ -205,7 +209,7 @@ export function createStructureMaterials(ctx: SurfaceContext): StructureMaterial
         uSun: ctx.color(pal.sun),
         uSunView: ctx.sunView,
         uWall: lin(pal.wall),
-        uTunnel: lin(pal.tunnel),
+        uTunnel: lin(pal.tunnel, TUNNEL_SHADE),
         uGlowL: ctx.color(pal.glowL),
         uGlowR: ctx.color(pal.glowR),
         uHemiK: { value: pal.hemiIntensity },

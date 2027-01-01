@@ -48,7 +48,7 @@ void main() {
   float energy = 0.0;
 #if SURF_TIER >= 1
   // a second, finer layer running faster, and an energy shimmer through the whole pad
-  float p2 = fract((a + x * 1.3) / 0.8 - uTime * 3.5);
+  float p2 = fract((a + x * 1.3) / 0.8 - uTime * 2.5);
   float sh = texture(uNoise, vec2(vPad.x * 0.31, a * 0.11 - uTime * 0.9)).r;
   energy = (smoothstep(0.62, 0.9, p2) * (1.0 - smoothstep(0.9, 1.0, p2)) * 0.22 + smoothstep(0.5, 0.8, sh) * 0.2) * nearBy;
 #endif

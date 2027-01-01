@@ -11,8 +11,15 @@ import { surfaceDefines, surfaceTier, wrapTime, type SurfaceTier } from './tiers
 /** Unlit glowing colours are drawn this much brighter than 1 so they clip to a saturated colour and feed the bloom. */
 export const GLOW_GAIN = 1.7;
 
+/**
+ * With reduced motion the surfaces that only decorate (road, walls, pads, start line) are drawn
+ * as they look at this race time and stay that way; things that carry information by moving
+ * (item boxes, hazards) keep the real clock and lose only their strobes.
+ */
+export const REST_TIME = 12.3;
+
 export interface SurfaceOptions {
-  /** Switches off strobes, flicker and fast pulses; slow animation stays. */
+  /** Stills every flow and pulse of the road, walls and pads and switches off strobes and flicker. */
   reducedMotion?: boolean;
   /** Sky colours to mirror in wet and polished roads (sRGB hex). Defaults to the palette's. */
   sky?: { top: number; horizon: number };
@@ -24,8 +31,10 @@ export interface SurfaceContext {
   readonly quality: Quality;
   readonly tier: SurfaceTier;
   readonly defines: Record<string, number>;
-  /** Wrapped race time in seconds: the one uniform every animated material reads. */
+  /** Wrapped race time in seconds for the surfaces that only decorate; it stands still with reduced motion. */
   readonly time: IUniform<number>;
+  /** Wrapped race time in seconds that always runs: item boxes and hazards. */
+  readonly clock: IUniform<number>;
   /** 1 normally, 0 with reduced motion. */
   readonly motion: IUniform<number>;
   readonly noise: IUniform<Texture>;
@@ -44,6 +53,8 @@ export function createSurfaceContext(theme: ThemeId, palette: ThemePalette, qual
   const texture = createNoiseTexture(tier.noiseSize);
   const colors = new Map<number, IUniform<Color>>();
   const time: IUniform<number> = { value: 0 };
+  const clock: IUniform<number> = { value: 0 };
+  const motion: IUniform<number> = { value: options.reducedMotion ? 0 : 1 };
   // Lit from the camera's "above" like the rest of the scene, never from world +Y: the light is
   // given in view space so a road inside the ring is shaded exactly like a flat street.
   const [sx, sy, sz] = palette.sunDir;
@@ -54,7 +65,8 @@ export function createSurfaceContext(theme: ThemeId, palette: ThemePalette, qual
     tier,
     defines: surfaceDefines(theme, quality),
     time,
-    motion: { value: options.reducedMotion ? 0 : 1 },
+    clock,
+    motion,
     noise: { value: texture },
     skyTop: { value: new Color(options.sky?.top ?? palette.skyTop) },
     skyHorizon: { value: new Color(options.sky?.horizon ?? palette.skyHorizon) },
@@ -68,7 +80,8 @@ export function createSurfaceContext(theme: ThemeId, palette: ThemePalette, qual
       return u;
     },
     setTime(t) {
-      time.value = wrapTime(t);
+      clock.value = wrapTime(t);
+      time.value = motion.value > 0.5 ? clock.value : REST_TIME;
     },
     dispose() {
       texture.dispose();
