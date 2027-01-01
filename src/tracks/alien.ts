@@ -115,9 +115,10 @@ const mainPoints: ControlPoint[] = [
 
 /**
  * The cave behind the waterfall. It leaves from the right-hand lane at the end of the geyser field
- * and cuts about 50 m off the valley loop. The price: 28 m of scree at the mouth that only a
- * boosting kart crosses at speed, then a dark tube half as wide as the road, and no items. The
- * boost pad that lines a kart up for it sits right behind the last geyser.
+ * and cuts about 50 m off the valley loop. The price: 52 m of scree from the mouth on that only a
+ * boosting kart crosses at speed, in a dark tube half as wide as the road, and no items. Driven at
+ * race class it is a wash without a boost and about 1.5 s quicker with one. The boost pad that
+ * lines a kart up for it sits right behind the last geyser.
  */
 const cave: BranchDef = {
   id: 'cave',
@@ -140,7 +141,7 @@ const cave: BranchDef = {
     { p: [105.5, 10, 163.6] },
   ],
   surfaces: [
-    { from: { tag: 'caveMouth', m: -6 }, to: { tag: 'caveMouth', m: 22 }, kind: 'rough' },
+    { from: { tag: 'caveMouth', m: -6 }, to: { tag: 'caveMouth', m: 46 }, kind: 'rough' },
     { from: { tag: 'caveMouth', m: 8 }, to: { tag: 'caveExit', m: -2 }, kind: 'tunnel' },
   ],
 };
