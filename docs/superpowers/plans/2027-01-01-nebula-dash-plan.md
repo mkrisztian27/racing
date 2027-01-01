@@ -131,10 +131,14 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - [x] Art passes judged from pictures by an independent art director: scenery per world, karts
       and pilots, items and effects.
 - [x] Shader libraries: screen-effects chain, painted skies, road and wall surfaces.
-- [ ] Shaders switched on in the game; scenery effects per world; whole-picture art pass.
-- [ ] Host handover; rejoin, late join, eight players; adversarial review of the network, game,
+- [x] Shaders switched on in the game (screen effects, painted skies, quality tiers); scenery
+      effects per world; a race loads in steps so the page never stands still.
+- [ ] Whole-picture art pass: the race picture, the home backdrop, the track surfaces.
+- [x] Host handover; rejoin, late join, eight players; adversarial review of the network, game,
       menu and input code through five lenses, every finding checked.
-- [ ] Driving hardening: soft-lock spots, fair computer drivers on every track, beginner play-test.
+- [ ] The confirmed findings still open after that; steering help; an audit for real phones,
+      Safari and Firefox.
+- [x] Driving hardening: soft-lock spots, fair computer drivers on every track, beginner play-test.
 - [ ] Final verification against spec §15 and a written status for Krisztian.
 
 ## Status log
@@ -158,3 +162,13 @@ Each task ends with its own tests green and one commit on its worktree branch.
 - 03:38–03:51 UTC — Item and effect models, then karts and pilots, rebuilt after an art
   director's critique. 1103 unit tests. Running: shader switch-on, scenery effects, host handover
   with a five-lens review, driving hardening.
+- 05:07 UTC — Shaders switched on: screen effects, painted skies, quality tiers (Auto starts on
+  Medium and steps down on stutter). A race now loads in steps instead of freezing the page.
+- 05:34–06:06 UTC — Scenery effects merged for Neon Heights, Halo Station and Glowmoss Canyon,
+  each looked at in pictures of the real game before publishing.
+- 06:16 UTC — Menu and phone-layout fixes (every screen fits from 320×568 to 1920×1080).
+- 06:38 UTC — Host handover, rejoin mid-race, slow and frozen devices, eight players. 1216 unit tests.
+- 06:52 UTC — Driving hardening and per-track computer drivers merged. 1283 unit tests. The
+  two-player race by link passes on the live site again (06:59 UTC).
+- 07:05 UTC — Running: race picture, home backdrop, track surfaces, steering help, the remaining
+  confirmed review findings, an audit for real phones, Safari and Firefox.
