@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { neutralInput } from '@/core/input';
 import type { InputManager } from '@/core/view';
 import { PAD, type PadLike } from '@/input/gamepad';
-import { createInput, detectTouch } from '@/input';
+import { createInput, detectTouch, type TouchAwareInput } from '@/input';
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -149,7 +149,7 @@ function settle(input: InputManager, frames = 30): ReturnType<typeof neutralInpu
   return out;
 }
 
-let input: InputManager | null = null;
+let input: TouchAwareInput | null = null;
 beforeEach(() => {
   input = null;
 });
@@ -384,6 +384,56 @@ describe('input manager on a phone', () => {
     input.setRaceControlsVisible(true);
     expect(page.root.find('nd-touch')!.classList.contains('is-on')).toBe(false);
     expect(settle(input, 1).throttle).toBe(0);
+  });
+
+  it('knows a phone by its name when its pointer claims to be a mouse', () => {
+    fakePage({ touch: false });
+    const phone = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
+    vi.stubGlobal('navigator', { maxTouchPoints: 5, userAgent: phone });
+    expect(detectTouch()).toBe(true);
+    vi.stubGlobal('navigator', { maxTouchPoints: 0, userAgent: phone }); // a television box
+    expect(detectTouch()).toBe(false);
+    const laptop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36';
+    vi.stubGlobal('navigator', { maxTouchPoints: 10, userAgent: laptop });
+    expect(detectTouch()).toBe(false);
+  });
+
+  it('brings up the touch controls at the first finger on a device taken for a laptop', () => {
+    const page = fakePage({ touch: false });
+    input = createInput(page.root as unknown as HTMLElement);
+    const changes: boolean[] = [];
+    input.onTouchChange = (on) => void changes.push(on);
+    input.setRaceControlsVisible(true);
+    const layer = page.root.find('nd-touch')!;
+    page.window.fire('pointerdown', { pointerId: 1, pointerType: 'mouse' });
+    expect(input.isTouch).toBe(false);
+    expect(layer.classList.contains('is-on')).toBe(false);
+
+    page.window.fire('pointerdown', { pointerId: 2, pointerType: 'touch' });
+    page.window.fire('pointerdown', { pointerId: 3, pointerType: 'touch' });
+    expect(input.isTouch).toBe(true);
+    expect(layer.classList.contains('is-on')).toBe(true);
+    expect(layer.classList.contains('has-accel')).toBe(true); // a way to go, whatever the setting
+    expect(changes).toEqual([true]);
+
+    // Driving with the keys works at once, and takes the buttons off the screen again.
+    page.key('keydown', 'Escape');
+    expect(input.isTouch).toBe(true);
+    page.key('keydown', 'ArrowUp');
+    expect(settle(input, 1).throttle).toBe(1);
+    expect(input.isTouch).toBe(false);
+    expect(layer.classList.contains('is-on')).toBe(false);
+    expect(changes).toEqual([true, false]);
+  });
+
+  it('keeps the touch controls of a real phone when a key is pressed', () => {
+    const page = fakePage({ touch: true });
+    input = createInput(page.root as unknown as HTMLElement);
+    input.setRaceControlsVisible(true);
+    page.key('keydown', 'ArrowLeft');
+    expect(settle(input).steer).toBe(-1);
+    expect(input.isTouch).toBe(true);
+    expect(page.root.find('nd-touch')!.classList.contains('is-on')).toBe(true);
   });
 });
 
