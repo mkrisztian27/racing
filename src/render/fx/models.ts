@@ -55,82 +55,118 @@ function polar(azimuth: number, elevation: number): Vector3 {
 }
 
 /**
- * Grav Mine: a violet orb split by a glowing core band, ringed with pale spikes, with a beacon on
- * top, a projector dish underneath and a pair of slanted, angry eyes.
+ * Grav Mine: a violet orb of six raised panels per half, bolted to a dark core that shows as clean
+ * grooves, split by a glowing waist; six fat chrome spikes in dark collars, a beacon on top, a
+ * projector dish underneath and a pair of slanted, angry eyes.
  */
 function mineGeometry(detail: Detail): BufferGeometry {
-  const BODY: Surface = { color: 0x7a4ce6, gloss: 0.7 };
-  const TRIM: Surface = { color: 0x4f2fb0, gloss: 0.4, inset: true, occludes: false };
-  const PALE: Surface = { color: 0xf1ddff, gloss: 1 };
+  const BODY: Surface = { color: 0x7a4ce6, gloss: 0.7, crease: 60 };
+  const GROOVE: Surface = { color: 0x35217e, gloss: 0.2, occludes: false };
+  const CHROME: Surface = { color: 0xece6f8, gloss: 1, crease: 60 };
   const DARK: Surface = { color: 0x251b42, gloss: 0.25 };
   const GLOW: Surface = { color: 0xc77dff, glow: 1 };
+  const HOT: Surface = { color: 0xf0d8ff, glow: 1 };
   const R = 0.6;
-  const around = detail ? 16 : 10;
-  const rows = detail ? 4 : 3;
+  const PANELS = 6;
+  const around = detail ? 12 : 8;
   const s = new Sculpt();
 
-  const open = Math.PI * 0.43;
-  s.add(new SphereGeometry(R, around, rows, 0, TAU, 0, open), BODY);
-  s.add(new SphereGeometry(R, around, rows, 0, TAU, Math.PI - open, open), BODY);
-  s.add(new SphereGeometry(R * 0.9, around, detail ? 2 : 1, 0, TAU, Math.PI * 0.39, Math.PI * 0.22), GLOW);
-  // A rolled lip on each half of the shell.
-  const rimR = R * Math.sin(open);
-  const rimY = R * Math.cos(open);
-  const lip: [number, number][] = detail
-    ? [
-        [rimR - 0.01, -0.05],
-        [rimR + 0.045, 0],
-        [rimR - 0.01, 0.05],
-      ]
-    : [
-        [rimR + 0.03, -0.04],
-        [rimR + 0.03, 0.04],
-      ];
-  s.add(lathe(lip, around), TRIM, at(0, rimY + 0.02, 0));
-  s.add(lathe(lip, around), TRIM, at(0, -rimY - 0.02, 0));
+  // The core everything is bolted to: it shows through as the grooves between the panels.
+  s.add(new SphereGeometry(R * 0.935, around, detail ? 6 : 4), GROOVE);
+  const open = Math.PI * 0.41;
+  const hole = 0.2;
+  const gap = 0.06;
+  for (let half = 0; half < 2; half++) {
+    for (let i = 0; i < PANELS; i++) {
+      s.add(
+        new SphereGeometry(
+          R,
+          detail ? 3 : 1,
+          detail ? 3 : 2,
+          (i / PANELS) * TAU + gap / 2,
+          TAU / PANELS - gap,
+          half === 0 ? hole : Math.PI - open,
+          open - hole,
+        ),
+        BODY,
+      );
+    }
+  }
+  // The glowing waist between the two halves, with a hotter line along its middle.
+  s.add(new SphereGeometry(R * 0.965, around, detail ? 2 : 1, 0, TAU, open, Math.PI - open * 2), GLOW);
+  s.add(
+    lathe(
+      [
+        [R * 0.975, -0.03],
+        [R * 0.975, 0.03],
+      ],
+      around,
+    ),
+    { ...HOT, inset: true, occludes: false },
+  );
+  // A rolled lip closing each half of the shell.
+  if (detail) {
+    const rimR = R * Math.sin(open);
+    const rimY = R * Math.cos(open);
+    const lip: [number, number][] = [
+      [rimR - 0.02, -0.045],
+      [rimR + 0.04, 0],
+      [rimR - 0.02, 0.045],
+    ];
+    const LIP: Surface = { color: 0x4f2fb0, gloss: 0.5, inset: true, occludes: false };
+    s.add(lathe(lip, around), LIP, at(0, rimY + 0.01, 0));
+    s.add(lathe(lip, around), LIP, at(0, -rimY - 0.01, 0));
+  }
 
-  // Eight spikes: four leaning up, four leaning down, staggered; each sits in a collar.
-  for (let i = 0; i < 8; i++) {
+  // Six fat spikes, one to a panel: three leaning up, three leaning down, each in a dark collar.
+  for (let i = 0; i < PANELS; i++) {
     const upper = i % 2 === 0;
-    const dir = polar((i / 8) * TAU + TAU / 8, upper ? 0.66 : -0.6);
-    s.add(spike(0.15, upper ? 0.52 : 0.44, 5, detail ? 4 : 3), PALE, aim(dir, R * 0.93));
-    if (detail)
+    const dir = polar(((i + 0.5) / PANELS) * TAU, upper ? 0.62 : -0.6);
+    const height = upper ? 0.56 : 0.5;
+    s.add(spike(0.2, height, detail ? 6 : 5, detail ? 4 : 3), CHROME, aim(dir, R * 0.9));
+    if (detail) {
+      // A slim collar where the spike meets the shell (the baked occlusion does the rest).
       s.add(
         lathe(
           [
-            [0.2, -0.03],
-            [0.215, 0.035],
-            [0.16, 0.08],
+            [0.235, -0.01],
+            [0.2, 0.06],
           ],
-          5,
+          6,
         ),
-        TRIM,
-        aim(dir, R * 0.95),
+        { ...DARK, occludes: false },
+        aim(dir, R * 0.945),
       );
+      s.add(
+        new OctahedronGeometry(0.04),
+        { color: 0xffffff, gloss: 1, inset: true, occludes: false, crease: 80 },
+        aim(dir, R * 0.9 + height - 0.03),
+      );
+    }
   }
 
-  // Beacon: a stubby mast and a glowing ball (the painter blinks a light on it).
+  // Beacon: a stubby mast and a fat glowing bulb (the painter blinks a light on it).
   s.add(
     lathe(
       detail
         ? [
-            [0.21, 0],
-            [0.18, 0.08],
-            [0.06, 0.14],
-            [0.045, 0.3],
+            [0.22, 0],
+            [0.19, 0.08],
+            [0.07, 0.14],
+            [0.055, 0.3],
             [0, 0.31],
           ]
         : [
-            [0.2, 0],
-            [0.06, 0.13],
-            [0.045, 0.3],
+            [0.21, 0],
+            [0.07, 0.13],
+            [0.055, 0.3],
           ],
       detail ? 7 : 5,
     ),
     DARK,
-    at(0, R * 0.96, 0),
+    at(0, R * 0.94, 0),
   );
-  s.add(new SphereGeometry(0.095, detail ? 7 : 5, detail ? 4 : 3), GLOW, at(0, R + 0.36, 0));
+  s.add(new SphereGeometry(0.15, detail ? 8 : 5, detail ? 5 : 3), GLOW, at(0, R + 0.4, 0));
 
   // Projector dish underneath: it is what throws the warning ring on the road.
   s.add(
@@ -144,46 +180,36 @@ function mineGeometry(detail: Detail): BufferGeometry {
       detail ? 8 : 5,
     ),
     DARK,
-    at(0, -R * 0.95, 0, Math.PI),
+    at(0, -R * 0.93, 0, Math.PI),
   );
-  s.add(new SphereGeometry(0.13, 6, 3), GLOW, at(0, -R - 0.13, 0, 0, 0, 0, 1, 0.45, 1));
+  s.add(new SphereGeometry(0.13, 6, 3), GLOW, at(0, -R - 0.12, 0, 0, 0, 0, 1, 0.45, 1));
 
-  // Eyes on the front (-Z), between two of the upper spikes: slanted slits under heavy brows.
+  // Eyes on the front (-Z): slanted slits under heavy brows.
   for (let side = -1; side <= 1; side += 2) {
-    const dir = polar(-HALF + side * 0.4, 0.2);
+    const dir = polar(-HALF + side * 0.42, 0.18);
     const eye = aim(dir, R * 0.985, AXIS_Z, 1, side * -0.5).multiply(
-      new Matrix4().makeScale(0.15, 0.085, 0.05),
+      new Matrix4().makeScale(0.16, 0.09, 0.05),
     );
-    s.add(new SphereGeometry(1, detail ? 7 : 5, 3), GLOW, eye);
+    s.add(new SphereGeometry(1, detail ? 7 : 5, 3), { ...HOT, inset: true }, eye);
     if (detail) {
-      const brow = aim(polar(-HALF + side * 0.4, 0.4), R * 1.0, AXIS_Z, 1, side * -0.5 + HALF);
-      s.add(new CapsuleGeometry(0.045, 0.24, 1, 5), DARK, brow);
+      const brow = aim(polar(-HALF + side * 0.42, 0.4), R * 1.0, AXIS_Z, 1, side * -0.5 + HALF);
+      s.add(new CapsuleGeometry(0.045, 0.26, 1, 5), DARK, brow);
     }
-  }
-
-  // Rivets round the crown.
-  if (detail) {
-    for (let i = 0; i < 4; i++)
-      s.add(
-        new OctahedronGeometry(0.05),
-        { ...PALE, occludes: false, inset: true, crease: 80 },
-        aim(polar((i / 4) * TAU, 1.08), R),
-      );
   }
   return s.build();
 }
 
 /**
- * Seeker: a fat little rocket with one big glowing eye under an angry lid, three swept fins, two
- * thruster pods and a main nozzle.
+ * Seeker: a fat little rocket with a glass dome for a nose and one round glowing pupil behind
+ * it, three swept fins with painted tips, two thruster pods and a main nozzle.
  */
 function seekerGeometry(detail: Detail): BufferGeometry {
-  const BODY: Surface = { color: 0xff4d6d, gloss: 0.85 };
-  const LID: Surface = { color: 0xc92a52, gloss: 0.6 };
+  const BODY: Surface = { color: 0xff4d6d, gloss: 0.85, crease: 75 };
   const PALE: Surface = { color: 0xfff1e4, gloss: 1 };
+  const GLASS: Surface = { color: 0xfffaf0, gloss: 1, crease: 80 };
   const DARK: Surface = { color: 0x2b2240, gloss: 0.3 };
   const GLOW: Surface = { color: 0xffd23f, glow: 1 };
-  const around = detail ? 12 : 8;
+  const around = detail ? 16 : 12;
   const s = new Sculpt();
   // Lathes are built along +Y and laid forward (+Y → -Z).
   const FORWARD = at(0, 0, 0, -HALF);
@@ -218,60 +244,50 @@ function seekerGeometry(detail: Detail): BufferGeometry {
   // Racing stripe round the waist.
   s.add(
     lathe(
-      detail
-        ? [
-            [0.5, -0.03],
-            [0.516, 0.05],
-            [0.518, 0.15],
-            [0.5, 0.23],
-          ]
-        : [
-            [0.505, 0.0],
-            [0.52, 0.1],
-            [0.505, 0.2],
-          ],
+      [
+        [0.5, -0.03],
+        [0.52, 0.1],
+        [0.5, 0.23],
+      ],
       around,
     ),
-    { ...PALE, occludes: false, inset: true },
+    { ...PALE, occludes: false, inset: true, crease: 75 },
     FORWARD,
   );
 
-  // The eye: visor ring, eyeball, glowing iris, slit pupil, glint, and a lid that scowls.
-  s.add(new TorusGeometry(0.31, 0.07, detail ? 5 : 4, around), DARK, at(0, 0, -0.6));
+  // The searching eye: a dark visor ring, a clear glossy dome, one round glowing pupil and a
+  // hard white glint.
+  s.add(new TorusGeometry(0.31, 0.07, 4, around), DARK, at(0, 0, -0.6));
+  s.add(new SphereGeometry(0.29, around, 3, 0, TAU, 0, HALF * 1.1), GLASS, at(0, 0, -0.58, -HALF));
   s.add(
-    new SphereGeometry(0.29, around, detail ? 4 : 3, 0, TAU, 0, HALF * 1.1),
-    PALE,
+    new SphereGeometry(0.297, detail ? 12 : 8, 2, 0, TAU, 0, 0.56),
+    { ...GLOW, inset: true },
     at(0, 0, -0.58, -HALF),
   );
-  s.add(new SphereGeometry(0.298, around, 2, 0, TAU, 0, 0.66), GLOW, at(0, 0, -0.58, -HALF));
   s.add(
-    new SphereGeometry(0.305, detail ? 8 : 5, 2, 0, TAU, 0, 0.36),
-    { ...DARK, occludes: false, inset: true },
-    at(0, 0, -0.58, -HALF, 0, 0, 0.55, 1, 1),
+    new OctahedronGeometry(0.04),
+    { color: 0xffffff, gloss: 1, occludes: false, inset: true, crease: 80 },
+    at(0.11, 0.13, -0.845),
   );
-  if (detail)
-    s.add(
-      new OctahedronGeometry(0.05),
-      { ...PALE, occludes: false, inset: true, crease: 80 },
-      at(0.09, 0.1, -0.855),
-    );
-  s.add(new SphereGeometry(0.33, around, 3, 0, TAU, 0, 0.8), LID, at(0, 0.0, -0.58, -0.78));
 
-  // Three swept fins at the tail: one dorsal, two below.
+  // Three swept fins at the tail, thick and bevelled, each with a painted tip.
   const fin: [number, number][] = [
-    [-0.3, -0.05],
-    [0.3, -0.05],
-    [0.46, 0.34],
-    [0.3, 0.42],
-    [-0.02, 0.12],
+    [-0.32, -0.06],
+    [0.3, -0.06],
+    [0.52, 0.42],
+    [0.34, 0.52],
+    [-0.02, 0.14],
+  ];
+  const tip: [number, number][] = [
+    [0.425, 0.21],
+    [0.535, 0.43],
+    [0.34, 0.54],
+    [0.2, 0.37],
   ];
   for (let i = 0; i < 3; i++) {
-    const roll = new Matrix4().makeRotationZ((i / 3) * TAU);
-    s.add(
-      slab(fin, 0.09, detail ? 0.03 : 0.02, detail ? 2 : 1),
-      PALE,
-      roll.multiply(at(0, 0.36, 0.36, 0, -HALF, 0)),
-    );
+    const place = new Matrix4().makeRotationZ((i / 3) * TAU).multiply(at(0, 0.36, 0.36, 0, -HALF, 0));
+    s.add(slab(fin, 0.12, detail ? 0.035 : 0, 1), PALE, place);
+    s.add(slab(tip, 0.135, 0, 1), { ...BODY, occludes: false, inset: true }, place);
   }
 
   // Thruster pods hugging the flanks, each with a pale nose and a glowing exhaust.
@@ -305,119 +321,201 @@ function seekerGeometry(detail: Detail): BufferGeometry {
 }
 
 /**
- * Zap Bolt: two crossed, bevelled lightning blades with a white-hot core, flying point first
- * through a dark collar ring studded with glowing beads.
+ * Zap Bolt: a fat green capsule carrying a ball of plasma in a dark cup at its nose; three swept
+ * fins at the tail hold a hoop that spins with the body.
  */
 function boltGeometry(detail: Detail): BufferGeometry {
-  const EDGE: Surface = { color: 0x56f04a, glow: 0.8, gloss: 1, crease: 30 };
-  const CORE: Surface = { color: 0xf2ffd6, glow: 1, crease: 30 };
-  const DARK: Surface = { color: 0x1b3a34, gloss: 0.5 };
-  const BEAD: Surface = { color: 0x7dff6b, glow: 1 };
+  const BODY: Surface = { color: 0x35c95a, gloss: 0.9, crease: 75 };
+  const PALE: Surface = { color: 0xeaffd9, gloss: 1 };
+  const DARK: Surface = { color: 0x17332f, gloss: 0.45, crease: 75 };
+  const GLOW: Surface = { color: 0xa4ff7a, glow: 1 };
+  const around = detail ? 12 : 8;
   const s = new Sculpt();
-  const zig: [number, number][] = [
-    [0.12, 1.3],
-    [-0.38, 0.1],
-    [-0.08, 0.1],
-    [-0.12, -1.15],
-    [0.38, -0.1],
-    [0.08, -0.1],
+  const FORWARD = at(0, 0, 0, -HALF);
+
+  // The casing, tail (closed) to nose.
+  s.add(
+    lathe(
+      detail
+        ? [
+            [0, -0.82],
+            [0.16, -0.79],
+            [0.27, -0.64],
+            [0.34, -0.34],
+            [0.37, 0.02],
+            [0.35, 0.28],
+            [0.29, 0.44],
+          ]
+        : [
+            [0, -0.82],
+            [0.25, -0.66],
+            [0.36, -0.1],
+            [0.35, 0.28],
+            [0.29, 0.44],
+          ],
+      around,
+    ),
+    BODY,
+    FORWARD,
+  );
+  // The cup that holds the plasma: one bevelled dark collar at the nose.
+  s.add(
+    lathe(
+      [
+        [0.3, -0.07],
+        [0.39, 0],
+        [0.33, 0.1],
+      ],
+      around,
+    ),
+    DARK,
+    at(0, 0, -0.42, -HALF),
+  );
+  // One glowing stripe round the waist.
+  s.add(
+    lathe(
+      [
+        [0.378, -0.1],
+        [0.378, -0.02],
+      ],
+      around,
+    ),
+    { ...GLOW, inset: true, occludes: false },
+    FORWARD,
+  );
+  // The plasma ball.
+  s.add(new SphereGeometry(0.33, detail ? 10 : 8, detail ? 5 : 4), GLOW, at(0, 0, -0.62, -HALF));
+
+  // Three swept fins at the tail, and the hoop they carry.
+  const fin: [number, number][] = [
+    [-0.26, -0.05],
+    [0.22, -0.05],
+    [0.36, 0.34],
+    [0.2, 0.4],
+    [-0.02, 0.12],
   ];
-  const scaled = (k: number): [number, number][] => zig.map(([x, y]) => [x * k, y * k]);
-  for (let i = 0; i < 2; i++) {
-    // The outline's +Y becomes forward (-Z); the second blade is turned a quarter about forward.
-    const m = new Matrix4().makeRotationZ(i * HALF).multiply(at(0, 0, 0, -HALF));
-    s.add(slab(scaled(0.88), 0.2, 0.06, detail ? 2 : 1), EDGE, m);
-    s.add(slab(scaled(0.5), 0.26, 0.04, 1), CORE, m);
+  for (let i = 0; i < 3; i++) {
+    const place = new Matrix4()
+      .makeRotationZ((i / 3) * TAU + TAU / 6)
+      .multiply(at(0, 0.27, 0.42, 0, -HALF, 0));
+    s.add(slab(fin, 0.1, detail ? 0.03 : 0, 1), PALE, place);
   }
-  s.add(new TorusGeometry(0.34, 0.07, detail ? 6 : 4, detail ? 16 : 10), DARK);
-  const beads = detail ? 4 : 0;
-  for (let i = 0; i < beads; i++) {
-    const a = (i / beads) * TAU + TAU / 8;
-    s.add(new SphereGeometry(0.075, 6, 4), BEAD, at(Math.cos(a) * 0.4, Math.sin(a) * 0.4, 0));
-  }
+  s.add(new TorusGeometry(0.66, 0.065, detail ? 5 : 4, detail ? 14 : 8), DARK, at(0, 0, 0.66));
   return s.build();
 }
 
-/** The lumpy surface shared by the comet and the rocks it throws. */
-function lumpy(radius: number, subdivisions: number): BufferGeometry {
-  return deform(new IcosahedronGeometry(radius, subdivisions), (p) => {
-    const q = 1.4 / radius;
-    const lump =
-      1 +
-      0.13 * Math.sin(p.x * q * 2.3 + 1.3) * Math.sin(p.y * q * 2.9 + 0.4) +
-      0.09 * Math.sin(p.z * q * 3.7 + p.x * q * 1.9 + 2.1) +
-      0.05 * Math.sin(p.y * q * 6.1 + p.z * q * 4.3);
-    p.multiplyScalar(lump);
+/** Flattens a rounded solid against a few planes: big crisp facets, like a cut stone. */
+function facet(geo: BufferGeometry, cuts: readonly (readonly [number, number, number, number])[]): BufferGeometry {
+  const n = new Vector3();
+  return deform(geo, (p) => {
+    for (const [x, y, z, depth] of cuts) {
+      n.set(x, y, z).normalize();
+      const over = p.dot(n) - depth;
+      if (over > 0) p.addScaledVector(n, -over);
+    }
   });
 }
 
 const CRYSTAL: [number, number][] = [
-  [0.3, -0.3],
-  [0.36, 0.1],
-  [0.3, 0.85],
-  [0, 1.25],
+  [0.34, -0.3],
+  [0.42, 0.1],
+  [0.34, 0.8],
+  [0, 1.2],
 ];
 
 /**
- * Comet: a lumpy blue rock with dark craters and pale ice crystals growing out of its back,
- * with a white-hot bow and a halo ring on the side it falls toward (-Z).
+ * Comet: a squashed ball of deep-blue ice cut into big flat facets, white-hot on the face it
+ * falls toward (-Z), with chunky crystals glowing at their roots and a two-stage tail of light.
  */
 function cometGeometry(detail: Detail): BufferGeometry {
-  const ROCK: Surface = { color: 0x5a8dff, gloss: 0.35, crease: 34 };
-  const ICE: Surface = { color: 0xe8f2ff, gloss: 1, crease: 20 };
-  const PIT: Surface = { color: 0x2a3f96, gloss: 0.1, inset: true, occludes: false };
-  const HOT: Surface = { color: 0xcfe0ff, glow: 1 };
+  const ROCK: Surface = { color: 0x3f68e8, gloss: 0.6, crease: 24 };
+  const ICE: Surface = { color: 0xe8f4ff, gloss: 1, crease: 20 };
+  const HOT: Surface = { color: 0xbfe6ff, glow: 1 };
+  const WHITE_HOT: Surface = { color: 0xf2fbff, glow: 1 };
   const R = 1.4;
   const s = new Sculpt();
-  s.add(lumpy(R, detail ? 2 : 1), ROCK);
+  const body = facet(new IcosahedronGeometry(R, detail ? 2 : 1), [
+    [1, 0.25, 0.15, R * 0.74],
+    [-1, 0.1, 0.25, R * 0.76],
+    [0.25, 1, 0.1, R * 0.7],
+    [-0.2, -1, 0.2, R * 0.72],
+    [0.7, -0.7, 0.3, R * 0.8],
+    [-0.65, 0.7, 0.35, R * 0.8],
+  ]);
+  s.add(body, ROCK);
 
-  // Craters: a dark dimple with a paler lip.
-  const craters: [number, number, number][] = [
-    [0.5, 0.5, 0.42],
-    [2.7, -0.2, 0.34],
-    [4.1, 0.75, 0.3],
-    [5.4, 0.1, 0.38],
+  // The white-hot face: a cap of the same ball, so it is part of the body and not a loose plate.
+  s.add(new SphereGeometry(R * 1.05, detail ? 14 : 9, 3, 0, TAU, 0, 0.88), WHITE_HOT, at(0, 0, 0, -HALF));
+  s.add(
+    new SphereGeometry(R * 1.045, detail ? 14 : 9, 1, 0, TAU, 0.88, 0.2),
+    { ...HOT, inset: true },
+    at(0, 0, 0, -HALF),
+  );
+
+  // Five chunky crystals growing out of the back, each in a glowing socket.
+  const crystals: [number, number, number][] = [
+    [HALF + 0.55, 0.62, 0.95],
+    [HALF - 0.7, 0.5, 0.85],
+    [HALF + 1.05, -0.35, 0.8],
+    [HALF - 0.95, -0.5, 0.75],
+    [HALF + 0.05, -0.85, 0.7],
   ];
-  for (const [azimuth, elevation, size] of detail ? craters.slice(0, 3) : craters.slice(0, 1)) {
+  for (const [azimuth, elevation, size] of detail ? crystals : crystals.slice(0, 3)) {
     const dir = polar(azimuth, elevation);
-    const flat = new Matrix4().makeScale(size, size, size * 0.3);
-    s.add(new SphereGeometry(1, 6, 3), PIT, aim(dir, R * 1.0, AXIS_Z).multiply(flat));
+    s.add(lathe(CRYSTAL, 6), ICE, aim(dir, R * 0.8, AXIS_Y, size));
     s.add(
-      new TorusGeometry(size, size * 0.2, 3, 8),
-      { ...ROCK, color: 0x8fb2ff, inset: true, occludes: false },
-      aim(dir, R * 1.03, AXIS_Z),
+      lathe(
+        [
+          [0.56, -0.02],
+          [0.4, 0.16],
+        ],
+        6,
+      ),
+      { ...HOT, inset: true, occludes: false },
+      aim(dir, R * 0.86, AXIS_Y, size),
     );
   }
 
-  // Ice crystals: hexagonal, pointed, leaning back along the tail.
-  const crystals: [number, number, number][] = [
-    [HALF, 0.15, 1.0],
-    [HALF + 0.75, 0.55, 0.75],
-    [HALF - 0.8, 0.4, 0.8],
-    [HALF + 0.3, -0.6, 0.7],
-    [HALF - 0.45, 1.0, 0.65],
-    [HALF - 1.5, -0.35, 0.55],
-    [HALF + 1.6, -0.1, 0.5],
-  ];
-  for (const [azimuth, elevation, size] of detail ? crystals : crystals.slice(0, 4))
-    s.add(lathe(CRYSTAL, 6), ICE, aim(polar(azimuth, elevation), R * 0.85, AXIS_Y, size));
-
-  // The glowing bow: a cap hugging the rock's leading face, inside a ring of hot gas.
-  s.add(new SphereGeometry(R * 1.03, detail ? 14 : 9, 3, 0, TAU, 0, 0.95), HOT, at(0, 0, -0.06, -HALF));
-  s.add(new TorusGeometry(R * 1.02, 0.1, 3, detail ? 14 : 8), HOT, at(0, 0, -R * 0.45));
+  // The tail: a short fat cone of blue fire round a long thin white one.
+  s.add(
+    lathe(
+      [
+        [0.95, 0],
+        [0.6, 2.4],
+        [0, 5.2],
+      ],
+      detail ? 8 : 6,
+    ),
+    { color: 0x6fa8ff, glow: 1, occludes: false },
+    at(0, 0, R * 0.55, HALF),
+  );
+  s.add(
+    lathe(
+      [
+        [0.42, 0],
+        [0.26, 5],
+        [0, 9.5],
+      ],
+      6,
+    ),
+    { ...WHITE_HOT, occludes: false },
+    at(0, 0, R * 0.6, HALF),
+  );
   return s.build();
 }
 
-/** A rock thrown out by a comet impact: a small lump with one shard of ice and a glowing scar. */
-function rockGeometry(detail: Detail): BufferGeometry {
+/**
+ * A chunk: a cut-gem shard, white so each instance can be tinted. Thrown out of whatever has
+ * just broken: comet ice, a mine's shell, the pieces of an item box, the skin of a bubble.
+ */
+function rockGeometry(): BufferGeometry {
   const s = new Sculpt();
-  s.add(lumpy(1, detail ? 1 : 0), { color: 0x5a8dff, gloss: 0.35, crease: 30 });
-  s.add(
-    lathe(CRYSTAL, detail ? 6 : 4),
-    { color: 0xe8f2ff, gloss: 1, crease: 20 },
-    aim(polar(0.6, 0.7), 0.6, AXIS_Y, 0.8),
-  );
-  s.add(new OctahedronGeometry(0.45), { color: 0xcfe0ff, glow: 1 }, at(-0.45, -0.3, 0.6));
+  const gem = deform(new IcosahedronGeometry(1, 0), (p) => {
+    p.x = p.x * 0.78 + p.y * 0.16;
+    p.y *= 1.12;
+    p.z *= 0.66;
+  });
+  s.add(gem, { color: 0xffffff, gloss: 0.9, crease: 4 });
   return s.build();
 }
 
@@ -439,6 +537,7 @@ export function buildBody(kind: BodyKind, detail: Detail = 1): BufferGeometry {
 const VERTEX = /* glsl */ `
 attribute vec2 aSurf;
 attribute vec4 iFx;
+attribute vec3 iTint;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec3 vView;
@@ -448,7 +547,7 @@ void main() {
   vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   vNormal = normalMatrix * (mat3(instanceMatrix) * normal);
   vView = -mv.xyz;
-  vColor = color;
+  vColor = color * iTint;
   vSurf = aSurf;
   vFx = iFx.xy;
   gl_Position = projectionMatrix * mv;
@@ -480,7 +579,9 @@ void main() {
   float spec = smoothstep(0.976, 0.986, dot(n, normalize(LIGHT + v)));
   col = mix(col, vec3(1.25), spec * vSurf.x * 0.9);
   // Neon: unlit, over-bright, with a hotter centre facing the eye.
-  vec3 neon = vColor * ${GLOW_GAIN.toFixed(1)} * vFx.x * (0.82 + 0.3 * (1.0 - fres));
+  float facing = 1.0 - fres;
+  vec3 neon = vColor * ${GLOW_GAIN.toFixed(1)} * vFx.x * (0.74 + 0.38 * facing);
+  neon += vec3(0.55) * facing * facing * facing * vFx.x;
   col = mix(col, neon, vSurf.y);
   // Hit / arming flash toward white.
   col = mix(col, vec3(${GLOW_GAIN.toFixed(1)}), vFx.y);
@@ -512,6 +613,7 @@ export class BodyPool {
   readonly triangles: number;
   private readonly geometry: BufferGeometry;
   private readonly fx: InstancedBufferAttribute;
+  private readonly tint: InstancedBufferAttribute;
   private used = 0;
 
   constructor(
@@ -525,6 +627,9 @@ export class BodyPool {
     this.fx = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     this.fx.setUsage(DynamicDrawUsage);
     this.geometry.setAttribute('iFx', this.fx);
+    this.tint = new InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+    this.tint.setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute('iTint', this.tint);
     this.mesh = new InstancedMesh(this.geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
@@ -548,6 +653,7 @@ export class BodyPool {
    *   flash    0..1 mix of the whole body toward white
    *   stretch  >1 pulls the body long and thin along forward, <1 squashes it flat (volume kept)
    *   spin     radians of roll about forward
+   *   tr,tg,tb multiply the model's own colours (linear RGB); white leaves them alone
    */
   add(
     px: number,
@@ -564,6 +670,9 @@ export class BodyPool {
     flash = 0,
     stretch = 1,
     spin = 0,
+    tr = 1,
+    tg = 1,
+    tb = 1,
   ): boolean {
     if (this.used >= this.capacity) return false;
     bz.set(-fx, -fy, -fz);
@@ -585,6 +694,7 @@ export class BodyPool {
     const i = this.used++;
     this.mesh.setMatrixAt(i, basis);
     this.fx.setXYZW(i, glow, flash, 0, 0);
+    this.tint.setXYZ(i, tr, tg, tb);
     return true;
   }
 
@@ -596,6 +706,9 @@ export class BodyPool {
       this.fx.clearUpdateRanges();
       this.fx.addUpdateRange(0, this.used * 4);
       this.fx.needsUpdate = true;
+      this.tint.clearUpdateRanges();
+      this.tint.addUpdateRange(0, this.used * 3);
+      this.tint.needsUpdate = true;
     }
   }
 

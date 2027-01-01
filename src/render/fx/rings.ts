@@ -36,7 +36,7 @@ const R_FILL = 18;
 const R_WOBBLE = 19;
 
 /** The quad is a little larger than the ring so the outer glow is not clipped. */
-const MARGIN = 1.2;
+const MARGIN = 1.3;
 
 const VERTEX = /* glsl */ `
 attribute vec3 iCenter;
@@ -66,6 +66,7 @@ void main() {
 `;
 
 const FRAGMENT = /* glsl */ `
+uniform float uLight;
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec4 vParams;
@@ -79,26 +80,39 @@ void main() {
   float mid = (1.0 + inner) * 0.5;
   float half_w = max((1.0 - inner) * 0.5, 0.002);
   float dist = abs(r - mid) / half_w;
-  float band = 1.0 - smoothstep(0.75, 1.0, dist);
+  float band = 1.0 - smoothstep(0.8, 1.0, dist);
+  // A dark keyline hugging the band on both sides: the ring keeps its colour on a white deck.
+  float key = (1.0 - smoothstep(1.25, 1.5, dist)) - band;
   float halo = max(0.0, 1.0 - abs(r - mid) / (half_w * 3.0 + 0.04));
-  float a = band + halo * halo * 0.45;
+  float glow = halo * halo * 0.45 * (1.0 - 0.85 * uLight);
+  float dashes = 1.0;
   if (vParams.z > 0.5) {
     float dash = abs(fract((ang + vParams.w) * vParams.z * 0.1591549) - 0.5) * 2.0;
-    a *= smoothstep(0.3, 0.42, dash);
+    dashes = smoothstep(0.3, 0.42, dash);
   }
-  a += max(vFill.x, 0.0) * (1.0 - smoothstep(inner - 0.05, inner, r));
-  // A negative fill is a pool of light instead of a ring: brightest in the middle, gone at the rim.
+  band *= dashes;
+  key *= dashes;
+  glow *= dashes;
+  float fill = max(vFill.x, 0.0) * (1.0 - smoothstep(inner - 0.05, inner, r));
+  // The band is shaded like a tube lying on the road: pale along its crown, deeper at its lips.
+  float crown = sqrt(max(0.0, 1.0 - dist * dist));
+  vec3 tube = mix(vColor.rgb * 0.58, vColor.rgb * 1.12 + vec3(0.1), crown * crown);
+  vec3 col = linearToOutputTexel(vec4(tube, 1.0)).rgb;
+  vec3 soft = linearToOutputTexel(vec4(vColor.rgb * 1.2, 1.0)).rgb;
+  vec3 dark = linearToOutputTexel(vec4(vColor.rgb * 0.16, 1.0)).rgb;
+  float keyA = key * mix(0.3, 0.7, uLight);
+  float alpha = vColor.a;
+  vec3 rgb = col * band + soft * (glow + fill) + dark * keyA;
+  float cover = band * mix(0.6, 0.95, uLight) + fill * mix(0.4, 0.8, uLight) + keyA;
+  // A negative fill is a pool of light instead of a ring: brightest in the middle, gone well
+  // before the quad's edge. On a pale world it becomes a pool of tinted shade.
   if (vFill.x < 0.0) {
-    float pool = max(0.0, 1.0 - r);
-    a = -vFill.x * pool * pool;
+    float pool = max(0.0, 1.0 - r / 0.9);
+    float a = -vFill.x * pool * pool;
+    rgb = mix(soft, dark * 2.2, uLight) * a;
+    cover = a * uLight * 0.7;
   }
-  a = min(a, 1.0) * vColor.a;
-  // Drawn a little over-bright, like the track's neon: saturated where it clips, bloom on High.
-  vec3 col = mix(vColor.rgb, vec3(1.0), band * 0.2) * 1.35;
-  col = linearToOutputTexel(vec4(col, 1.0)).rgb;
-  // Markings cover half of the road under them, so they keep their colour on a pale surface;
-  // pools of light only add.
-  gl_FragColor = vec4(col * a, vFill.x < 0.0 ? 0.0 : a * 0.5);
+  gl_FragColor = vec4(rgb * alpha, min(cover, 1.0) * alpha);
 }
 `;
 
@@ -144,6 +158,7 @@ export class RingBatch {
     this.material = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
+      uniforms: { uLight: { value: 0 } },
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
@@ -165,6 +180,11 @@ export class RingBatch {
 
   get aliveCount(): number {
     return this.alive;
+  }
+
+  /** How pale the world is (0 dark road … 1 white deck): rings cover more and glow less on pale ground. */
+  setLight(light: number): void {
+    this.material.uniforms.uLight!.value = light;
   }
 
   get drawnCount(): number {

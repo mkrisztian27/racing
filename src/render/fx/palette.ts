@@ -31,6 +31,11 @@ export const YELLOW = rgb(0xffe14d);
 export const DUST = rgb(0xb9b4d6);
 export const SMOKE = rgb(0x3a3650);
 export const PALE_VIOLET = rgb(0xf1ddff);
+export const VIOLET = rgb(0x8a4dff);
+/** The seeker's wake: a deeper red than its body, so it stays red when it glows. */
+export const DEEP_RED = rgb(0xff2440);
+/** Item-box glass: the colours its pieces fly off in. */
+export const BOX_COLORS: readonly Rgb[] = [rgb(0x4dd2ff), rgb(0xff4fd8), rgb(0xffd23f), rgb(0x7dff6b)];
 
 /** Drift charge tiers: none, blue, orange, magenta. */
 export const DRIFT_TIER: readonly Rgb[] = [DUST, CYAN, ORANGE, MAGENTA];

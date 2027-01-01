@@ -199,14 +199,18 @@ describe('item bodies', () => {
           brightest = Math.max(brightest, v);
         }
       }
-      expect(glowing).toBeGreaterThan(0);
+      // The chunk is the exception: a plain pale gem, coloured per instance by whatever threw it.
+      if (kind === 'rock') expect(glowing).toBe(0);
+      else expect(glowing).toBeGreaterThan(0);
       expect(glowing).toBeLessThan(pos.count * 0.75);
-      expect(brightest).toBeGreaterThan(darkest * 1.5);
+      expect(brightest).toBeGreaterThan(darkest * (kind === 'rock' ? 1.15 : 1.5));
       geo.dispose();
     }
     const low = buildBody(kind, 0);
     const high = buildBody(kind, 1);
-    expect(low.getAttribute('position').count).toBeLessThan(high.getAttribute('position').count);
+    // The chunk is twenty flat faces on every tier; everything else sheds detail on low.
+    if (kind === 'rock') expect(low.getAttribute('position').count).toBe(60);
+    else expect(low.getAttribute('position').count).toBeLessThan(high.getAttribute('position').count);
     low.dispose();
     high.dispose();
   });
@@ -393,6 +397,51 @@ describe('createEffects', () => {
     };
     expect(shown(0)).toBe(1);
     expect(shown(1)).toBe(0);
+  });
+
+  it('wraps a shielded kart in one bubble with a ground ring, and bursts it into shards', () => {
+    seedFx(5);
+    const world = makeWorld();
+    const fx = createEffects(new Scene(), 'high', false);
+    fx.update(world, 0, 1, 1 / 60, camera);
+    const bare = fx.stats();
+    world.karts[1]!.shieldT = 5;
+    for (let i = 0; i < 30; i++) fx.update(world, 0, 1, 1 / 60, camera);
+    const held = fx.stats();
+    // One impostor and one ring: the bubble costs no draw call and no mesh of its own.
+    expect(held.sprites - bare.sprites).toBe(1);
+    expect(held.rings - bare.rings).toBe(1);
+    expect(held.triangles - bare.triangles).toBe(4);
+
+    world.karts[1]!.shieldT = 0;
+    fx.handleEvents([{ type: 'shieldPop', kart: 1 }], world, 0);
+    // The swell comes first; the shards fly once it has popped.
+    for (let i = 0; i < 12; i++) fx.update(world, 0, 1, 1 / 60, camera);
+    const popped = fx.stats();
+    expect(popped.triangles).toBeGreaterThanOrEqual(6 * 20);
+    expect(popped.rings).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < 240; i++) fx.update(world, 0, 1, 1 / 60, camera);
+    expect(fx.stats().triangles).toBe(0);
+    fx.dispose();
+  });
+
+  it('pops a prize up over whoever won an item, and keeps the rank arrow up long enough to read', () => {
+    const shown = (event: SimEvent, seconds: number): number => {
+      seedFx(6);
+      const world = makeWorld();
+      const fx = createEffects(new Scene(), 'high', true);
+      fx.handleEvents([event], world, 0);
+      for (let i = 0; i < Math.round(seconds * 60); i++) fx.update(world, 0, 1, 1 / 60, camera);
+      const n = fx.stats().sprites - fx.stats().particles;
+      fx.dispose();
+      return n;
+    };
+    expect(shown({ type: 'itemGot', kart: 0, item: Item.Seeker }, 0.2)).toBeGreaterThanOrEqual(2);
+    // Rivals show theirs too: it tells the player what is coming.
+    expect(shown({ type: 'itemGot', kart: 1, item: Item.Seeker }, 0.2)).toBeGreaterThanOrEqual(2);
+    expect(shown({ type: 'itemGot', kart: 0, item: Item.Seeker }, 0.8)).toBe(0);
+    expect(shown({ type: 'rankChange', kart: 0, from: 3, to: 2 }, 0.7)).toBe(1);
+    expect(shown({ type: 'rankChange', kart: 0, from: 3, to: 2 }, 1.0)).toBe(0);
   });
 
   it('throws rocks out of a comet impact and stays inside the busy-moment budgets', () => {

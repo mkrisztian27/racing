@@ -8,7 +8,7 @@ import { amount, type FxContext } from './context';
 import { CONFETTI as CONFETTI_COLORS, SMOKE as SMOKE_RGB, WHITE, type Rgb } from './palette';
 import { rand, randRange, randSigned } from './random';
 import type { ParticleStyle } from './sprites';
-import { CONFETTI, DUST, EMBER, FLASH, SHARD, SMOKE, SPARK, STAR, STREAMER } from './styles';
+import { CONFETTI, DOME, DUST, FLASH, PUFF, SHARD, SPARK, SPARKLE, STAR, STREAMER } from './styles';
 
 // Scratch: two unit vectors spanning the plane perpendicular to the last `up` given to planeBasis().
 let ax = 1;
@@ -131,13 +131,13 @@ export function groundRing(
     up.x,
     up.y,
     up.z,
-    radius * 0.25,
+    radius * 0.3,
     radius,
-    0.55,
-    0.12,
-    0.45,
+    0.7,
+    0.25,
+    0.42,
     ringColor,
-    0.85,
+    0.9,
   );
   planeBasis(up);
   const n = amount(ctx, count);
@@ -176,40 +176,77 @@ export function dustRing(
   groundRing(ctx, DUST, pos, up, radius, count, radius * 2.4, color);
 }
 
-/** Confetti thrown up around a point; it flutters back down along -up. */
-export function confetti(ctx: FxContext, pos: Vec3, up: Vec3, count: number, reach: number): void {
+/**
+ * A confetti cannon: paper, curled ribbons and small stars fired from `pos` in an arc toward
+ * `toward` (unit), each piece a different size, tumbling as it flutters back down along -up.
+ */
+export function confetti(ctx: FxContext, pos: Vec3, up: Vec3, count: number, toward: Vec3): void {
   planeBasis(up);
   const n = amount(ctx, count);
   ctx.sprites.setUp(up.x, up.y, up.z);
   for (let i = 0; i < n; i++) {
-    const ang = rand() * 6.2832;
-    const c = Math.cos(ang);
-    const s = Math.sin(ang);
-    const dx = ax * c + bx * s;
-    const dy = ay * c + by * s;
-    const dz = az * c + bz * s;
-    const out = rand() * reach;
-    const lift = randRange(1, 3.5);
-    const side = randRange(1, 5);
-    const rise = randRange(5, 11);
+    const fan = randSigned() * 0.7;
+    const rise = randRange(6, 12);
+    const out = randRange(2, 9);
+    const sx = ax * fan * 6 + bx * randSigned() * 3;
+    const sy = ay * fan * 6 + by * randSigned() * 3;
+    const sz = az * fan * 6 + bz * randSigned() * 3;
     const color = CONFETTI_COLORS[(rand() * CONFETTI_COLORS.length) | 0]!;
-    // Mostly paper squares, with streamers and the odd star among them.
-    const kind = i % 7 === 3 ? STREAMER : i % 11 === 5 ? STAR : CONFETTI;
+    const pick = i % 20;
+    const kind = pick < 12 ? CONFETTI : pick < 17 ? STREAMER : STAR;
     ctx.sprites.spawn(
       kind,
-      pos.x + dx * out + up.x * lift,
-      pos.y + dy * out + up.y * lift,
-      pos.z + dz * out + up.z * lift,
-      dx * side + up.x * rise,
-      dy * side + up.y * rise,
-      dz * side + up.z * rise,
+      pos.x + up.x * 0.8,
+      pos.y + up.y * 0.8,
+      pos.z + up.z * 0.8,
+      toward.x * out + up.x * rise + sx,
+      toward.y * out + up.y * rise + sy,
+      toward.z * out + up.z * rise + sz,
       color,
-      kind === STAR ? 0.55 : randRange(0.8, 1.3),
+      kind === STAR ? randRange(0.35, 0.6) : randRange(0.5, 1.5),
     );
   }
 }
 
-/** Pieces of something that just broke (shield, item box). */
+/** Sparkles that leave a point in a ring and spiral up its normal. */
+export function spiral(
+  ctx: FxContext,
+  pos: Vec3,
+  up: Vec3,
+  count: number,
+  color: Rgb,
+  inherit: Vec3 | null = null,
+): void {
+  planeBasis(up);
+  const n = amount(ctx, count);
+  ctx.sprites.setUp(up.x, up.y, up.z);
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * 6.2832;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    // Outward and round: each sparkle sets off along the ring's tangent as well as away from it.
+    const ox = ax * c + bx * s;
+    const oy = ay * c + by * s;
+    const oz = az * c + bz * s;
+    const tx = -ax * s + bx * c;
+    const ty = -ay * s + by * c;
+    const tz = -az * s + bz * c;
+    const rise = 3 + (i % 3) * 1.5;
+    ctx.sprites.spawn(
+      SPARKLE,
+      pos.x + ox * 0.5,
+      pos.y + oy * 0.5,
+      pos.z + oz * 0.5,
+      ox * 2 + tx * 4 + up.x * rise + (inherit ? inherit.x : 0),
+      oy * 2 + ty * 4 + up.y * rise + (inherit ? inherit.y : 0),
+      oz * 2 + tz * 4 + up.z * rise + (inherit ? inherit.z : 0),
+      i % 3 === 0 ? WHITE : color,
+      i % 2 === 0 ? 1.2 : 0.8,
+    );
+  }
+}
+
+/** Small gem shards: the crumbs of something that just broke. */
 export function shards(
   ctx: FxContext,
   pos: Vec3,
@@ -222,13 +259,23 @@ export function shards(
   spray(ctx, SHARD, pos, up, count, speed, color, up, 0.6, inherit);
 }
 
-/** Flash, sparks, embers, smoke and a ring: `size` 1 is a bolt fizzling, 3 is a comet. */
+/**
+ * A blast that reads from far down the road: a dome of hot light for a blink, one fat ring
+ * running out along the surface, solid chunks thrown clear, a few sparks and toon smoke.
+ * `size` 1 is a bolt earthing itself, 1.5 a mine, 3 a comet.
+ */
 export function explosion(ctx: FxContext, pos: Vec3, up: Vec3, size: number, color: Rgb): void {
-  flash(ctx, pos, up, size * 1.6, WHITE);
-  flash(ctx, pos, up, size * 2.4, color);
-  sparks(ctx, pos, up, 14 * size, 11 + 5 * size, color, up, 0.5);
-  spray(ctx, EMBER, pos, up, 8 * size, 5 + 2 * size, color, up, 0.8, null, 0.8 + size * 0.3);
-  spray(ctx, SMOKE, pos, up, 3 * size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.6 + size * 0.4);
+  ctx.sprites.setUp(up.x, up.y, up.z);
+  const lift = 0.5 * size;
+  const cx = pos.x + up.x * lift;
+  const cy = pos.y + up.y * lift;
+  const cz = pos.z + up.z * lift;
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, color, size * 1.9);
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, WHITE, size * 1.1);
+  ctx.sprites.spawn(FLASH, cx, cy, cz, 0, 0, 0, color, size * 1.6);
+  sparks(ctx, pos, up, 7 * size, 10 + 4 * size, color, up, 0.5);
+  spray(ctx, PUFF, pos, up, 2 + 2 * size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.7 + size * 0.35);
+  ctx.chunks.throwChunks(pos, up, Math.round(4 * ctx.budget.density + 2), color, 0.22 * size + 0.12, 7 + 2 * size);
   ctx.rings.spawn(
     pos.x,
     pos.y,
@@ -236,12 +283,12 @@ export function explosion(ctx: FxContext, pos: Vec3, up: Vec3, size: number, col
     up.x,
     up.y,
     up.z,
-    0.4 * size,
-    2.6 * size,
     0.5 * size,
-    0.1,
-    0.4,
+    1.4 + 1.7 * size,
+    0.55 + 0.3 * size,
+    0.25,
+    0.42,
     color,
-    0.9,
+    0.95,
   );
 }

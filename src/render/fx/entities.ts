@@ -8,6 +8,7 @@ import type { IWorld } from '@/core/sim';
 import type { FxContext } from './context';
 import { EntityPainter, type EntityVisual } from './entity-painter';
 import type { BodyKind, BodyPool, Detail } from './models';
+import { ENTITY, type Rgb } from './palette';
 
 const MAX_VISUALS = 64;
 const RECENT = 8;
@@ -55,7 +56,21 @@ export class EntityLayer {
 
   /** Rocks thrown out of a comet impact. */
   throwDebris(at: Vec3, up: Vec3, count: number): void {
-    this.painter.throwDebris(at, up, count);
+    this.painter.throwChunks(at, up, count, ENTITY.comet, 0.45, 12);
+  }
+
+  /** Solid chunks thrown out of anything that breaks (see EntityPainter.throwChunks). */
+  throwChunks(
+    at: Vec3,
+    up: Vec3,
+    count: number,
+    color: Rgb,
+    size: number,
+    speed: number,
+    flat = 1,
+    inherit: Vec3 | null = null,
+  ): void {
+    this.painter.throwChunks(at, up, count, color, size, speed, flat, inherit);
   }
 
   /** Entities currently being drawn. */
