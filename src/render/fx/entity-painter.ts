@@ -16,7 +16,7 @@ import { EMBER, SPARK, TRAIL } from './styles';
 
 /** Visual timings. They mirror the item rules (design §6.2, §18.4) but only affect how things look. */
 const MINE_ARM_TIME = 0.4;
-const COMET_LOCK_TIME = 0.55;
+const COMET_LOCK_TIME = 1;
 const COMET_FALL_SPEED = 38;
 const COMET_DRIFT_SPEED = 46;
 /** Bodies are drawn bigger than their hit radius: they have to read from 15 m back on a phone. */
@@ -610,7 +610,7 @@ export class EntityPainter {
     const rings = ctx.rings;
     const color = ENTITY.comet;
     const halo = ctx.budget.halo;
-    const reach = e.radius > 0 ? e.radius : 9;
+    const reach = e.radius > 0 ? e.radius : 5.5;
     const left = Math.max(0, e.ttl - e.age);
     const locked = e.phase >= 1;
 
