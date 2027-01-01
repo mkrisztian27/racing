@@ -40,7 +40,9 @@ export function screenForRoom(phase: RoomPhase, mode: Mode, current: Screen, has
   }
 }
 
-export const CONNECT_FAILED = 'Could not connect - try again.';
+/** The service that introduces the players to each other cannot be reached. */
+export const CONNECT_FAILED = 'The meeting service did not answer - check your connection and try again.';
+const UNKNOWN_FAILURE = 'Could not connect - try again.';
 
 /** One friendly sentence for a failed attempt to open or join a room. */
 export function connectErrorMessage(error: unknown): string {
@@ -52,11 +54,11 @@ export function connectErrorMessage(error: unknown): string {
   if (error instanceof TransportError) {
     switch (error.kind) {
       case 'room-not-found':
-        return 'That race could not be found - it may have ended.';
+        return 'That race could not be found. It may have ended, or the host has closed the game.';
       case 'unreachable':
-        return 'Could not reach the host from this network - try another connection.';
+        return 'Your two networks cannot connect directly - try the same Wi-Fi or another network.';
       case 'timeout':
-        return 'The host did not answer - try again.';
+        return 'The host did not answer - ask them to come back to the game, then try again.';
       case 'closed':
         return 'That race has ended.';
       case 'load-failed':
@@ -69,7 +71,7 @@ export function connectErrorMessage(error: unknown): string {
         return CONNECT_FAILED;
     }
   }
-  return CONNECT_FAILED;
+  return UNKNOWN_FAILURE;
 }
 
 /** The sentence shown when a session ends by itself. '' when the player chose to leave. */
@@ -89,9 +91,9 @@ export function makeRoomCode(random: () => number = Math.random): string {
   return code;
 }
 
-/** What a share link may carry: the same shape parseFlags accepts for ?r=. */
+/** What a share link may carry: the same shape parseFlags accepts for ?r=, and as forgiving. */
 export function normalizeRoomCode(raw: string): string | null {
-  const code = raw.trim().toUpperCase();
+  const code = raw.replace(/[^a-z0-9]/gi, '').toUpperCase();
   return /^[A-Z0-9]{4,8}$/.test(code) ? code : null;
 }
 
