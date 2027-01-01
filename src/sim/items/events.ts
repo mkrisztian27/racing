@@ -1,0 +1,99 @@
+/** Item events that happened on another device (see the ownership model in core/sim.ts). */
+import type { EntityKind, NetEvent } from '@/core/sim';
+import { makeTrackPos, type TrackPos } from '@/core/track';
+import { ITEMS } from '../tuning-items';
+import type { World } from '../world';
+import { createEntity, findEntity, removeEntity, ttlOf } from './entities';
+import { cometGoal, fastForward } from './motion';
+import { itemsState } from './state';
+
+const place = makeTrackPos();
+
+function validAt(world: World, at: TrackPos | undefined): at is TrackPos {
+  if (!at || typeof at !== 'object') return false;
+  if (!Number.isInteger(at.ribbon) || !world.track.ribbons[at.ribbon]) return false;
+  return Number.isFinite(at.s) && Number.isFinite(at.d) && Number.isFinite(at.h);
+}
+
+/**
+ * Creates an entity another device spawned at race time `time` and catches it up to now.
+ * Nothing is created if it would already have expired, or if its removal got here first.
+ */
+function spawnRemote(
+  world: World,
+  kind: EntityKind,
+  id: number,
+  owner: number,
+  at: TrackPos,
+  vs: number,
+  vd: number,
+  target: number,
+  time: number,
+): void {
+  if (!Number.isInteger(id) || !world.karts[owner] || !Number.isFinite(time)) return;
+  const goneAt = itemsState(world).gone.get(id);
+  if (goneAt !== undefined && goneAt >= time) return;
+  const late = Math.max(0, world.time - time);
+  if (late >= ttlOf(kind)) return;
+  const e = createEntity(world, kind, id, owner, at, vs, vd, target);
+  if (e && !fastForward(world, e, late)) removeEntity(world, e, 'expired', false);
+}
+
+/** Handles a replicated event that belongs to the item module. Returns true if it did. */
+export function applyItemEvent(world: World, ev: NetEvent): boolean {
+  switch (ev.e) {
+    case 'spawn': {
+      if (ev.kind !== 'bolt' && ev.kind !== 'seeker' && ev.kind !== 'mine') return true;
+      if (!validAt(world, ev.at) || !Number.isFinite(ev.vs) || !Number.isFinite(ev.vd)) return true;
+      const target = world.karts[ev.target] ? ev.target : -1;
+      spawnRemote(world, ev.kind, ev.id, ev.owner, ev.at, ev.vs, ev.vd, target, ev.time);
+      return true;
+    }
+    case 'pulse': {
+      const user = world.karts[ev.kart];
+      // A pulse of a kart this device owns was created here when it was fired.
+      if (!validAt(world, ev.at) || !user || world.owns(user)) return true;
+      // Pulse ids never cross the wire (nothing refers to a pulse later), so a local one will do.
+      spawnRemote(world, 'pulse', world.nextEntityId(ev.kart), ev.kart, ev.at, 0, 0, -1, ev.time);
+      return true;
+    }
+    case 'comet': {
+      const victim = world.karts[ev.target];
+      if (!victim) return true;
+      cometGoal(world.track, victim, ITEMS.cometTrack + ITEMS.cometLock, place);
+      spawnRemote(world, 'comet', ev.id, ev.owner, place, 0, 0, ev.target, ev.time);
+      return true;
+    }
+    case 'gone': {
+      const e = findEntity(world, ev.id);
+      if (e) removeEntity(world, e, ev.why, false);
+      else itemsState(world).gone.set(ev.id, world.time);
+      return true;
+    }
+    case 'hit': {
+      const k = world.karts[ev.kart];
+      if (k && !world.owns(k)) world.emit({ type: 'hit', kart: ev.kart, by: ev.by, attacker: ev.attacker });
+      return true;
+    }
+    case 'use': {
+      const k = world.karts[ev.kart];
+      if (k && !world.owns(k)) world.emit({ type: 'itemUsed', kart: ev.kart, item: ev.item });
+      return true;
+    }
+    case 'shieldPop': {
+      const k = world.karts[ev.kart];
+      if (k && !world.owns(k)) world.emit({ type: 'shieldPop', kart: ev.kart });
+      return true;
+    }
+    case 'box': {
+      const k = world.karts[ev.kart];
+      if (!k || world.owns(k) || !Number.isInteger(ev.box) || ev.box < 0 || ev.box >= world.boxTimers.length)
+        return true;
+      world.boxTimers[ev.box] = ITEMS.boxRespawn;
+      world.emit({ type: 'boxTaken', kart: ev.kart, box: ev.box });
+      return true;
+    }
+    default:
+      return false;
+  }
+}

@@ -34,6 +34,18 @@ export const ITEMS = {
   cometLock: 0.55,
   cometRadius: 9,
   cometEarliest: 30,
+  /** How fast the comet marker closes on the predicted point while tracking (per second). */
+  cometChase: 8,
+  /** Seconds the blast stays in the world after impact (effects only; the hit is decided at impact). */
+  cometLinger: 0.4,
+  /** Bolts and seekers fly this high above the surface. */
+  hover: 0.6,
+  /** Bolts and seekers appear this far ahead of the kart that fires them. */
+  spawnAhead: 2,
+  /** A bolt cannot hit the kart that fired it for this long. */
+  ownerGrace: 0.4,
+  /** A warping kart knocks over karts whose centres are within this distance. */
+  warpRadius: 2.6,
 } as const;
 
 /**
