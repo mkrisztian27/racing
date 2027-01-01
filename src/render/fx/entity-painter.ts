@@ -52,6 +52,8 @@ const lean = vec3();
 const BOUNCE_SQUASH = 0.18;
 /** Solid chunks thrown out of whatever has just broken. */
 const MAX_DEBRIS = 24;
+/** Chunks nearer the camera than this are drawn smaller, by the square of the distance. */
+const NEAR_RANGE = 7;
 const D_STRIDE = 15; // pos 3, vel 3, up 3, life, size, colour 3, flatness
 
 /** Fills `side` with the unit vector to the right of the scratch `dir` on a surface with normal n. */
@@ -78,6 +80,9 @@ export class EntityPainter {
   time = 0;
   private readonly debris = new Float32Array(MAX_DEBRIS * D_STRIDE);
   private debrisCursor = 0;
+  private eyeX = 0;
+  private eyeY = 0;
+  private eyeZ = 0;
 
   constructor(detail: Detail = 1) {
     this.bodies = {
@@ -87,6 +92,13 @@ export class EntityPainter {
       comet: new BodyPool('comet', 2, this.material, detail),
       rock: new BodyPool('rock', MAX_DEBRIS, this.material, detail),
     };
+  }
+
+  /** Where the camera is: chunks that fly up to it shrink instead of filling the picture. */
+  setEye(x: number, y: number, z: number): void {
+    this.eyeX = x;
+    this.eyeY = y;
+    this.eyeZ = z;
   }
 
   begin(dt: number): void {
@@ -180,8 +192,11 @@ export class EntityPainter {
       d[o + 1] = d[o + 1]! + d[o + 4]! * dt;
       d[o + 2] = d[o + 2]! + d[o + 5]! * dt;
       const speed = Math.hypot(d[o + 3]!, d[o + 4]!, d[o + 5]!) || 1;
-      // They tumble, and shrink away rather than fade.
-      const shrink = Math.min(1, life * 2.2);
+      // They tumble, and shrink away rather than fade. Within 6 m of the camera they shrink with
+      // the distance, and are gone before they reach the lens.
+      const near = Math.hypot(d[o]! - this.eyeX, d[o + 1]! - this.eyeY, d[o + 2]! - this.eyeZ);
+      if (near < 1.2) continue;
+      const shrink = Math.min(1, life * 2.2) * Math.min(1, (near * near) / (NEAR_RANGE * NEAR_RANGE));
       this.bodies.rock.add(
         d[o]!,
         d[o + 1]!,

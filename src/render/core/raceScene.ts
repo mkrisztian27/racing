@@ -114,7 +114,7 @@ function* raceSceneSteps(o: RaceSceneOptions): Generator<void, SceneContent, voi
     sky: look.reflect,
   });
   yield;
-  const karts: KartLayer = createKartLayer(world, localKart, quality);
+  const karts: KartLayer = createKartLayer(world, localKart, quality, o.reducedMotion);
   yield;
   scene.add(sky.group, hemi, sun, trackVisual.group, scenery.group, karts.group);
   const effects: Effects = createEffects(scene, quality, o.reducedMotion);

@@ -270,12 +270,14 @@ export function explosion(ctx: FxContext, pos: Vec3, up: Vec3, size: number, col
   const cx = pos.x + up.x * lift;
   const cy = pos.y + up.y * lift;
   const cz = pos.z + up.z * lift;
-  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, color, size * 1.9);
-  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, WHITE, size * 1.1);
-  ctx.sprites.spawn(FLASH, cx, cy, cz, 0, 0, 0, color, size * 1.6);
+  // The dome is the blast's own colour with a small pale heart: a white one this size blooms
+  // into a blob that hides whoever was hit.
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, color, size * 1.7);
+  ctx.sprites.spawn(DOME, cx, cy, cz, 0, 0, 0, WHITE, size * 0.5);
+  ctx.sprites.spawn(FLASH, cx, cy, cz, 0, 0, 0, color, size * 1.2);
   sparks(ctx, pos, up, 7 * size, 10 + 4 * size, color, up, 0.5);
-  spray(ctx, PUFF, pos, up, 2 + 2 * size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.7 + size * 0.35);
-  ctx.chunks.throwChunks(pos, up, Math.round(4 * ctx.budget.density + 2), color, 0.22 * size + 0.12, 7 + 2 * size);
+  spray(ctx, PUFF, pos, up, 2 + size, 2.5 + size, SMOKE_RGB, up, 1, null, 0.55 + size * 0.3);
+  ctx.chunks.throwChunks(pos, up, Math.round(4 * ctx.budget.density + 2), color, 0.14 * size + 0.1, 7 + 2 * size);
   ctx.rings.spawn(
     pos.x,
     pos.y,

@@ -1,7 +1,9 @@
 /** Field-of-view rules. Pure. */
 
-export const BASE_FOV = 70;
-export const BOOST_FOV = 82;
+/** Vertical, degrees. Narrower than most chase cameras: the kart is the hero, not the road's edges. */
+export const BASE_FOV = 62;
+/** The kick while a boost burns. */
+export const BOOST_FOV = 74;
 /** In portrait the vertical field of view widens so the horizontal one never drops below this. */
 export const MIN_HORIZONTAL_FOV = 60;
 

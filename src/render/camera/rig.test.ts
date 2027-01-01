@@ -7,7 +7,7 @@ import { makeOvalDef } from '@/tracks/placeholder';
 import { PILOT_IDS } from '@/core/types';
 import { kartPose, makePose, type Pose } from '../core/pose';
 import { BASE_FOV, BOOST_FOV, MIN_HORIZONTAL_FOV, horizontalFov, verticalFovFor } from './fov';
-import { CHASE_BACK, CHASE_UP, CameraRig } from './rig';
+import { BOOST_PULL_BACK, CHASE_BACK, CHASE_UP, CameraRig, MIN_CLEARANCE } from './rig';
 
 const track = buildTrack(makeOvalDef('megacity', 'Oval', 'megacity'));
 
@@ -45,7 +45,7 @@ describe('field of view', () => {
 });
 
 describe('CameraRig', () => {
-  it('chases from 6.5 m back and 2.6 m up in the kart frame, with the kart up as camera up', () => {
+  it('chases from 4.4 m back and 1.9 m up in the kart frame, with the kart up as camera up', () => {
     const world = makeWorld();
     const k = world.karts[0]!;
     put(k, [10, 5, -20], [1, 0, 0], [0, 0, 1]); // driving along +X on a wall whose "up" is +Z
@@ -100,7 +100,7 @@ describe('CameraRig', () => {
     expect(camera.getWorldDirection(new Vector3()).z).toBeGreaterThan(0.9);
   });
 
-  it('widens the field of view from 70 to 82 while boosting', () => {
+  it('widens the field of view from 62 to 74 while boosting', () => {
     const world = makeWorld();
     const k = world.karts[0]!;
     const camera = new PerspectiveCamera(70, 16 / 9, 0.3, 2000);
@@ -111,6 +111,60 @@ describe('CameraRig', () => {
     for (let i = 0; i < 180; i++) rig.update(camera, world, 0, poses(world), 1 / 60);
     expect(camera.fov).toBeGreaterThan(BOOST_FOV - 0.5);
     expect(camera.fov).toBeLessThanOrEqual(BOOST_FOV);
+  });
+
+  /** A kart standing at the origin facing -Z, seen by a settled chase camera of the given size. */
+  function framed(width: number, height: number, boosting = false): { camera: PerspectiveCamera; at: (x: number, y: number, z: number) => Vector3 } {
+    const world = makeWorld();
+    const k = world.karts[0]!;
+    put(k, [0, 0, 0], [0, 0, -1], [0, 1, 0]);
+    k.boostT = boosting ? 5 : 0;
+    const camera = new PerspectiveCamera(BASE_FOV, width / height, 0.3, 2000);
+    const rig = new CameraRig();
+    for (let i = 0; i < 240; i++) rig.update(camera, world, 0, poses(world), 1 / 60);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    return { camera, at: (x, y, z) => new Vector3(x, y, z).project(camera) };
+  }
+
+  it('shows the kart at about a fifth of a laptop screen, with the horizon 40% down', () => {
+    expect(CHASE_UP).toBeGreaterThan(MIN_CLEARANCE);
+    const { at } = framed(1280, 720);
+    // the tail of a kart: 1.6 m wide, 1.1 m behind the kart's centre
+    const share = (at(0.8, 0.5, 1.1).x - at(-0.8, 0.5, 1.1).x) / 2;
+    expect(share).toBeGreaterThan(0.18);
+    expect(share).toBeLessThan(0.22);
+    // the road far ahead: the horizon, as a share of the screen height from the top
+    const horizon = (1 - at(0, 0, -5000).y) / 2;
+    expect(horizon).toBeGreaterThan(0.36);
+    expect(horizon).toBeLessThan(0.44);
+    // the whole kart, pilot included, sits below the upper third and clear of the bottom edge
+    expect(at(0, 1.7, 0).y).toBeLessThan(0.3);
+    expect(at(0, 0, 1.3).y).toBeGreaterThan(-0.8);
+  });
+
+  it('keeps the whole kart in view on a phone, upright and sideways, boosting or not', () => {
+    for (const [w, h] of [[390, 664], [750, 340], [1280, 720]] as const) {
+      for (const boosting of [false, true]) {
+        const { at } = framed(w, h, boosting);
+        for (const x of [-0.95, 0.95]) {
+          for (const [y, z] of [[0, 1.35], [0, -1.35], [1.8, 0.3]] as const) {
+            const p = at(x, y, z);
+            expect(Math.abs(p.x)).toBeLessThan(0.9);
+            expect(Math.abs(p.y)).toBeLessThan(0.9);
+          }
+        }
+      }
+    }
+  });
+
+  it('pulls back on a boost, so the kart shrinks a little instead of the flame hiding it', () => {
+    const rest = framed(1280, 720);
+    const boost = framed(1280, 720, true);
+    expect(boost.camera.position.z).toBeCloseTo(CHASE_BACK + BOOST_PULL_BACK, 2);
+    const width = (f: typeof rest): number => f.at(0.8, 0.5, 1.1).x - f.at(-0.8, 0.5, 1.1).x;
+    expect(width(boost)).toBeLessThan(width(rest));
+    expect(width(boost)).toBeGreaterThan(width(rest) * 0.6);
   });
 
   it('shakes on a hit, and not at all with reduced motion', () => {

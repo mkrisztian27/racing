@@ -86,8 +86,6 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 - **Robustness.** If the chain cannot be built or throws while drawing, the renderer logs once and
   draws straight to the screen from then on. After a restored WebGL context the sky is painted
   again (`SceneContent.restore`) and the chain builds new buffers on the next frame.
-- `core/bloom.ts` and `core/sky.ts` (the old stock bloom and gradient dome) are no longer used by
-  the game; they are still imported by `tools/surface-preview` and can go when that page moves on.
 
 ## What the track draws by itself
 
@@ -108,7 +106,8 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 - **Cross-traffic** (`sweeper` with `motion: 'cross'` reaching past the road edge): the wall
   drops to a striped 0.4 m kerb along the crossing (`wallMarks` in `geometry.ts`); the
   simulation's wall is unchanged.
-- **Name tags** keep between 2.2 % and 5 % of the screen height (`tagScale`).
+- **Name tags** keep between 3.4 % and 5.5 % of the screen height (`tagScale`), sit on a dark
+  pill, and fade out where they would cover the HUD (`tagOpacityAt`).
 
 ## What the plug-ins can rely on
 
@@ -127,10 +126,12 @@ Everything drawn with Three.js. Imports only `core` (and `three`); `game` wires 
 
 ## Camera modes
 
-`chase` (6.5 m back, 2.6 m up in the kart frame, follows the velocity, field of view 70→82 on
-boost, shake on hits unless `reducedMotion`; it stays at least 1.6 m above the road under it and
-0.45 m inside a wall, fading that out as the kart leaves the ground, and swings round at most
-3.4 rad/s), `lookBack`, `intro` (a 6 s flyover of the last half
+`chase` (4.4 m back, 1.9 m up in the kart frame, looking at a point 8 m ahead and 0.35 m above the
+road: the player's kart fills about a fifth of a laptop's width and the horizon lies 40% down the
+picture; it follows the velocity, pulls back 0.8 m and widens the field of view 62→74 on a boost,
+shakes on hits unless `reducedMotion`; it stays at least 1.6 m above the road under it and 0.45 m
+inside a wall, fading that out as the kart leaves the ground, and swings round at most 3.4 rad/s),
+`lookBack`, `intro` (a 6 s flyover of the last half
 lap that blends into the chase view; start it right after `loadRace`), `finish` (orbit), `spectate`
 (the best-placed kart still racing). The mode set with `setCamera` survives `loadRace`. In portrait
 the vertical field of view widens so the horizontal one stays at least 60°.

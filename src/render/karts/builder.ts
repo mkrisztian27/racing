@@ -657,20 +657,22 @@ export class GeoBuilder {
 
   /**
    * Glow geometry only: a soft ball of light, brightest in the middle and gone at its outline, so
-   * lamps and neon still bloom on tiers without the bloom pass. Skipped on High.
+   * flames and lamps still glow on Low, the one tier without a glow pass. Skipped on Medium and
+   * High: there the screen effects make the halo, and a second one on top bleaches the kart.
    */
   halo(r: number, o: PartOpts): this {
-    if (this.kind !== 'glow' || this.lod === 2) return this;
-    // Smaller and dimmer on Low, where several overlap on a small screen and bleach what they sit on.
-    const k = this.lod === 0 ? 0.72 : 1;
-    const geo = new IcosahedronGeometry(r * k, 0);
+    if (this.kind !== 'glow' || this.lod !== 0) return this;
+    // Kept small and dim: several overlap on a small screen and bleach what they sit on.
+    const k = 0.72;
+    // Eight faces are enough: the shader fades it to nothing at the outline.
+    const geo = new OctahedronGeometry(r * k, 0);
     const pos = geo.getAttribute('position');
     const nrm = geo.getAttribute('normal');
     for (let i = 0; i < pos.count; i++) {
       this.v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
       nrm.setXYZ(i, this.v.x, this.v.y, this.v.z);
     }
-    return this.add(geo, { ...o, glow: (o.glow ?? 1) * (this.lod === 0 ? 0.8 : 1) }, null, 4);
+    return this.add(geo, { ...o, glow: (o.glow ?? 1) * 0.8 }, null, 4);
   }
 
   /** Adds any geometry (and disposes it: the builder keeps its own copy of the numbers). */

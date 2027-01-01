@@ -37,8 +37,11 @@ export const DEEP_RED = rgb(0xff2440);
 /** Item-box glass: the colours its pieces fly off in. */
 export const BOX_COLORS: readonly Rgb[] = [rgb(0x4dd2ff), rgb(0xff4fd8), rgb(0xffd23f), rgb(0x7dff6b)];
 
-/** Drift charge tiers: none, blue, orange, magenta. */
-export const DRIFT_TIER: readonly Rgb[] = [DUST, CYAN, ORANGE, MAGENTA];
+/**
+ * Drift charge tiers: none, blue, yellow, pink. The how-to-play card promises exactly these
+ * three, so each is a hue nobody could call by another name.
+ */
+export const DRIFT_TIER: readonly Rgb[] = [DUST, rgb(0x2f9bff), rgb(0xffdd1f), rgb(0xff3dc8)];
 
 type BoostKind = Extract<SimEvent, { type: 'boost' }>['kind'];
 
@@ -47,7 +50,7 @@ export const BOOST: Record<BoostKind, Rgb> = {
   drift: ORANGE,
   turbo: ORANGE,
   start: GOLD,
-  slip: ICE,
+  slip: CYAN,
   trick: GREEN,
   warp: MAGENTA,
 };

@@ -85,17 +85,14 @@ export function handleEvent(
           : ev.kind === 'drift'
             ? 0.6 + 0.3 * ev.tier
             : 1;
-      // The kick: a small pop at the exhausts, a few fat sparks thrown back, and one or two
-      // rings shot off the tail (drawn with the kart, so the camera never flies through them).
-      flash(ctx, at, k.up, 0.7 * big, color);
-      sparks(ctx, at, k.up, 6 * big, 13, color, back, 1.6, k.vel);
-      if (!ctx.reducedMotion) {
-        const triple = ev.kind === 'turbo' && karts.takeTriple(ev.kart);
-        karts.showKick(ev.kart, 0.9 + 0.35 * big, triple || big > 1.2 ? 2 : 1);
-      }
-      if (ev.kind === 'trick' || ev.kind === 'start') spray(ctx, STAR, at, k.up, 6, 8, GOLD, k.up, 1, k.vel);
+      // The kick: a small pop at the exhausts and a few fat sparks thrown back.
+      flash(ctx, at, k.up, 0.4 * big, color);
+      sparks(ctx, at, k.up, 4 * big, 11, color, back, 1.6, k.vel);
+      // No ring across the exhaust: from the chase camera it sat exactly on the kart's back.
+      if (ev.kind === 'turbo') karts.takeTriple(ev.kart);
+      if (ev.kind === 'trick' || ev.kind === 'start') spray(ctx, STAR, at, k.up, 4, 7, GOLD, k.up, 1, k.vel);
       if (ev.kind === 'pad' || ev.kind === 'start' || ev.kind === 'warp') {
-        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.8, 3.4, 0.7, 0.2, 0.4, color, 0.9);
+        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.7, 2.1, 0.22, 0.07, 0.4, color, 0.75);
       }
       return;
     }
@@ -119,16 +116,16 @@ export function handleEvent(
         k.up.x,
         k.up.y,
         k.up.z,
-        0.6,
-        2.0 + 0.5 * ev.tier,
-        0.75,
-        0.22,
+        0.5,
+        1.3 + 0.2 * ev.tier,
+        0.24,
+        0.08,
         0.3,
         color,
-        1,
+        0.9,
       );
       behind(k, 1.0, 0.25);
-      flash(ctx, at, k.up, 0.5 + 0.25 * ev.tier, color);
+      flash(ctx, at, k.up, 0.3 + 0.08 * ev.tier, color);
       return;
     }
     case 'jump': {
@@ -160,7 +157,7 @@ export function handleEvent(
       tmp.z = -right.z * sideSign - k.fwd.z * 0.6;
       sparks(ctx, at, k.up, 3 + 10 * s, 6 + 10 * s, ORANGE, tmp, 1.4, k.vel);
       if (s > 0.5) {
-        flash(ctx, at, k.up, 0.6 + s * 0.6, WARM_WHITE);
+        flash(ctx, at, k.up, 0.35 + s * 0.3, ORANGE);
         spray(ctx, STAR, at, k.up, 2, 5, GOLD, k.up, 1, k.vel);
       }
       return;
@@ -198,13 +195,15 @@ export function handleEvent(
       // The prize box bursts: chunky pieces of its glass tumble away with the kart, one fat
       // ring runs out along the road, and a dozen sparkles spiral up from where it hung.
       const inherit = k ? k.vel : null;
-      flash(ctx, at, up, 1.3, WHITE);
-      const pieces = ctx.budget.density < 0.6 ? 6 : 8;
+      // Small pieces, thrown sideways more than along the kart's path: the box was taken a few
+      // metres in front of the camera, and its glass must not fly into the lens.
+      flash(ctx, at, up, 0.6, CYAN);
+      const pieces = ctx.budget.density < 0.6 ? 5 : 6;
       for (let i = 0; i < pieces; i++)
-        ctx.chunks.throwChunks(at, up, 1, BOX_COLORS[i % BOX_COLORS.length]!, 0.42, 7, 0.75, inherit);
-      spiral(ctx, at, up, 12 / Math.max(ctx.budget.density, 0.85), CYAN, inherit);
+        ctx.chunks.throwChunks(at, up, 1, BOX_COLORS[i % BOX_COLORS.length]!, 0.22, 6, 0.75, inherit);
+      spiral(ctx, at, up, 8 / Math.max(ctx.budget.density, 0.85), CYAN, inherit);
       addScaled(tmp, at, up, -1.15);
-      ctx.rings.spawn(tmp.x, tmp.y, tmp.z, up.x, up.y, up.z, 0.6, 3.0, 0.8, 0.25, 0.38, CYAN, 0.95);
+      ctx.rings.spawn(tmp.x, tmp.y, tmp.z, up.x, up.y, up.z, 0.5, 1.8, 0.25, 0.08, 0.38, CYAN, 0.8);
       return;
     }
     case 'itemGot': {
@@ -224,15 +223,15 @@ export function handleEvent(
         karts.setTurbo(ev.kart, color, ev.item === Item.TripleTurbo);
       } else if (ev.item === Item.Shield) {
         // The bubble snapping shut around the kart: a fat ring closing in, a few sparkles.
-        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 3.4, 2.0, 0.3, 0.6, 0.28, color, 0.95);
-        spray(ctx, TWINKLE, at, k.up, 6, 5, color, k.up, 0.6, k.vel);
+        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 2.6, 1.5, 0.1, 0.22, 0.28, color, 0.85);
+        spray(ctx, TWINKLE, at, k.up, 5, 4, color, k.up, 0.6, k.vel, 0.7);
       } else if (ev.item === Item.Warp) {
-        flash(ctx, at, k.up, 2.0, color);
-        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.6, 5, 1.0, 0.25, 0.45, color, 1);
-        behind(k, 0.5, 0.9);
-        spray(ctx, TWINKLE, at, k.up, 6, 7, WHITE, back, 1, k.vel);
-      } else {
         flash(ctx, at, k.up, 0.9, color);
+        ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.6, 3.2, 0.3, 0.1, 0.45, color, 0.85);
+        behind(k, 0.5, 0.9);
+        spray(ctx, TWINKLE, at, k.up, 6, 7, color, back, 1, k.vel);
+      } else {
+        flash(ctx, at, k.up, 0.45, color);
       }
       return;
     }
@@ -259,7 +258,7 @@ export function handleEvent(
         spray(ctx, PUFF, ev.pos, up, 3, 1.5, SMOKE_RGB, up, 1);
         ctx.chunks.throwChunks(ev.pos, up, 2, color, 0.22, 4);
       } else if (ev.why === 'blocked') {
-        flash(ctx, ev.pos, up, 1.1, WHITE);
+        flash(ctx, ev.pos, up, 0.7, color);
         ctx.chunks.throwChunks(ev.pos, up, 4, color, 0.3, 7);
         ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 0.5, 2.6, 0.6, 0.2, 0.3, color, 0.9);
       } else if (ev.kind === 'bolt') {
@@ -271,11 +270,11 @@ export function handleEvent(
         // Grav mine: everything is sucked in for a blink, then thrown out.
         ctx.rings.spawn(ev.pos.x, ev.pos.y, ev.pos.z, up.x, up.y, up.z, 4.5, 0.6, 0.4, 0.8, 0.16, PALE_VIOLET, 0.9);
         explosion(ctx, ev.pos, up, 1.6, color);
-        ctx.chunks.throwChunks(ev.pos, up, 3, PALE_VIOLET, 0.3, 9);
+        ctx.chunks.throwChunks(ev.pos, up, 3, PALE_VIOLET, 0.2, 9);
       } else {
         // Seeker: a proper fireball, with its fins thrown clear.
         explosion(ctx, ev.pos, up, 1.4, color);
-        ctx.chunks.throwChunks(ev.pos, up, 3, WARM_WHITE, 0.32, 9);
+        ctx.chunks.throwChunks(ev.pos, up, 3, WARM_WHITE, 0.22, 9);
         spray(ctx, EMBER, ev.pos, up, 5, 7, GOLD, up, 0.8);
       }
       return;
@@ -288,18 +287,19 @@ export function handleEvent(
       addScaled(at, k.pos, k.up, 0.9);
       // Every hit throws sparkles and a fat ring in the attacker's colour; what comes with
       // them says what hit you.
-      spray(ctx, STAR, at, k.up, 6, 8, GOLD, k.up, 1, k.vel);
+      // Kept small and in colour: the victim, often the player, must stay in view through it.
+      spray(ctx, STAR, at, k.up, 5, 7, GOLD, k.up, 1, k.vel, 0.8);
       ctx.sprites.setUp(k.up.x, k.up.y, k.up.z);
-      ctx.sprites.spawn(RING_POP, at.x, at.y, at.z, k.vel.x, k.vel.y, k.vel.z, color, 1.3);
+      ctx.sprites.spawn(RING_POP, at.x, at.y, at.z, k.vel.x, k.vel.y, k.vel.z, color, 0.55);
       if (ev.by === 'bolt' || ev.by === 'pulse') {
         spray(ctx, ARC, at, k.up, 6, 13, color, k.up, 0.5, k.vel);
-        spray(ctx, ARC, at, k.up, 2, 10, WHITE, k.up, 0.5, k.vel);
+        spray(ctx, ARC, at, k.up, 2, 10, ICE, k.up, 0.5, k.vel);
       } else if (ev.by === 'comet') {
-        ctx.chunks.throwChunks(at, k.up, 3, ICE, 0.35, 9, 1, k.vel);
+        ctx.chunks.throwChunks(at, k.up, 3, ICE, 0.24, 9, 1, k.vel);
         sparks(ctx, at, k.up, 6, 12, color, k.up, 0.6, k.vel);
       } else if (ev.by === 'warp') {
         sparks(ctx, at, k.up, 8, 16, color, k.up, 0.3, k.vel);
-        spray(ctx, TWINKLE, at, k.up, 4, 8, WHITE, k.up, 0.5, k.vel);
+        spray(ctx, TWINKLE, at, k.up, 4, 8, color, k.up, 0.5, k.vel);
       } else if (ev.by === 'hazard') {
         sparks(ctx, at, k.up, 7, 10, color, k.up, 0.6, k.vel);
         spray(ctx, PUFF, at, k.up, 3, 3, ctx.dust, k.up, 1, k.vel);
@@ -315,7 +315,7 @@ export function handleEvent(
       // The bubble swells for a blink and then flies apart; both are drawn with the kart.
       karts.showShieldPop(ev.kart);
       addScaled(at, k.pos, k.up, 0.9);
-      flash(ctx, at, k.up, 1.4, itemColor(Item.Shield));
+      flash(ctx, at, k.up, 0.6, itemColor(Item.Shield));
       return;
     }
     case 'targeted':
@@ -404,8 +404,8 @@ export function handleEvent(
       if (!k) return;
       ctx.rings.spawn(k.pos.x, k.pos.y, k.pos.z, k.up.x, k.up.y, k.up.z, 0.6, 3.2, 0.5, 0.08, 0.5, CYAN, 1);
       addScaled(at, k.pos, k.up, 0.6);
-      flash(ctx, at, k.up, 1.6, CYAN);
-      spray(ctx, SPARKLE, at, k.up, 12, 5, WHITE, k.up, 1.5);
+      flash(ctx, at, k.up, 0.9, CYAN);
+      spray(ctx, SPARKLE, at, k.up, 10, 5, ICE, k.up, 1.5);
       return;
     }
     case 'lap':

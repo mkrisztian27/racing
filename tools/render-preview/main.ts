@@ -29,7 +29,7 @@
  * rendered tick by tick so the camera settles the same way whatever the viewport or frame rate.
  * Tests read window.__rp.
  */
-import type { KartSetup, RaceSetup } from '@/core/sim';
+import type { KartSetup, KartState, RaceSetup, SimEvent } from '@/core/sim';
 import type { TrackDef } from '@/core/track';
 import { PILOT_IDS, type Quality, type ThemeId } from '@/core/types';
 import type { CameraMode, RenderStats } from '@/core/view';
@@ -93,10 +93,26 @@ interface Preview {
    * the screen effects ease to the new state.
    */
   fx(state: { boost?: number; warp?: number; hit?: boolean }, frames?: number, dt?: number): void;
+  /**
+   * Stages a moment of a race on the followed kart without stepping the race: a drift at a charge
+   * tier (0 ends it), a held shield or item, a spin-out, any simulation events (a hit, a pickup),
+   * and the other karts stood `pack` metres ahead of it in turn. Then draws `frames` frames.
+   */
+  stage(state: StageState, frames?: number, dt?: number): void;
   /** Changes the quality (or reduced motion) as Settings would, in the middle of whatever is showing. */
   setOptions(options: { quality?: 'auto' | Quality; reducedMotion?: boolean }): void;
   /** Back to the home screen's launch pad. */
   showMenu(): void;
+}
+
+interface StageState {
+  drift?: number;
+  shield?: number;
+  item?: number;
+  spin?: number;
+  boost?: number;
+  events?: SimEvent[];
+  pack?: number[];
 }
 
 type PhotoShot =
@@ -137,25 +153,28 @@ let loseExtension: WEBGL_lose_context | null = null;
 const rail = { on: params.get('rail') === '1', s: num('s') ?? track.startS, d: num('d') ?? 0, ribbon: Math.round(num('ribbon') ?? 0), speed: num('v') ?? 27 };
 const railFrame = makeFrame();
 
-/** Overwrites the followed kart with "driving down the ribbon at rail.s": pose, velocity and track position. */
-function applyRail(): void {
-  const k = world.karts[localKart]!;
-  const rb = track.ribbons[rail.ribbon] ?? track.main;
-  const s = rb.closed ? ((rail.s % rb.length) + rb.length) % rb.length : Math.min(rb.length, Math.max(0, rail.s));
+/** Overwrites a kart with "driving down the ribbon at s, d metres off the centre line": pose, velocity and track position. */
+function place(k: KartState, ribbon: number, at: number, d: number): void {
+  const rb = track.ribbons[ribbon] ?? track.main;
+  const s = rb.closed ? ((at % rb.length) + rb.length) % rb.length : Math.min(rb.length, Math.max(0, at));
   const f = track.frameAt(rb.index, s, railFrame);
   k.prevPos = { ...k.pos };
   k.prevFwd = { ...k.fwd };
   k.prevUp = { ...k.up };
-  k.pos = { x: f.p.x + f.r.x * rail.d, y: f.p.y + f.r.y * rail.d, z: f.p.z + f.r.z * rail.d };
+  k.pos = { x: f.p.x + f.r.x * d, y: f.p.y + f.r.y * d, z: f.p.z + f.r.z * d };
   k.fwd = { ...f.t };
   k.up = { ...f.n };
   k.vel = { x: f.t.x * rail.speed, y: f.t.y * rail.speed, z: f.t.z * rail.speed };
   k.speed = rail.speed;
-  k.at = { ribbon: rb.index, s, d: rail.d, h: 0 };
+  k.at = { ribbon: rb.index, s, d, h: 0 };
   k.grounded = true;
   k.respawnT = 0;
   k.spinT = 0;
   k.invulnT = 0;
+}
+
+function applyRail(): void {
+  place(world.karts[localKart]!, rail.ribbon, rail.s, rail.d);
 }
 
 function step(): void {
@@ -356,6 +375,35 @@ window.__rp = {
     if (state.boost !== undefined) k.boostT = state.boost;
     if (state.warp !== undefined) k.warpT = state.warp;
     if (state.hit) rendererPulse(renderer, 'hit');
+    for (let i = 0; i < frames; i++) renderer.render(1, dt);
+  },
+  stage(state, frames = 12, dt = 1 / 30) {
+    const k = world.karts[localKart]!;
+    if (state.pack) {
+      let n = 0;
+      for (const other of world.karts) {
+        if (other.id === localKart) continue;
+        const ahead = state.pack[n];
+        if (ahead === undefined) break;
+        const d = ((n % 3) - 1) * 2.6;
+        place(other, rail.ribbon, rail.s + ahead, d);
+        place(other, rail.ribbon, rail.s + ahead, d);
+        n++;
+      }
+    }
+    if (state.drift !== undefined) {
+      k.driftDir = state.drift > 0 ? 1 : 0;
+      k.driftTier = Math.max(0, Math.min(3, Math.round(state.drift))) as KartState['driftTier'];
+      k.steer = state.drift > 0 ? 0.7 : 0;
+    }
+    if (state.shield !== undefined) k.shieldT = state.shield;
+    if (state.item !== undefined) k.item = state.item as KartState['item'];
+    if (state.spin !== undefined) k.spinT = state.spin;
+    if (state.boost !== undefined) {
+      k.boostT = state.boost;
+      k.boostMul = state.boost > 0 ? 1.35 : 1;
+    }
+    if (state.events) renderer.handleEvents(state.events);
     for (let i = 0; i < frames; i++) renderer.render(1, dt);
   },
   setOptions: (options) => renderer.setOptions(options),

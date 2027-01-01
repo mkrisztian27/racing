@@ -12,7 +12,7 @@ export const SPARK = style({
   shape: SHAPE.streak,
   life: 0.42,
   lifeVar: 0.4,
-  size0: 0.34,
+  size0: 0.26,
   size1: 0.05,
   drag: 1.6,
   gravity: 22,
@@ -39,7 +39,7 @@ export const EMBER = style({
   gravity: 3,
 });
 /** A pop of light that swells and is gone. */
-export const FLASH = style({ shape: SHAPE.glow, life: 0.2, lifeVar: 0, size0: 1.2, size1: 3.2, alpha: 0.9 });
+export const FLASH = style({ shape: SHAPE.glow, life: 0.18, lifeVar: 0, size0: 1.0, size1: 2.6, alpha: 0.7 });
 /** A dome of hot light standing on the road for a blink: the heart of a blast. */
 export const DOME = style({ shape: SHAPE.disc, life: 0.16, lifeVar: 0, size0: 0.9, size1: 2.6, alpha: 0.95 });
 /** Small toon puff kicked up by a wheel. */
@@ -70,9 +70,9 @@ export const SMOKE = style({
 export const STAR = style({
   shape: SHAPE.star,
   add: 0.35,
-  life: 0.7,
-  size0: 0.9,
-  size1: 0.3,
+  life: 0.6,
+  size0: 0.6,
+  size1: 0.2,
   drag: 2.4,
   gravity: 7,
   spin: 3,
@@ -180,8 +180,8 @@ export const RING_POP = style({
   life: 0.3,
   lifeVar: 0,
   size0: 0.9,
-  size1: 3.6,
-  alpha: 0.95,
+  size1: 3.2,
+  alpha: 0.85,
 });
 /** A short forked arc thrown off by something electric. */
 export const ARC = style({
@@ -198,8 +198,8 @@ export const TWINKLE = style({
   shape: SHAPE.star,
   add: 1,
   life: 0.4,
-  size0: 0.6,
-  size1: 0.08,
+  size0: 0.42,
+  size1: 0.06,
   drag: 3,
   gravity: -1,
   spin: 3,

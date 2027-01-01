@@ -8,7 +8,7 @@ import type { IWorld, KartState } from '@/core/sim';
 import { SURF_GAP, makeFrame } from '@/core/track';
 import type { Quality } from '@/core/types';
 import { createKartVisual, type KartVisual } from '../karts';
-import { createNameTag, type NameTag } from './nameTag';
+import { createNameTag, tagOpacityAt, type NameTag } from './nameTag';
 import { kartPose, makePose, type Pose } from './pose';
 
 export interface KartLayer {
@@ -21,7 +21,7 @@ export interface KartLayer {
 }
 
 const TAG_HEIGHT = 2.5;
-const TAG_RANGE = 110;
+const TAG_RANGE = 90;
 
 function createShadows(count: number): { mesh: InstancedMesh; dispose(): void } {
   const geometry = new CircleGeometry(1, 18);
@@ -46,14 +46,14 @@ function createShadows(count: number): { mesh: InstancedMesh; dispose(): void } 
   };
 }
 
-export function createKartLayer(world: IWorld, localKart: number, quality: Quality): KartLayer {
+export function createKartLayer(world: IWorld, localKart: number, quality: Quality, reducedMotion = false): KartLayer {
   const group = new Group();
   group.name = 'karts';
   const visuals: KartVisual[] = [];
   const tags: (NameTag | null)[] = [];
   const poses: Pose[] = [];
   for (const k of world.karts) {
-    const visual = createKartVisual(k.setup.pilot, k.setup.seat, quality);
+    const visual = createKartVisual(k.setup.pilot, k.setup.seat, quality, { reducedMotion });
     visuals.push(visual);
     group.add(visual.object);
     poses.push(makePose());
@@ -71,6 +71,23 @@ export function createKartLayer(world: IWorld, localKart: number, quality: Quali
   const z = new Vector3();
   const p = new Vector3();
   const ZERO = new Matrix4().makeScale(0, 0, 0);
+  // Which karts something is homing in on, this frame and the last: the pilot flinches (and a
+  // raised shield squashes) once, at the moment a seeker or the comet picks the kart.
+  let aimedAt = new Uint8Array(world.karts.length);
+  let wasAimedAt = new Uint8Array(world.karts.length);
+
+  const cueTargets = (w: IWorld): void => {
+    const swap = wasAimedAt;
+    wasAimedAt = aimedAt;
+    aimedAt = swap;
+    aimedAt.fill(0);
+    const entities = w.entities;
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i]!;
+      if ((e.kind === 'seeker' || e.kind === 'comet') && e.target >= 0 && e.target < aimedAt.length) aimedAt[e.target] = 1;
+    }
+    for (let i = 0; i < aimedAt.length; i++) if (aimedAt[i] === 1 && wasAimedAt[i] === 0) visuals[i]?.react?.('targeted');
+  };
 
   const placeShadow = (i: number, k: KartState, pose: Pose): void => {
     const f = world.track.frameAt(k.at.ribbon, k.at.s, frame);
@@ -96,6 +113,7 @@ export function createKartLayer(world: IWorld, localKart: number, quality: Quali
     group,
     poses,
     update(w, alpha, dt, camera) {
+      cueTargets(w);
       w.karts.forEach((k, i) => {
         const visual = visuals[i];
         const pose = poses[i];
@@ -112,8 +130,11 @@ export function createKartLayer(world: IWorld, localKart: number, quality: Quali
         if (tag) {
           tag.sprite.position.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(y.set(pose.up.x, pose.up.y, pose.up.z), TAG_HEIGHT);
           const distance = tag.sprite.position.distanceTo(camera.position);
-          tag.sprite.visible = distance < TAG_RANGE;
-          if (tag.sprite.visible) tag.fit(distance, camera.fov);
+          // Where the name falls on the screen: it fades out under the HUD rather than cover it.
+          p.copy(tag.sprite.position).project(camera);
+          const opacity = p.z > 1 ? 0 : tagOpacityAt(p.x, p.y);
+          tag.sprite.visible = distance < TAG_RANGE && opacity > 0.02;
+          if (tag.sprite.visible) tag.fit(distance, camera.fov, opacity);
         }
       });
       shadows.mesh.instanceMatrix.needsUpdate = true;

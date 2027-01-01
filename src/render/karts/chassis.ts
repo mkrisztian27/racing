@@ -314,8 +314,6 @@ function thruster(
       s.lod === 2 ? 4 : 3,
     );
   }
-  // No halo on Low: there it bleaches the ring it sits on.
-  if (g.lod === 1) g.halo(r * 1.3, { color: c.accent, glow: 0.1, at: [x, y, nozzleZ - 0.02], mirror });
 }
 
 /**
@@ -373,10 +371,15 @@ function flames(g: GeoBuilder, c: KartColors, x: number, y: number, nozzleZ: num
   plume(r * 0.8, 0.66, c.accent, 0.55, Bone.Flame, sides);
   if (g.lod > 0) plume(r * 0.4, 0.42, hot, 0.36, Bone.Flame, sides - 2);
   diamonds(0.66, hot, Bone.Flame, g.lod === 2 ? 3 : g.lod + 1);
-  plume(r * 0.84, 1.3, '#ff6a1c', 0.44, Bone.Boost, sides - 1);
-  if (g.lod === 2) plume(r * 0.42, 0.9, '#ffe9a8', 0.28, Bone.Boost, sides - 2);
+  // The boost flame: the one thing on the kart that may feed the glow pass, and only along its
+  // heart, so the glow is a streak behind the nozzle and never a ball round the kart.
+  plume(r * 0.84, 1.3, '#ff6a1c', 0.62, Bone.Boost, sides - 1);
+  if (g.lod > 0) plume(r * 0.4, 0.95, '#ffd27a', 0.5, Bone.Boost, sides - 2);
   if (g.lod > 0) diamonds(1.3, '#ffe9a8', Bone.Boost, g.lod);
-  g.halo(r * 1.35, { color: '#ff7a2a', glow: 0.16, at: [x, y, nozzleZ + 0.25], bone: Bone.Boost, mirror });
+  // Low has no glow pass: one soft ball of light on each flame, behind the nozzle ring so that it
+  // does not bleach it. (halo() builds nothing on the other tiers.)
+  g.halo(r * 1.4, { color: c.accent, glow: 0.15, at: [x, y, nozzleZ + 0.3], bone: Bone.Flame, mirror });
+  g.halo(r * 1.5, { color: '#ff7a2a', glow: 0.2, at: [x, y, nozzleZ + 0.3], bone: Bone.Boost, mirror });
 }
 
 /** Tail lamps: a dim lens that is always lit and a bright one (plus halo) on the Brake bone. */
@@ -396,6 +399,8 @@ function tailLamp(s: GeoBuilder, g: GeoBuilder, x: number, y: number, z: number,
       mirror,
     });
   }
+  // On Low the lamps glow by a halo of their own: a faint one always, a strong one under braking.
+  g.halo(w * 1.3, { color: '#ff2a3c', glow: 0.22, at: [x, y, z + 0.05], mirror });
   g.halo(w * 1.5, { color: BRAKE_RED, glow: 0.45, at: [x, y, z + 0.05], bone: Bone.Brake, mirror });
 }
 

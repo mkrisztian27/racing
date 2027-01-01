@@ -10,8 +10,14 @@ import type { CameraMode } from '@/core/view';
 import type { Pose } from '../core/pose';
 import { BASE_FOV, BOOST_FOV, verticalFovFor } from './fov';
 
-export const CHASE_BACK = 6.5;
-export const CHASE_UP = 2.6;
+/**
+ * The chase camera sits close and low: the player's kart fills about a fifth of a laptop's width
+ * (it is what they look at all race) and the horizon lies about 40% down the picture.
+ */
+export const CHASE_BACK = 4.4;
+export const CHASE_UP = 1.9;
+/** Extra distance behind the kart while a boost burns (the pull-back). */
+export const BOOST_PULL_BACK = 0.8;
 /** Seconds the heading takes to catch up with the kart. */
 export const CHASE_LAG = 0.12;
 /**
@@ -19,7 +25,9 @@ export const CHASE_LAG = 0.12;
  * kart flung round by a wall or a hit no longer whips the whole picture with it.
  */
 export const MAX_TURN_RATE = 3.4;
-const LOOK_AHEAD = 8;
+/** The camera looks at a point this far ahead of the kart and this far above the road. */
+export const LOOK_AHEAD = 8;
+export const LOOK_UP = 0.35;
 /** The chase camera keeps at least this far above the road under it (dips, the foot of a drop) … */
 export const MIN_CLEARANCE = 1.6;
 /** … and this far inside a wall, which may be the shell of a tunnel or of the glass tube. */
@@ -111,9 +119,9 @@ export class CameraRig {
 
     this.follow(kart, pose, dt);
     const behind = this.mode === 'lookBack' ? -1 : 1;
-    const back = CHASE_BACK + 0.9 * this.boost;
+    const back = CHASE_BACK + BOOST_PULL_BACK * this.boost;
     this.pos.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, -back * behind).addScaledVector(this.up, CHASE_UP);
-    this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, LOOK_AHEAD * behind).addScaledVector(this.up, 1);
+    this.look.set(pose.pos.x, pose.pos.y, pose.pos.z).addScaledVector(this.dir, LOOK_AHEAD * behind).addScaledVector(this.up, LOOK_UP);
     let up = this.up;
     if (this.mode === 'chase' || this.mode === 'lookBack') this.stayOverRoad(world, kart);
 

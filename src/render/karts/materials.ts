@@ -77,14 +77,20 @@ void main() {
   lit += (vec3(0.42, 0.72, 1.0) * 0.5 + vColor.rgb * 0.55) * rim * (0.6 + 0.5 * vGloss);
   // A thin dark edge on what faces down and away: it keeps the outline against a bright road.
   lit *= 1.0 - 0.45 * smoothstep(0.55, 0.9, fres) * smoothstep(0.1, -0.5, n.y);
+  // Paint never reaches the glow threshold: scaled back as a whole, so it keeps its hue. A kart
+  // whose lit side fed the glow pass washed out to white at a distance, and a pilot's colour is
+  // how a rival is told apart forty metres away.
+  lit *= min(1.0, 0.93 / max(max(lit.r, lit.g), max(lit.b, 1e-3)));
   // Glossy parts: a small crisp streak of light, tinted by the paint, and a faint sheen of sky on
   // what faces up.
   vec3 hv = normalize(l + v);
   float spec = smoothstep(0.972, 0.984, dot(n, hv));
   float glossy = smoothstep(0.55, 0.85, vGloss);
-  lit += mix(vec3(1.0), vColor.rgb, 0.5) * spec * 0.85 * glossy;
+  lit += mix(vec3(1.0), vColor.rgb, 0.5) * spec * 0.55 * glossy;
   lit += smoothstep(0.3, 0.95, n.y) * 0.06 * glossy;
-  vec3 neon = vColor.rgb * ${NEON_GAIN.toFixed(2)} + 0.05;
+  // A little under the world's neon gain: the kart is always close, so its strips cover many pixels,
+  // and at full gain their glow (and the streaks on High) reached past the kart on both sides.
+  vec3 neon = vColor.rgb * ${(NEON_GAIN * 0.78).toFixed(2)} + 0.04;
   gl_FragColor = vec4(mix(lit, neon, clamp(vColor.a, 0.0, 1.0)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

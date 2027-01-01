@@ -33,6 +33,8 @@ const TAU = Math.PI * 2;
 /** Speed at which the thruster flame is at full length, m/s (top speed of the Race class). */
 const FLAME_FULL_SPEED = 29;
 const LEAN_MAX = (12 * Math.PI) / 180;
+/** Longest the boost flame stretches, as a multiple of its built length (1.3 m). */
+const BOOST_FLAME_MAX = 1.5;
 /** A bone scaled to exactly zero makes degenerate normals; this is small enough to vanish. */
 const HIDDEN = 1e-4;
 
@@ -378,11 +380,17 @@ export class KartRig {
     const flameWidth = (idle ? 0.45 : 0.86 + 0.14 * speed01) * flutter;
     const flameLen = idle ? 0.14 : 0.5 + speed01 * 0.32 + k.input.throttle * 0.12;
     this.boost = damp(this.boost, boosting ? 1 : 0, 18, dt);
-    // The ion flame narrows inside the boost flame, or the two together burn out to white.
-    const ion = flameWidth * (1 - 0.6 * this.boost);
-    this.joint(Bone.Flame).scale.set(ion, ion, flameLen * flicker * (1 - 0.35 * this.boost));
+    // One flame per nozzle: the boost flame takes the ion flame's place, it does not burn round
+    // it (the two together, and the glow pass on top, used to bury the kart in a white ball).
+    const ion = Math.max(HIDDEN, flameWidth * (1 - this.boost));
+    this.joint(Bone.Flame).scale.set(ion, ion, Math.max(HIDDEN, flameLen * flicker * (1 - this.boost)));
     const boostWidth = Math.max(HIDDEN, this.boost * (0.9 + 0.1 * flicker) * flutter);
-    const boostLen = Math.max(HIDDEN, this.boost * (0.72 + Math.max(0, k.boostMul - 1) * 1.1) * flicker);
+    // The harder the boost, the longer the flame (0.8 to 1.5 of its built length: 1 to 2 m); it
+    // is never wider than its nozzle, so the body, the pilot and the number stay in view.
+    const boostLen = Math.max(
+      HIDDEN,
+      this.boost * Math.min(BOOST_FLAME_MAX, 0.8 + Math.max(0, k.boostMul - 1) * 1.4) * flicker,
+    );
     this.joint(Bone.Boost).scale.set(boostWidth, boostWidth, boostLen);
     this.brake = damp(this.brake, braking ? 1 : 0, 25, dt);
     this.joint(Bone.Brake).scale.setScalar(Math.max(HIDDEN, this.brake));
@@ -426,7 +434,9 @@ export class KartRig {
     }
 
     this.poseIcon(k, time, carried);
-    this.shards.update(dt, k.grounded ? k.driftDir : 0, k.driftTier, stalled, L.spark, L.engine, calm);
+    // Drift sparks are the effects layer's (render/fx): one owner, one set of colours. The pool
+    // here only puffs smoke while the engine is stalled.
+    this.shards.update(dt, 0, 0, stalled, L.spark, L.engine, calm);
   }
 
   private posePilot(k: KartState, dt: number, t: number, steer: number, speed01: number): void {
