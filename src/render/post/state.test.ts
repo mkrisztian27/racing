@@ -66,7 +66,7 @@ describe('PostAnimator', () => {
     a.setTargets({ boost: 1, speed: 1, warp: 1, hit: 1, flash: 1 });
     a.snap();
     expect(a.drive.blur).toBeGreaterThan(0);
-    expect(a.drive.blur).toBeLessThanOrEqual(0.09);
+    expect(a.drive.blur).toBeLessThanOrEqual(0.07);
     expect(a.drive.aberration).toBeLessThanOrEqual(0.02);
     expect(a.drive.lines).toBe(1);
     expect(a.drive.stretch).toBe(1);

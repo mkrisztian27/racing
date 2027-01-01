@@ -191,12 +191,16 @@ describe('post pipeline', () => {
     expect(post.passes).toBe(0);
     expect(fake.draws).toHaveLength(0);
     fake.state.lost = false;
+    const dispose = vi.spyOn(WebGLRenderTarget.prototype, 'dispose');
     fake.emit('webglcontextrestored');
     post.render(scene, camera, 1 / 60);
     expect(post.passes).toBe(12);
     expect(post.info.builds).toBe(2);
     expect(fake.draws[0]!.target).not.toBe(old);
+    // the dead buffers belong to the old context: they are dropped, not deleted through the new one
+    expect(dispose).not.toHaveBeenCalled();
     post.dispose();
+    expect(dispose).toHaveBeenCalledTimes(8);
   });
 
   it('falls back to 8-bit buffers where half float cannot be rendered to', () => {

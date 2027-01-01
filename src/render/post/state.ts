@@ -118,10 +118,10 @@ export class PostAnimator {
       d.tunnel = warp * 0.6;
       return;
     }
-    d.blur = Math.min(0.09, speed * speed * 0.012 + boost * 0.045 + warp * 0.075);
+    d.blur = Math.min(0.07, speed * speed * 0.008 + boost * 0.03 + warp * 0.06);
     d.aberration = Math.min(0.02, boost * 0.006 + hit * 0.008 + warp * 0.014);
     d.lines = Math.min(1, boost + warp * 0.6);
-    d.desaturate = hit * 0.85;
+    d.desaturate = hit * 0.72;
     d.flash = flash;
     d.stretch = warp;
     d.tunnel = warp;

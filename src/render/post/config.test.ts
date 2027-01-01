@@ -58,6 +58,12 @@ describe('tier plans', () => {
     expect(TIER_PLANS.medium.blurTaps).toBeLessThan(TIER_PLANS.high.blurTaps);
   });
 
+  it('can leave the speed lines to another module', () => {
+    expect(planFor('high').speedLines).toBe(true);
+    expect(planFor('high', { speedLines: false }).speedLines).toBe(false);
+    expect(planFor('low', { speedLines: false })).toBe(TIER_PLANS.low);
+  });
+
   it('overrides the multisampling only where there is a buffer to multisample', () => {
     expect(planFor('medium', { samples: 2 }).samples).toBe(2);
     expect(planFor('low', { samples: 4 }).samples).toBe(0);

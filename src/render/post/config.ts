@@ -59,6 +59,8 @@ export interface PlanOptions {
   lowOverlay?: boolean;
   /** Overrides the tier's multisampling of the scene buffer (for example 2 on a desktop Medium). */
   samples?: number;
+  /** False leaves the speed lines to whoever else draws them (the effects module has its own overlay). */
+  speedLines?: boolean;
 }
 
 export function planFor(quality: Quality, options: PlanOptions = {}): TierPlan {
@@ -67,6 +69,7 @@ export function planFor(quality: Quality, options: PlanOptions = {}): TierPlan {
     if (options.lowGlow) plan = LOW_GLOW_PLAN;
     else if (options.lowOverlay === false) plan = { ...plan, overlay: false };
   }
+  if (options.speedLines === false && plan.speedLines) plan = { ...plan, speedLines: false };
   if (plan.chain && options.samples !== undefined) plan = { ...plan, samples: Math.max(0, Math.floor(options.samples)) };
   return plan;
 }
@@ -158,11 +161,11 @@ export const GRADES: Record<PostTheme, Grade> = {
     contrast: 0.42,
     saturation: 1.14,
     gamma: 0.97,
-    bloom: 1.0,
+    bloom: 1.8,
     bloomTint: [1.0, 0.94, 1.06],
     bloomSaturation: 1.3,
-    bloomSpread: 0.68,
-    streak: 0.55,
+    bloomSpread: 0.72,
+    streak: 0.85,
     streakTint: [0.6, 0.78, 1.3],
     vignette: 0.5,
     vignetteTint: [0.03, 0.05, 0.16],
@@ -174,10 +177,10 @@ export const GRADES: Record<PostTheme, Grade> = {
     contrast: 0.5,
     saturation: 1.02,
     gamma: 1.0,
-    bloom: 0.8,
+    bloom: 0.9,
     bloomTint: [1.0, 1.0, 1.0],
     bloomSaturation: 1.15,
-    bloomSpread: 0.6,
+    bloomSpread: 0.5,
     streak: 0.4,
     streakTint: [0.85, 0.95, 1.2],
     vignette: 0.42,
@@ -190,7 +193,7 @@ export const GRADES: Record<PostTheme, Grade> = {
     contrast: 0.22,
     saturation: 1.18,
     gamma: 1.05,
-    bloom: 1.25,
+    bloom: 1.7,
     bloomTint: [0.96, 1.04, 1.02],
     bloomSaturation: 1.35,
     bloomSpread: 0.76,

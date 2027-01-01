@@ -16,7 +16,13 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'e2e', 'out');
 const VIEW = { width: 640, height: 360 };
 
-// sheet name, columns, then [label, options for __post.shot()] per picture
+// sheet name, columns, [label, options for __post.shot()] per picture, and optionally the page's query
+const GAME_TIERS = [
+  ['chain off (Low and Medium today)', { off: true }],
+  ['stock bloom (High today)', { stock: true }],
+  ['medium, new chain', { quality: 'medium' }],
+  ['high, new chain', { quality: 'high' }],
+];
 const SHEETS = [
   ['tiers', 2, [
     ['chain off (Low and Medium today)', { off: true }],
@@ -64,6 +70,20 @@ const SHEETS = [
   ]],
 ];
 
+SHEETS.push(
+  ['game-megacity', 2, GAME_TIERS, 'game=megacity&gt=6'],
+  ['game-megacity-states', 3, [
+    ['boost 0.5', { boost: 0.5, speed: 0.9 }],
+    ['boost 1', { boost: 1, speed: 1 }],
+    ['medium boost 1', { quality: 'medium', boost: 1, speed: 1 }],
+    ['warp', { warp: 1 }],
+    ['hit', { hit: 1 }],
+    ['low: overlay, boost 1', { quality: 'low', boost: 1 }],
+  ], 'game=megacity&gt=6'],
+  ['game-orbital', 2, GAME_TIERS, 'game=orbital&gt=14'],
+  ['game-alien', 2, GAME_TIERS, 'game=alien&gt=22'],
+);
+
 const EXPECT_PASSES = { low: 1, medium: 6, high: 12 };
 
 async function main() {
@@ -84,12 +104,24 @@ async function main() {
     page.on('console', (m) => {
       if (m.type() === 'error' || /shader|WebGL: INVALID|GL_INVALID/i.test(m.text())) errors.push(m.text());
     });
-    await page.goto(`http://127.0.0.1:${port}/tools/post-preview/index.html`, { timeout: 120000 });
-    await page.waitForFunction(() => window.__post && window.__post.ready, null, { timeout: 120000 });
+    let loaded = null;
+    const open = async (query) => {
+      if (loaded === query) return;
+      await page.goto(`http://127.0.0.1:${port}/tools/post-preview/index.html?${query}`, { timeout: 180000 });
+      try {
+        await page.waitForFunction(() => window.__post && window.__post.ready, null, { timeout: 90000 });
+      } catch {
+        // Vite reloads the page when it finds new dependencies on a first run; one more try
+        await page.reload({ timeout: 180000 });
+        await page.waitForFunction(() => window.__post && window.__post.ready, null, { timeout: 180000 });
+      }
+      loaded = query;
+    };
     const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
-    for (const [name, columns, shots] of SHEETS) {
+    for (const [name, columns, shots, query = ''] of SHEETS) {
       if (only && !name.includes(only)) continue;
+      await open(query);
       const cells = [];
       for (const [label, options] of shots) {
         const result = await page.evaluate((o) => window.__post.shot(o), options);
@@ -114,6 +146,7 @@ async function main() {
     }
 
     if (!only) {
+      await open('');
       // sizes: nothing is rebuilt when nothing changed; a new pixel ratio resizes in place
       const a = await page.evaluate(() => window.__post.shot({ quality: 'high' }));
       const b = await page.evaluate(() => window.__post.resizeTo(1));

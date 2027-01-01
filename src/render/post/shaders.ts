@@ -30,8 +30,8 @@ export const BRIGHT_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform sampler2D tScene;
 uniform vec2 uTexel;
-// x: threshold, y: knee half-width, z: brightest value let through
-uniform vec3 uKnee;
+// x: threshold, y: knee half-width, z: brightest value let through, w: gain
+uniform vec4 uKnee;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -40,7 +40,7 @@ vec3 bright(vec2 uv) {
   float peak = max(c.r, max(c.g, c.b));
   float soft = clamp(peak - uKnee.x + uKnee.y, 0.0, 2.0 * uKnee.y);
   soft = soft * soft / (4.0 * uKnee.y + 1e-4);
-  return c * (max(soft, peak - uKnee.x) / max(peak, 1e-4));
+  return c * (uKnee.w * max(soft, peak - uKnee.x) / max(peak, 1e-4));
 }
 
 void main() {
@@ -214,7 +214,8 @@ void main() {
   // warp: the picture is pulled outwards, more the further from the middle
   uv = 0.5 + p * (1.0 - uMotion.w * 0.16 * min(r2, 1.0));
   vec2 pr = uv - 0.5;
-  float len = uMotion.x * edge;
+  // the blur starts further out than the other edge effects: the road ahead stays sharp
+  float len = uMotion.x * smoothstep(0.1, 0.8, r2);
   float split = uMotion.y * edge;
   #ifdef IDLE_CA
   split += 0.0016 * edge;
@@ -256,15 +257,15 @@ void main() {
 
 #ifdef SPEED_LINES
   if (uMotion.z > 0.004) {
-    // thin bright needles that start at the screen edge and point at the middle
-    float cell = atan(q.y, q.x) * (96.0 / 6.2831853);
+    // thin bright needles that start near the screen edge and point at the middle
+    float cell = atan(q.y, q.x) * (128.0 / 6.2831853);
     float id = floor(cell);
     float across = fract(cell);
-    float tick = floor(uTime * 16.0);
-    float lit = step(0.7, hash1(id * 7.31 + tick * 13.7));
-    float start = mix(0.16, 0.5, hash1(id * 3.17 + tick * 5.3));
-    float needle = smoothstep(0.0, 0.5, across) * smoothstep(1.0, 0.5, across);
-    col += uLineColor * (lit * needle * smoothstep(start, start + 0.3, r2) * uMotion.z);
+    float tick = floor(uTime * 14.0);
+    float lit = step(0.84, hash1(id * 7.31 + tick * 13.7));
+    float start = mix(0.28, 0.62, hash1(id * 3.17 + tick * 5.3));
+    float needle = smoothstep(0.2, 0.5, across) * smoothstep(0.8, 0.5, across);
+    col += uLineColor * (lit * needle * smoothstep(start, start + 0.3, r2) * uMotion.z * 0.75);
   }
 #endif
 
@@ -278,8 +279,10 @@ void main() {
   col *= mix(vec3(1.0), vec3(0.5, 0.75, 1.7), tunnel * edge);
   col *= 1.0 + tunnel * (0.3 * (1.0 - edge) - 0.75 * smoothstep(0.3, 1.1, r2));
 
-  // flash: towards white, before tone mapping so it rolls off like light
-  col = mix(col, vec3(6.0), uPunch.y * uPunch.y * 0.92);
+  // flash: added as light before tone mapping, so it rolls off and fades like light; only the
+  // very peak is a full white-out
+  float flash = uPunch.y * uPunch.y;
+  col = mix(col, vec3(1.0), flash * flash) + flash * 0.9;
 
   col = clamp(neutralToneMap(col * uExposure), 0.0, 1.0);
   vec3 plain = toDisplay(col);
@@ -321,7 +324,7 @@ void main() {
   veil = veil + (1.0 - veil) * uPunch.z * 0.75 * smoothstep(0.3, 1.1, r2);
   veil = veil + (1.0 - veil) * uPunch.w * 0.4 * edge;
   vec3 color = uVignette.rgb * veil;
-  color += uLineColor * (edge * edge * 0.2 * uPunch.x);
+  color += uLineColor * (smoothstep(0.35, 1.1, r2) * 0.14 * uPunch.x);
   color += vec3(0.15, 0.3, 0.7) * (edge * 0.5 * uPunch.z);
   float flash = uPunch.y * uPunch.y * 0.9;
   outColor = vec4(mix(color, vec3(1.0), flash), mix(veil, 1.0, flash));

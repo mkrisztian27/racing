@@ -96,9 +96,10 @@ export interface PostPipeline {
 /** Above 1.0 only neon is left (it is drawn at about 1.7); the knee lets the glow start softly. */
 const BLOOM_THRESHOLD = 1.0;
 const BLOOM_KNEE = 0.22;
-/** In 8-bit buffers nothing is brighter than 1, so the bright pass has to start lower. */
-const LDR_THRESHOLD = 0.82;
-const LDR_KNEE = 0.12;
+/** In 8-bit buffers nothing is brighter than 1, so the bright pass starts lower and makes up for the lost range. */
+const LDR_THRESHOLD = 0.8;
+const LDR_KNEE = 0.1;
+const LDR_GAIN = 3.5;
 
 function makeMaterial(fragmentShader: string, uniforms: Record<string, IUniform>, defines: Record<string, string | number> = {}): RawShaderMaterial {
   return new RawShaderMaterial({
@@ -163,7 +164,7 @@ class Pipeline implements PostPipeline {
   ) {
     this.quality = options.quality;
     this.theme = options.theme ?? 'menu';
-    this.planOptions = { lowGlow: options.lowGlow, lowOverlay: options.lowOverlay, samples: options.samples };
+    this.planOptions = { lowGlow: options.lowGlow, lowOverlay: options.lowOverlay, samples: options.samples, speedLines: options.speedLines };
     this.exposure = options.exposure ?? 1.15;
     this.gradeStrength = options.grade ?? 1;
     this.wantHdr = options.hdr ?? true;
@@ -323,7 +324,11 @@ class Pipeline implements PostPipeline {
   // ---- internals ----------------------------------------------------------------------------------
 
   private readonly onRestored = (): void => {
-    // every GPU object died with the old context
+    // Every GPU object died with the old context. The old buffers are dropped without dispose():
+    // that would ask the new context to delete objects it never made.
+    this.sceneTarget = null;
+    this.bloomTargets = [];
+    this.streakTargets = [];
     this.stale = true;
   };
 
@@ -430,7 +435,8 @@ class Pipeline implements PostPipeline {
     this.bright = makeMaterial(BRIGHT_FRAGMENT, {
       tScene: { value: null as Texture | null },
       uTexel: { value: new Vector2(1 / layout.screen.width, 1 / layout.screen.height) },
-      uKnee: { value: new Vector3(threshold, knee, 24) },
+      // nothing counts as brighter than 3: one explosion must not fog the whole screen
+      uKnee: { value: new Vector4(threshold, knee, 3, this.hdr ? 1 : LDR_GAIN) },
     });
     this.down = makeMaterial(DOWN_FRAGMENT, { tSource: { value: null as Texture | null }, uTexel: { value: new Vector2() } });
     this.up = makeMaterial(UP_FRAGMENT, { tSource: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uMix: { value: 0.65 } }, { UP_TAPS: plan.upsampleTaps });

@@ -14,6 +14,7 @@
  *   grade=0..1                  strength of the colour grade (0 to compare colours with off=1)
  *   alpha=1                     a transparent canvas over a checked page
  *   t=seconds                   clock of the scene and of the chain (default 1.3)
+ *   game=megacity|orbital|alien|test   the real race scene instead of the test scene, run to gt= seconds (default 8)
  *   live=1                      keep animating (default: draw a few frames and stop)
  *
  * window.__post.shot(options) redraws with other options without reloading; e2e/post-shots.cjs uses it.
@@ -52,6 +53,7 @@ import type { Quality, ThemeId } from '@/core/types';
 import { createBloom, type Bloom } from '@/render/core/bloom';
 import { PALETTES, linear } from '@/render/core/palette';
 import { createPostPipeline, type PostPipeline, type PostTheme } from '@/render/post';
+import { loadGame } from './game';
 
 const NEON_GAIN = 1.7;
 
@@ -99,7 +101,10 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const readout = document.getElementById('readout') as HTMLDivElement;
 const transparent = flag('alpha');
 if (transparent) document.body.style.background = 'repeating-conic-gradient(#556 0% 25%, #223 0% 50%) 50% / 40px 40px';
-const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: transparent, stencil: false });
+const gameName = query.get('game');
+const game = gameName ? await loadGame(canvas, gameName, num('gt', 8), Math.round(num('kart', 3))) : null;
+if (game && !query.has('theme')) initial.theme = game.theme;
+const renderer = game ? game.renderer : new WebGLRenderer({ canvas, antialias: true, alpha: transparent, stencil: false });
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = NeutralToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -173,6 +178,7 @@ interface TestScene {
 }
 
 function buildScene(theme: PostTheme, clear: boolean): TestScene {
+  if (game) return { scene: game.scene, camera: game.camera as PerspectiveCamera, update() {}, dispose() {} };
   const id: ThemeId = theme === 'menu' ? 'orbital' : theme;
   const pal = PALETTES[id];
   const random = lcg(id.length * 7919 + 11);
@@ -219,16 +225,16 @@ function buildScene(theme: PostTheme, clear: boolean): TestScene {
   }
 
   // road with painted lines and neon edges
-  const road = new MeshLambertMaterial({ color: pal.road });
+  const road = new MeshLambertMaterial({ color: new Color(pal.road).multiplyScalar(0.3) });
   add(new BoxGeometry(16, 0.4, 600), road, 0, -0.2, -280);
-  add(new PlaneGeometry(900, 900), new MeshLambertMaterial({ color: pal.body }), 0, -0.45, -300).rotation.x = -Math.PI / 2;
+  add(new PlaneGeometry(900, 900), new MeshLambertMaterial({ color: new Color(pal.body).multiplyScalar(0.12) }), 0, -0.45, -300).rotation.x = -Math.PI / 2;
   const paint = new MeshLambertMaterial({ color: pal.line });
   const dash = new BoxGeometry(0.22, 0.02, 3.2);
   for (let i = 0; i < 40; i++) {
     add(dash, paint, -2.7, 0.02, 6 - i * 8);
     add(dash, paint, 2.7, 0.02, 6 - i * 8);
   }
-  const wall = new MeshLambertMaterial({ color: pal.wall });
+  const wall = new MeshLambertMaterial({ color: new Color(pal.wall).multiplyScalar(0.35) });
   const wallGeometry = new BoxGeometry(0.5, 0.9, 600);
   add(wallGeometry, wall, -8.2, 0.45, -280);
   add(wallGeometry, wall, 8.2, 0.45, -280);
@@ -393,6 +399,7 @@ function resize(): void {
 
 function frame(o: ShotOptions, dt: number, snap: boolean): void {
   test.update(o.t);
+  renderer.info.reset();
   if (o.off) {
     renderer.setRenderTarget(null);
     renderer.render(test.scene, test.camera);
@@ -415,7 +422,7 @@ function frame(o: ShotOptions, dt: number, snap: boolean): void {
 }
 
 function draw(o: ShotOptions): { passes: number; info: unknown } {
-  if (o.theme !== current.theme) {
+  if (o.theme !== current.theme && !game) {
     test.dispose();
     test = buildScene(o.theme, transparent);
   }
@@ -442,7 +449,7 @@ declare global {
 let lose: { loseContext(): void; restoreContext(): void } | null = null;
 window.__post = {
   ready: false,
-  shot: (options) => draw({ ...initial, ...options }),
+  shot: (options) => draw({ ...initial, ...options, ...(game && options.theme === undefined ? { theme: game.theme } : {}) }),
   loseContext() {
     lose = renderer.getContext().getExtension('WEBGL_lose_context');
     lose?.loseContext();
