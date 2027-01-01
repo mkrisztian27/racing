@@ -103,12 +103,13 @@ const mainPoints: ControlPoint[] = [
   { p: [206, ROOF_Y, 104], tag: 'rooftop' },
   { p: [184, ROOF_Y, 104], tag: 'jumpPads' },
   { p: [166, ROOF_Y, 104], tag: 'ramp' },
-  // the ramp rises at 19 %; the far roof starts 8 m on and 1.5 m lower, and keeps falling away
+  // the ramp rises at 19 %; the far roof starts 6 m on and 2.2 m lower, and keeps falling away:
+  // driven on the real physics that is a clean landing from 16 m/s up (the slowest kart does 23.5)
   { p: [157, 12.21, 104] },
   { p: [151, 13.35, 104] },
   { p: [148, 13.92, 104], tag: 'lip' },
-  { p: [140, 12.4, 104], tag: 'landing' },
-  { p: [126, 10.9, 104] },
+  { p: [142, 11.7, 104], tag: 'landing' },
+  { p: [126, 10.6, 104] },
   { p: [110, 9.5, 104], tag: 'descent' },
   { p: [100, 8.9, 104] },
   // S-bend down to the street: left 35°, right 35°, which carries the road 16 m further south
@@ -180,6 +181,11 @@ const features: FeatureDef[] = [
   { type: 'boostPad', at: { tag: 'jumpPads' }, d: -6, width: 5.6, length: 7 },
   { type: 'boostPad', at: { tag: 'jumpPads' }, d: 0, width: 5.6, length: 7 },
   { type: 'boostPad', at: { tag: 'jumpPads' }, d: 6, width: 5.6, length: 7 },
+  // and again at the foot of the ramp: the rescue drone sets a fallen kart down just before it,
+  // so the second attempt always starts with a boost
+  { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: -6, width: 5.6, length: 7 },
+  { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: 0, width: 5.6, length: 7 },
+  { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: 6, width: 5.6, length: 7 },
   // a reward for a tidy chicane
   { type: 'boostPad', at: { tag: 'finishStraight', m: 4 } },
 
@@ -249,8 +255,10 @@ export const megacity: TrackDef = {
   main: {
     points: mainPoints,
     edges: [
-      // only the two rooftops have no walls; the bridge over the underpass keeps its own
-      { from: { tag: 'rooftop', m: 14 }, to: { tag: 'landing', m: 30 }, side: 'LR', edge: 'open' },
+      // only the take-off roof has no walls (a straight, 18 m wide run onto the pads); the bridge
+      // over the underpass keeps its own, and the landing roof has a parapet, because that is
+      // where a kart that steered in the air comes down crooked
+      { from: { tag: 'rooftop', m: 14 }, to: { tag: 'landing' }, side: 'LR', edge: 'open' },
     ],
     surfaces: [
       { from: { tag: 'underpass', m: -14 }, to: { tag: 'underpassOut', m: 2 }, kind: 'tunnel' },

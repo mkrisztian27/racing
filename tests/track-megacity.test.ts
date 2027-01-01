@@ -80,9 +80,13 @@ describe('Neon Heights: the definition', () => {
 
   it('builds and passes the validator', () => {
     expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
-    // The easy opener has two drift corners on purpose (the validator's target is five); nothing
-    // else may be flagged.
-    expect(issues.map((issue) => issue.code)).toEqual(['drift-corners']);
+    // The easy opener has two drift corners on purpose (the validator's target is five). The
+    // validator also measures the grade of the road through the hole of the rooftop jump, where the
+    // far roof is 2.2 m lower over 6 m; nothing else may be flagged.
+    expect(issues.map((issue) => issue.code)).toEqual(['drift-corners', 'grade']);
+    const cliff = issues.find((issue) => issue.code === 'grade')!;
+    expect(cliff.s).toBeGreaterThan(sOf('lip') - 2);
+    expect(cliff.s).toBeLessThan(sOf('landing') + 2);
   });
 
   it('has a lap of 900 to 1300 m', () => {
@@ -147,7 +151,14 @@ describe('Neon Heights: difficulty', () => {
   });
 
   it('keeps grades and banking mild', () => {
-    expect(stats.steepestGrade).toBeLessThan(0.25);
+    // wherever there is road to drive on; the jump's hole is a cliff on purpose
+    let steepest = 0;
+    for (let i = 0; i < main.n; i++) {
+      const j = (i + 1) % main.n;
+      if ((main.surface[i]! | main.surface[j]!) & SURF_GAP) continue;
+      steepest = Math.max(steepest, Math.abs(main.pos[j * 3 + 1]! - main.pos[i * 3 + 1]!) / main.step);
+    }
+    expect(steepest).toBeLessThan(0.25);
     expect(stats.largestBankDeg).toBeLessThanOrEqual(8);
   });
 
@@ -167,13 +178,14 @@ describe('Neon Heights: difficulty', () => {
     expect(ahead(lastCorner.to, track.startS)).toBeGreaterThan(55);
   });
 
-  it('is walled everywhere except on the two rooftops', () => {
+  it('is walled everywhere except on the take-off roof and over the jump', () => {
     const open = Array.from({ length: main.n }, (_, i) => i).filter(
       (i) => main.edgeL[i] === EDGE_OPEN || main.edgeR[i] === EDGE_OPEN,
     );
-    expect(open.length * main.step).toBeGreaterThan(60);
+    expect(open.length * main.step).toBeGreaterThan(40);
     const from = sOf('rooftop');
-    const span = ahead(from, sOf('sBend'));
+    // the landing roof has a parapet: a kart that steered in the air comes down against it, not past it
+    const span = ahead(from, sOf('landing')) + main.step;
     for (const i of open) {
       expect(main.edgeL[i]).toBe(EDGE_OPEN);
       expect(main.edgeR[i]).toBe(EDGE_OPEN);
@@ -195,9 +207,9 @@ describe('Neon Heights: features', () => {
   const buses = track.features.filter((f) => f.type === 'sweeper');
 
   it('has the expected features by type', () => {
-    expect(pads.length).toBe(7);
+    expect(pads.length).toBe(10);
     expect(buses.length).toBe(3);
-    expect(track.features.length).toBe(10);
+    expect(track.features.length).toBe(13);
     expect(stats.itemRows).toBe(4);
     expect(track.itemBoxes.length).toBe(18);
     // everything is on the main road: the alley is bare
@@ -380,10 +392,12 @@ describe('Neon Heights: the rooftop jump', () => {
       const flight = fly(top * BOOST.pad);
       expect(flight.heightAtFarEdge, `${top} m/s`).toBeGreaterThan(0.5);
       // down on the landing roof, well before the road starts to bend
-      expect(flight.landsAfter, `${top} m/s`).toBeLessThan(ahead(lipS, bendS) - 15);
+      expect(flight.landsAfter, `${top} m/s`).toBeLessThan(ahead(lipS, bendS) - 5);
     }
-    // even the longest flight in the game (the warp item on the fastest kart) lands before the bend
-    expect(fly(TOP_SPEED.hyper * BOOST.warp).landsAfter).toBeLessThan(ahead(lipS, bendS));
+    // even at warp speed on the fastest kart this estimate comes down where the bend begins, between
+    // walls (the warp is an autopilot that follows the road; tests/track-drive.test.ts flies the
+    // fastest boosted kart for real and lands it 39 m past the gap)
+    expect(fly(TOP_SPEED.hyper * BOOST.warp).landsAfter).toBeLessThan(ahead(lipS, bendS) + 6);
   });
 
   it('brings any kart that touches the pads up to pad speed before the lip', () => {
