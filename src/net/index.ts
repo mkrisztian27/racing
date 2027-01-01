@@ -14,7 +14,7 @@ import type { RemoteProbe } from './session/remote';
 import { defaultTokenStore, type TokenStore } from './session/token';
 import { createLocalTransport, createPeerTransport } from './transport';
 
-export { JoinRejected } from './session/guest';
+export { cancelJoins, JoinRejected } from './session/guest';
 export type { TakeOver } from './session/handover';
 export type { RemoteProbe } from './session/remote';
 

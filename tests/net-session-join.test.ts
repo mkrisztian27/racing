@@ -6,7 +6,7 @@ import {
   type Transport,
   type TransportErrorKind,
 } from '@/core/net';
-import { createGuestSession, createHostSession, type SessionOptions } from '@/net';
+import { cancelJoins, createGuestSession, createHostSession, type SessionOptions } from '@/net';
 import { createMemoryHub, type MemoryHub } from '@/net/transport/memory';
 import { NET } from '@/net/tuning';
 import { createTestAuthority } from './helpers/net';
@@ -242,6 +242,19 @@ describe('joining a room that is not there yet', () => {
     ).catch((e: unknown) => (error = e));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect((error as TransportError).kind).toBe('room-not-found');
+  });
+
+  it('stops knocking when the player gives up', async () => {
+    const guest = knock();
+    await guest.pass(5000);
+    const before = guest.attempts();
+    cancelJoins();
+    const host = await guest.openRoom();
+    await guest.pass(30000);
+    expect(guest.attempts()).toBe(before);
+    expect(guest.outcome()).toBeInstanceOf(TransportError);
+    expect(host.room.players).toHaveLength(1);
+    cancelJoins(); // nothing left to stop
   });
 
   it('takes the window it is given', async () => {

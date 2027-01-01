@@ -94,6 +94,14 @@ function waitReason(error: Error): JoinWait | null {
   }
 }
 
+/** How to call off the joins by link that are still under way. */
+const pendingJoins = new Set<() => void>();
+
+/** The player gave up on joining: stop knocking, or this device walks into the room minutes later. */
+export function cancelJoins(): void {
+  for (const cancel of [...pendingJoins]) cancel();
+}
+
 const realTimer = (fn: () => void, ms: number): (() => void) => {
   const id = setTimeout(fn, ms);
   return () => clearTimeout(id);
@@ -696,7 +704,8 @@ export function createGuest(
       });
     });
 
-  return new Promise<NetSession>((resolve, reject) => {
+  let callOff = (): void => {};
+  const joining = new Promise<NetSession>((resolve, reject) => {
     const retryMs = Math.max(1, options.joinRetryMs ?? NET.joinRetryMs);
     // A code no room can have (a mistyped link) is not worth waiting for.
     const patienceMs = normalizeRoomCode(roomCode)
@@ -719,7 +728,7 @@ export function createGuest(
       closed = true;
       unbind();
       page.removeEventListener?.('pagehide', onPageHide);
-    page.removeEventListener?.('pageshow', onPageShow);
+      page.removeEventListener?.('pageshow', onPageShow);
       status.state = 'failed';
       status.waitingForHost = false;
       status.waitingWhy = null;
@@ -845,6 +854,14 @@ export function createGuest(
       });
       if (probing && probeDelayMs === 0) startProbe();
     }
+    callOff = () => fail(new TransportError('closed', 'The join was called off.'));
     attempt();
   });
+  // Looking for a re-formed room (handover.ts) has its own way to stop.
+  if (!options.generations) {
+    pendingJoins.add(callOff);
+    const settled = (): void => void pendingJoins.delete(callOff);
+    joining.then(settled, settled);
+  }
+  return joining;
 }
