@@ -30,7 +30,7 @@ import { buildRain } from './rain';
 import { cornerChevrons, lampMasts, pylons, roadsideDecks, roadsideHolograms } from './roadside';
 import { WRAP, makeMaterials, makeShared } from './shaders';
 import { buildFarRing, buildSkyBridges, buildTowers, planLanes } from './skyline';
-import { makeGlyphTexture, makeStreetTexture } from './textures';
+import { makeFigureTexture, makeGlyphTexture, makeStreetTexture } from './textures';
 import { buildAirship, buildKoi, buildMonorail } from './transit';
 
 const DENSITY: Record<Quality, number> = { low: 0.4, medium: 0.7, high: 1 };
@@ -105,7 +105,8 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
   const group = new Group();
   group.name = 'megacity-scenery';
   const materials: Material[] = [...mats.all];
-  const textures: Texture[] = [glyphs, streets];
+  const figure = makeFigureTexture();
+  const textures: Texture[] = [glyphs, streets, figure];
   const keep = <T extends Material>(m: T): T => {
     materials.push(m);
     return m;
@@ -152,12 +153,13 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
     mesh.renderOrder = 2;
   }
 
+  const calm = shared.uCalm.value > 0.5;
   const animated: Animated[] = [buildPlanet(), buildGlowDome(city, mats)];
   for (const part of [
     buildTraffic(city, mats),
     buildSearchlights(city, mats),
-    buildBeacons(city),
-    ...buildCrowd(city),
+    buildBeacons(city, calm),
+    ...buildCrowd(city, figure, calm),
     buildAirship(city, mats),
     buildKoi(city, mats),
   ])

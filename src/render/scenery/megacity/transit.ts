@@ -47,7 +47,7 @@ export function buildMonorail(city: City, shared: Shared): { x: number; z: numbe
   if (radius === 0) return null;
   shared.uRing.value.set(cx, cz, 0);
   const ring = uprightBasis([cx, 0, cz], [0, 0, -1]);
-  const segments = city.quality === 'low' ? 40 : 72;
+  const segments = city.quality === 'low' ? 40 : city.quality === 'high' ? 112 : 72;
   flat.torus(ring, radius, 0.85, y, segments, city.quality === 'low' ? 4 : 6, BODY.steel);
   flat.withAux([0.2, 3, 0], () => flat.torus(ring, radius, 0.22, y - 0.95, segments, 3, NEON.cyan, true));
   const pylons = city.quality === 'low' ? 10 : 18;
@@ -95,7 +95,7 @@ export function buildMonorail(city: City, shared: Shared): { x: number; z: numbe
         );
         // window bands down both flanks and a skirt light
         for (const side of [-1.9, 1.9])
-          movers.box(along, side - 0.08, side + 0.08, -3.6, 3.6, 0.05, 0.75, [1.5, 1.3, 0.8], { neon: true });
+          movers.box(along, side - 0.08, side + 0.08, -3.6, 3.6, 0.05, 0.75, [1.15, 0.95, 0.55], { neon: true });
         movers.box(along, -0.5, 0.5, -4.6, 4.6, -1.75, -1.55, NEON.magenta, { neon: true });
         if (c === 0) movers.box(along, -0.9, 0.9, 6.0, 6.3, -0.5, 0.3, [2.2, 2.1, 1.7], { neon: true });
         if (c === cars - 1) movers.box(along, -0.9, 0.9, -6.3, -6.0, -0.5, 0.3, NEON.red, { neon: true });
@@ -116,7 +116,7 @@ export function buildAirship(city: City, mats: CityMaterials): Animated | null {
   const { x: cx, z: cz, r: radius } = route;
   const height = route.y;
   const hull = new Batch();
-  const sides = city.quality === 'low' ? 8 : 14;
+  const sides = city.quality === 'low' ? 8 : city.quality === 'high' ? 20 : 14;
   // the lathe's axis lies along the ship: nose toward +z
   const along: Basis = { o: [0, 0, 0], r: [1, 0, 0], u: [0, 0, 1], f: [0, 1, 0] };
   const profile: Array<[number, number]> = [];
@@ -200,8 +200,8 @@ export function buildAirship(city: City, mats: CityMaterials): Animated | null {
 /** The koi in local space: nose toward +x, 2 units to the metre of nothing in particular. */
 function koiGeometry(city: City): BufferGeometry {
   const fish = new Batch();
-  const rings = city.quality === 'low' ? 9 : 16;
-  const sides = city.quality === 'low' ? 8 : 12;
+  const rings = city.quality === 'low' ? 9 : city.quality === 'high' ? 26 : 16;
+  const sides = city.quality === 'low' ? 8 : city.quality === 'high' ? 16 : 12;
   const L = 24;
   // the body is a lathe along x, deeper than it is wide
   const along: Basis = { o: [0, 0, 0], r: [0, 1, 0], u: [1, 0, 0], f: [0, 0, 1] };

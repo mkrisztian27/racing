@@ -70,9 +70,12 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
   const sides = 16;
   const shoulder = foot + height * 0.74;
   const top = foot + height;
-  roundWalls(city, b, radius, 0, shoulder, sides, [1.05, 0.95, 1.3]);
+  // the shaft is lived in: more of its windows are lit than in the towers around it
+  city.towers.withAux([0.37, 0.6, 0], () => roundWalls(city, b, radius, 0, shoulder, sides, [1.05, 0.95, 1.3]));
   flat.prism(b, radius, radius * 0.72, shoulder, shoulder + 3, sides, BODY.roof, false, false);
-  roundWalls(city, b, radius * 0.72, shoulder + 3, top, sides, [0.85, 1.0, 1.3]);
+  city.towers.withAux([0.81, 0.55, 2], () =>
+    roundWalls(city, b, radius * 0.72, shoulder + 3, top, sides, [0.85, 1.0, 1.3]),
+  );
   flat.prism(b, radius * 0.72, radius * 0.2, top, top + 7, sides, BODY.steel);
   flat.box(b, -0.6, 0.6, top + 7, top + 26, -0.6, 0.6, BODY.light, { skipBottom: true });
   city.beacons.push({

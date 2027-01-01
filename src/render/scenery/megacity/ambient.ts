@@ -313,7 +313,7 @@ function scaledColor(c: V3, k: number): V3 {
 }
 
 /** Every blinking light in the city as one instanced mesh; the blink is a colour per instance. */
-export function buildBeacons(city: City): Animated | null {
+export function buildBeacons(city: City, calm: boolean): Animated | null {
   const list = city.beacons;
   const count = list.length;
   if (count === 0) return null;
@@ -340,7 +340,8 @@ export function buildBeacons(city: City): Animated | null {
   }
   const paint = (time: number): void => {
     for (let i = 0; i < count; i++) {
-      const level = fract(time * timing[i * 3]! + timing[i * 3 + 1]!) < timing[i * 3 + 2]! ? 1 : 0.1;
+      // with reduced motion the warning lights burn steadily instead of flashing
+      const level = calm ? 0.7 : fract(time * timing[i * 3]! + timing[i * 3 + 1]!) < timing[i * 3 + 2]! ? 1 : 0.1;
       colors[i * 3] = base[i * 3]! * level;
       colors[i * 3 + 1] = base[i * 3 + 1]! * level;
       colors[i * 3 + 2] = base[i * 3 + 2]! * level;
@@ -405,8 +406,11 @@ export function buildPlanet(): Animated {
   };
 }
 
-/** The crowd in the stands: two sets of points that brighten in turn, so the stands shimmer. */
-export function buildCrowd(city: City): Animated[] {
+/**
+ * The crowd in the stands: two sets of little figures that brighten in turn, so the stands
+ * shimmer like a crowd waving lights.
+ */
+export function buildCrowd(city: City, figure: Texture, calm: boolean): Animated[] {
   const sets = city.quality === 'low' ? 1 : 2;
   const total = city.crowd.length / 6;
   const out: Animated[] = [];
@@ -421,7 +425,9 @@ export function buildCrowd(city: City): Animated[] {
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     const material = new PointsMaterial({
-      size: 0.46,
+      size: 0.78,
+      map: figure,
+      alphaTest: 0.5,
       vertexColors: true,
       toneMapped: false,
       sizeAttenuation: true,
@@ -431,7 +437,7 @@ export function buildCrowd(city: City): Animated[] {
     out.push({
       object: points,
       update(time) {
-        material.color.setScalar(0.62 + 0.3 * Math.sin(time * 5 + k * Math.PI));
+        material.color.setScalar(calm ? 0.7 : 0.62 + 0.3 * Math.sin(time * 5 + k * Math.PI));
       },
     });
   }

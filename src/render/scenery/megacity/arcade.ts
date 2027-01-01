@@ -129,7 +129,7 @@ export function arcadeAlley(city: City, ribbon: number): void {
       flat.extrude(moved(stall, 0, -1.2, 0), roundRect(1.7, 1.9, 0.45, 1), 0, 3.9, BODY.steel, { grade: [0.5, 1.05] });
       flat.extrude(moved(stall, 0, 2.7, 0), roundRect(2.5, 2.6, 0.5, 1), 0, 0.9, scaled(tint, 0.42), { taper: 0.62 });
       flat.box(stall, -side * 1.75, -side * 1.95, 1.0, 1.25, -1.6, 1.6, tint, { neon: true });
-      flat.box(stall, -side * 1.72, -side * 1.8, 1.4, 2.5, -1.3, 1.3, [1.5, 1.2, 0.7], { neon: true });
+      flat.box(stall, -side * 1.72, -side * 1.8, 1.4, 2.5, -1.3, 1.3, [0.95, 0.72, 0.4], { neon: true });
       glyphLine(city, turned(moved(stall, 0, 4.4, 0), (-side * Math.PI) / 2), 3.4, 1.3, 3, NEON.white, 200 + k, 2);
       steam(city, at(stall, 0, 3.7, 0), 1.9, [0.2, 0.2, 0.3]);
       if (wantsHalo(city)) halo(city, at(stall, -side * 1.9, 2, 0), 6, tint, 0.3);

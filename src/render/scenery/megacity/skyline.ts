@@ -224,7 +224,8 @@ function tower(city: City, t: TowerPlan): void {
   let hx = t.half * (rng.chance(0.5) ? 1 : aspect);
   let hz = t.half * (hx === t.half ? aspect : 1);
   const above = t.top - t.roadY;
-  const near = t.clearance < 90;
+  // on High the towers of the middle distance get the full architecture too
+  const near = t.clearance < (city.quality === 'high' ? 135 : 90);
   const rich = t.detail && near;
   const aux: V3 = [rng.next(), rng.range(0.1, 0.85), rng.weighted([5, 2, 2])];
   // footprint: chamfered, rounded, many-sided or round
@@ -244,6 +245,14 @@ function tower(city: City, t: TowerPlan): void {
     const h1 = k === tiers - 1 ? height : height - above * (1 - (k + 1) / tiers) * rng.range(0.75, 1);
     outlineWalls(city, base, outline, h0, h1, tint, aux);
     const roofTone = mix(BODY.roof, BODY.dark, rng.range(0.2, 0.7));
+    if (rich && city.quality === 'high') {
+      // ledges every few floors on the part of the tower that shows above the road: they catch
+      // the rim light and break the wall into storeys
+      const from = Math.max(h0, height - above - 6) + 7;
+      const step = Math.max(8, (h1 - from) / 6);
+      for (let y = from; y < h1 - 6; y += step)
+        flat.extrude(base, grown(outline, 1.022), y, y + 0.4, BODY.steel);
+    }
     if (t.detail) {
       // a cornice proud of the wall gives every tier a lip that catches the light
       flat.extrude(base, grown(outline, 1.035), h1 - 1.1, h1 + 0.5, BODY.steel, { capTop: false });
@@ -559,7 +568,7 @@ export function buildSkyBridges(city: City): void {
         flat.extrude(along, roundRect(2.3, 2.1, 0.8, 2), end, end + 1.6, BODY.steel, { capBottom: true, grade: [1, 1] });
       // a ribbon of lit windows down each side, and a keel light
       for (const side of [-1.75, 1.75])
-        flat.box(along, side - 0.08, side + 0.08, 1.8, length - 1.8, -0.1, 0.55, [1.5, 1.25, 0.75], { neon: true });
+        flat.box(along, side - 0.08, side + 0.08, 1.8, length - 1.8, -0.1, 0.55, [1.05, 0.85, 0.5], { neon: true });
       flat.box(along, -0.25, 0.25, 1.8, length - 1.8, -1.62, -1.45, accent, { neon: true });
       used.add(i);
       used.add(j);

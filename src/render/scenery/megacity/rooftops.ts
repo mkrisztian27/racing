@@ -101,7 +101,7 @@ export function shuttle(city: City, b: Basis, scale = 1): void {
 export function landingPad(city: City, b: Basis, radius: number): void {
   const { flat, rng } = city;
   const color = NEON_LIST[rng.int(3)]!;
-  const sides = city.quality === 'low' ? 8 : 14;
+  const sides = city.quality === 'low' ? 8 : city.quality === 'high' ? 18 : 14;
   flat.lathe(
     b,
     [
@@ -127,7 +127,7 @@ export function garden(city: City, b: Basis, radius: number): void {
   const { flat, rng } = city;
   const sides = city.quality === 'low' ? 6 : 10;
   flat.extrude(b, polygon(radius, sides), 0, 0.6, BODY.steel);
-  const bushes = city.quality === 'low' ? 3 : 6;
+  const bushes = city.quality === 'low' ? 3 : city.quality === 'high' ? 9 : 6;
   for (let k = 0; k < bushes; k++) {
     const a = (k / bushes) * Math.PI * 2 + rng.next();
     const r = radius * rng.range(0.25, 0.62);
@@ -138,7 +138,7 @@ export function garden(city: City, b: Basis, radius: number): void {
     });
   }
   // ribs: half hoops of light meeting over the middle
-  const ribs = city.quality === 'low' ? 2 : 3;
+  const ribs = city.quality === 'low' ? 2 : city.quality === 'high' ? 4 : 3;
   for (let k = 0; k < ribs; k++) {
     const rib = turned(moved(b, 0, 0.6, 0), (k / ribs) * Math.PI);
     const standing: Basis = { o: rib.o, r: rib.r, u: rib.f, f: rib.u };
@@ -156,7 +156,7 @@ export function roofProps(city: City, top: Basis, hx: number, hz: number, above:
   const edge = NEON_LIST[rng.weighted([3, 3, 2])]!;
   flat.box(top, -hx, hx, 0, 0.5, -hz, -hz + 0.4, edge, { neon: true, skipBottom: true });
   flat.box(top, -hx, hx, 0, 0.5, hz - 0.4, hz, edge, { neon: true, skipBottom: true });
-  const count = Math.round((1 + rng.int(3)) * (0.5 + 0.5 * city.density));
+  const count = Math.round((1 + rng.int(3)) * (0.5 + 0.5 * city.density)) + (city.quality === 'high' ? 2 : 0);
   const big = hx > 8 && hz > 8;
   if (big && rng.chance(0.3)) {
     landingPad(city, top, Math.min(hx, hz) * 0.6);

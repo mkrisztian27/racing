@@ -137,13 +137,13 @@ export function grandstand(city: City, p: Place, side: -1 | 1, length: number): 
       k % 2 === 0 ? BODY.steel : BODY.roof,
       { skipBottom: true },
     );
-    const spacing = 1.1 / (0.45 + 0.55 * city.density);
+    const spacing = 0.85 / (0.45 + 0.55 * city.density);
     for (let a = -half + 0.8; a < half - 0.8; a += spacing) {
       if (rng.chance(0.2)) continue;
       const q = at(
         b,
         side * (front + (k + 0.5) * depth + rng.range(-0.5, 0.5)),
-        0.9 + (k + 1) * rise + rng.range(0.5, 1.1),
+        0.9 + (k + 1) * rise + rng.range(0.42, 0.7),
         a + rng.range(-0.3, 0.3),
       );
       const c = CROWD[rng.int(CROWD.length)]!;

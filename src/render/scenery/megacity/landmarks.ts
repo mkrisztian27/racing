@@ -66,7 +66,7 @@ function needle(city: City, p: V3): void {
   const b = uprightBasis([p[0], city.floorY, p[2]], [0, 0, -1]);
   const foot = p[1] - city.floorY;
   const H = foot + 175;
-  const sides = city.quality === 'low' ? 10 : 16;
+  const sides = city.quality === 'low' ? 10 : city.quality === 'high' ? 24 : 16;
   flat.lathe(
     b,
     [
@@ -151,7 +151,7 @@ function ringTower(city: City, p: V3, toward: V3): void {
     flat.extrude(moved(b, side * 13, H, 0), roundRect(3.2, 4.2, 1.2, 1), 0, R * 0.55, BODY.steel, { taper: 0.6 });
   // the ring stands on edge, facing the way the tower faces
   const edge: Basis = { o: at(b, 0, ringY, 0), r: b.r, u: b.f, f: b.u };
-  const segments = city.quality === 'low' ? 20 : 36;
+  const segments = city.quality === 'low' ? 20 : city.quality === 'high' ? 56 : 36;
   flat.torus(edge, R, 3.6, 0, segments, city.quality === 'low' ? 5 : 8, BODY.light);
   flat.withAux([0.3, 3, 0], () => flat.torus(edge, R - 3.9, 0.55, 0, segments, 4, NEON.magenta, true));
   flat.torus(edge, R + 3.9, 0.4, 0, segments, 3, NEON.cyan, true);
@@ -171,7 +171,7 @@ function discStack(city: City, p: V3): void {
   const { flat, rng } = city;
   const b = uprightBasis([p[0], city.floorY, p[2]], [0, 0, -1]);
   const foot = p[1] - city.floorY;
-  const sides = city.quality === 'low' ? 10 : 18;
+  const sides = city.quality === 'low' ? 10 : city.quality === 'high' ? 26 : 18;
   const aux: V3 = [rng.next(), 0.8, 1];
   ringWalls(city, b, 9, 9, 0, foot + 112, sides, [0.9, 1.05, 1.3], aux);
   const discs = 7;

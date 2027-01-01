@@ -135,7 +135,7 @@ export function lampMasts(city: City): void {
 export function roadsideDecks(city: City): void {
   const { track, flat, rng } = city;
   const places = scatterAlongRoad(track, rng, {
-    spacing: 64 / (0.5 + 0.5 * city.density),
+    spacing: (city.quality === 'high' ? 46 : 64) / (0.5 + 0.5 * city.density),
     minOffset: 2.4,
     maxOffset: 2.4,
     margin: 2,
@@ -181,7 +181,7 @@ export function roadsideDecks(city: City): void {
       flat.extrude(booth, roundRect(1.7, 1.9, 0.45, 1), 0, 2.7, BODY.steel, { grade: [0.6, 1.05] });
       flat.extrude(moved(booth, 0, 2.7, 0), roundRect(2.5, 2.7, 0.5, 1), 0, 0.9, scaled(tint, 0.42), { taper: 0.6 });
       flat.box(booth, -out * 1.72, -out * 1.9, 1.0, 1.25, -1.6, 1.6, tint, { neon: true });
-      flat.box(booth, -out * 1.7, -out * 1.78, 1.4, 2.4, -1.3, 1.3, [1.5, 1.2, 0.7], { neon: true });
+      flat.box(booth, -out * 1.7, -out * 1.78, 1.4, 2.4, -1.3, 1.3, [0.95, 0.72, 0.4], { neon: true });
       glyphLine(city, turned(moved(booth, 0, 4.3, 0), (-out * Math.PI) / 2), 3.6, 1.3, 3, NEON.white, 300 + n, 2);
       const machine = moved(deck, out * 2.2, 0, 2.2);
       flat.extrude(machine, roundRect(0.6, 0.75, 0.2, 1), 0, 2.1, BODY.light);
@@ -206,7 +206,7 @@ export function roadsideDecks(city: City): void {
       flat.extrude(row, roundRect(1.5, 6.2, 0.5, 1), 0, 3.3, BODY.steel, { grade: [0.6, 1.05] });
       for (let k = -1; k <= 1; k++) {
         const c = NEON_LIST[(k + 1 + n) % 3]!;
-        flat.box(row, -out * 1.5, -out * 1.58, 0.5, 2.1, k * 3.9 - 1.4, k * 3.9 + 1.4, [1.5, 1.25, 0.75], { neon: true });
+        flat.box(row, -out * 1.5, -out * 1.58, 0.5, 2.1, k * 3.9 - 1.4, k * 3.9 + 1.4, [0.95, 0.74, 0.42], { neon: true });
         flat.extrude(
           { o: at(row, -out * 1.5, 2.3, k * 3.9), r: row.f, u: scaled(row.r, -out), f: row.u },
           roundRect(1.7, 0.3, 0.12, 1),
