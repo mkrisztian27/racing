@@ -116,9 +116,12 @@
 
 /* See the end of hud-parts.css: older Chromium lays the outline over the letters. */
 @supports not (color: light-dark(red, blue)) {
-  .nd-hud-place,
-  .nd-hud-place-t {
+  .nd-hud-place {
     -webkit-text-stroke-width: 2px;
+  }
+  .nd-hud-place-s,
+  .nd-hud-place-t {
+    -webkit-text-stroke-width: 1px;
   }
 }
 
