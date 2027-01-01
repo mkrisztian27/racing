@@ -191,8 +191,8 @@ export const RACE = {
    * Long enough for the slowest first-timer, who still gains ground every half-minute.
    */
   abandonTime: 90,
-  /** New ground is counted in steps of this many metres (a kart rocking on the spot gains none). */
-  groundStep: 2,
+  /** New ground is counted in steps of this many metres (a parked kart nudged along by the others gains none). */
+  groundStep: 8,
   /**
    * A remote kart whose snapshots say "finished" for this long without its finish event having
    * arrived (lost in a reconnect) is counted as finished anyway.
