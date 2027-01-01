@@ -21,7 +21,7 @@ import { createThemeSky, type ThemeSky } from '../sky';
 import { buildCircuit, sampleCircuit, type Circuit, type P3 } from './circuit';
 import { buildDeck, buildStation } from './deck';
 import { idleKart, type MenuEntry } from './idle';
-import { aimAt, beamLevel, distanceFor, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, roadLevel, rowSpan, scenicFraming, slotPosition, standFor, type Aim, type Framing, type FreeRect, type Stand } from './layout';
+import { aimAt, beamLevel, distanceFor, HERO_MIN_ROOM, heroFraming, KART_CENTRE_Y, KART_HEIGHT, lobbyFraming, MAX_RACERS, roadLevel, rowSpan, scenicFraming, slotPosition, slotRoom, standFor, type Aim, type Framing, type FreeRect, type Stand } from './layout';
 import { createDeckLights, type DeckLights } from './lights';
 import { createPads, type Pads } from './pads';
 import { createPlanet, type Planet } from './planet';
@@ -85,6 +85,11 @@ export function setMenuRoom(next: MenuRoom | null): void {
   room = { screen: next?.screen, free };
   roomVersion++;
 }
+
+/** The box a screen keeps empty for the racer (see src/ui/screens/home.ts). */
+const SLOT_SELECTOR = '[data-nd-hero-slot]';
+/** Seconds between two looks at it: a screen that comes or goes, a card that grows, a phone that turns. */
+const SLOT_EVERY = 0.5;
 
 interface Seat {
   visual: KartVisual | null;
@@ -154,6 +159,10 @@ export class MenuStage {
   private tall = KART_HEIGHT;
   private framedRoom = -1;
   private framedTall = 0;
+  /** What the screen on show keeps free for the hero, and the time until the next look at it. */
+  private slotFree: FreeRect | null = null;
+  private slotWait = 0;
+  private framedSlot: FreeRect | null = null;
   private readonly geometries: BufferGeometry[] = [];
   private readonly circuit: Circuit;
   private readonly seats: Seat[] = [];
@@ -412,14 +421,17 @@ export class MenuStage {
     this.renderer.getSize(this.size);
     const width = this.size.x > 0 ? this.size.x : 1;
     const height = this.size.y > 0 ? this.size.y : 1;
+    this.slotWait -= dt;
+    if (this.slotWait <= 0 || !this.framing || width !== this.framedWidth || height !== this.framedHeight) this.lookForSlot();
     // the framing only changes with the window or the line-up: nothing is worked out (or allocated) per frame
-    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount || roomVersion !== this.framedRoom || this.tall !== this.framedTall) {
+    if (!this.framing || width !== this.framedWidth || height !== this.framedHeight || this.count !== this.framedCount || roomVersion !== this.framedRoom || this.tall !== this.framedTall || this.slotFree !== this.framedSlot) {
       this.framing = this.reframe(width, height);
       this.framedWidth = width;
       this.framedHeight = height;
       this.framedCount = this.count;
       this.framedRoom = roomVersion;
       this.framedTall = this.tall;
+      this.framedSlot = this.slotFree;
     }
     const framing = this.framing;
     const distance = distanceFor(framing);
@@ -455,6 +467,13 @@ export class MenuStage {
     camera.rotation.set(this.aim.pitch, this.aim.yaw + STAGE_YAW, 0, 'YXZ');
   }
 
+  /** Measures the room the screen on show keeps for the hero. Twice a second, not per frame: it asks the page for its layout. */
+  private lookForSlot(): void {
+    this.slotWait = SLOT_EVERY;
+    const slot = typeof document === 'undefined' ? null : document.querySelector(SLOT_SELECTOR);
+    this.slotFree = slot ? slotRoom(slot.getBoundingClientRect(), this.renderer.domElement.getBoundingClientRect(), this.slotFree) : null;
+  }
+
   /**
    * Decides how this line-up is shown on this screen: the hero in the room the home screen leaves,
    * a row with name tags in the room the lobby leaves, or nobody where there is no room. Runs when
@@ -462,8 +481,9 @@ export class MenuStage {
    */
   private reframe(width: number, height: number): Framing {
     this.lobby = room.screen ? room.screen === 'lobby' : this.count > 1;
-    const free = room.free ?? null;
-    const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : heroFraming(width, height, this.tall, free);
+    const free = room.free ?? (this.lobby ? null : this.slotFree);
+    const cramped = free !== null && free.bottom - free.top < HERO_MIN_ROOM;
+    const framing = this.lobby ? lobbyFraming(width, height, this.rowWidth, this.tall, free) : cramped ? null : heroFraming(width, height, this.tall, free);
     this.hidden = framing === null || this.count === 0;
     for (let i = 0; i < MAX_RACERS; i++) {
       const visual = (this.seats[i] as Seat).visual;

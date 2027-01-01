@@ -4,12 +4,11 @@
  *
  * The menus lie on top of the picture, so the racers go where the menus leave room (measured on
  * pictures of the real screens):
- *   - home, two columns (laptops; phones held sideways): title and buttons left, the racer card
- *     right. Free: a band along the top and the strip under the card. The hero stands under the
- *     card, bottom right.
- *   - home, one narrow column (a phone held upright): the menu covers nearly everything. The hero
- *     stands at the very top, behind and above the title.
- *   - home, one column on a wide window (960 x 540): the hero stands beside the column.
+ *   - home: the screen keeps an empty box for the hero and the stage measures it (slotRoom). Two
+ *     columns (laptops; phones held sideways): under the racer card, bottom right. One column
+ *     (phones and tablets held upright): between the title and the card.
+ *   - setup and join, and a lobby with one racer in it: no box; the hero stands where the older
+ *     home screen left room (the numbers in heroFraming).
  *   - lobby: one panel over the middle of the screen. The racers line up along the bottom edge.
  * Stage space: +Y up, the line-up along X at z = 0 facing +Z, the deck stretching away to -Z.
  */
@@ -45,7 +44,7 @@ export interface Framing {
 
 /** True where the home screen shows two columns (see src/ui/styles/home.css). */
 export function twoColumns(width: number, height: number): boolean {
-  return height <= 480 || (width >= 900 && height >= 600);
+  return width >= 900 || (width >= 560 && height <= 699) || (width >= 480 && height <= 480);
 }
 
 /** A part of the screen the menus leave free, in CSS pixels from the top left corner. */
@@ -54,6 +53,38 @@ export interface FreeRect {
   top: number;
   right: number;
   bottom: number;
+}
+
+/** A hero in a room lower than this would be a toy: the menus have the screen to themselves (split screens, the smallest phones). */
+export const HERO_MIN_ROOM = 48;
+
+/** A box as getBoundingClientRect() gives it. */
+type Box = Readonly<FreeRect>;
+
+/** An edge further off than this many pixels is a new room; less is rounding or the screen's little slide as it appears. */
+const ROOM_STEP = 1.5;
+
+/**
+ * The room a menu screen marks for the racer (its box `slot`, the canvas' box `canvas`, both in the
+ * page's coordinates) as a free rectangle on the canvas. `before` itself when nothing moved; null
+ * when the box has no size: its screen is not on show.
+ */
+export function slotRoom(slot: Box, canvas: Box, before: FreeRect | null): FreeRect | null {
+  const left = slot.left - canvas.left;
+  const top = slot.top - canvas.top;
+  const right = slot.right - canvas.left;
+  const bottom = slot.bottom - canvas.top;
+  if (!(right - left >= 1 && bottom - top >= 1)) return null;
+  if (
+    before &&
+    Math.abs(left - before.left) < ROOM_STEP &&
+    Math.abs(top - before.top) < ROOM_STEP &&
+    Math.abs(right - before.right) < ROOM_STEP &&
+    Math.abs(bottom - before.bottom) < ROOM_STEP
+  ) {
+    return before;
+  }
+  return { left, top, right, bottom };
 }
 
 /** Metres the hero's ring of light reaches below the kart on the screen (the camera looks down a little). */
@@ -78,17 +109,22 @@ function fitHero(w: number, h: number, room: FreeRect, tall: number, fov: number
 /**
  * The home screen: one hero, `tall` metres from the deck to the top of its pilot (horns and
  * antennae included). `width` and `height` are the window's CSS pixels. `free` is the room the
- * menus leave for the hero when the menus say so; without it the room is what the home screen's
- * style sheet leaves today (src/ui/styles/home.css, measured on pictures).
+ * menus leave for the hero when the menus say so or the screen marks it (slotRoom); without it the
+ * hero stands in a room assumed for the size of the window.
  */
 export function heroFraming(width: number, height: number, tall = KART_HEIGHT, free: FreeRect | null = null): Framing {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
-  if (free) return fitHero(w, h, free, tall, w < h ? 44 : 38);
+  if (free) {
+    // (in the upper half the camera stands low: the ring is a thin line under the kart)
+    const high = free.top + free.bottom < h;
+    // the small pilots are not blown up to the tall ones' size: big racers look big
+    return fitHero(w, h, free, Math.max(tall, 1.7), w < h ? 44 : 38, 4, 4, high ? 0.22 : HERO_DROP);
+  }
   // Without a measured room every pilot is framed as if it were at least this tall: the deck and
   // the gantry keep their place on the screen when the player tries one pilot after another.
   const fit = Math.max(tall, 1.85);
-  if (twoColumns(w, h)) {
+  if (h <= 480 || (w >= 900 && h >= 600)) {
     // Sideways phones: only the strip under the racer card is free, 18 % of the height.
     if (h <= 480) return fitHero(w, h, { left: w * 0.52, top: h * 0.818, right: w, bottom: h }, fit, 38, 3, 3, 0.14);
     // Laptops: the card is 316 px tall and centred; the hero stands under it.

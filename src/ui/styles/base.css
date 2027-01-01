@@ -73,7 +73,7 @@
 
 .nd-screen {
   /* A light veil: the scene behind stays visible, text on it stays readable. */
-  background: radial-gradient(ellipse at 50% 40%, rgba(7, 10, 26, 0.12), rgba(7, 10, 26, 0.58));
+  background: radial-gradient(ellipse at 50% 40%, rgba(7, 10, 26, 0.1), rgba(7, 10, 26, 0.36));
   animation: nd-rise 220ms ease-out;
 }
 
