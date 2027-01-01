@@ -211,6 +211,9 @@
   .nd-upgrade__icon {
     display: none;
   }
+  .nd-upgrade--plate .nd-upgrade__blurb {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* Picking order. Upright phones get a strip of faces; wider screens a list with names and picks. */
