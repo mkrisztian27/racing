@@ -198,6 +198,7 @@ export function createApp(deps: AppDeps): App {
       const state = store.get();
       // A solo race waits for the player; a multiplayer race cannot.
       if (hidden && state.mode === 'solo' && state.screen === 'race' && state.overlay === 'none') actions.setOverlay('pause');
+      if (!hidden) shell.race?.pageShown();
     },
     backgroundTickMs() {
       const s = shell.session;

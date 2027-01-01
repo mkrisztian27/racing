@@ -78,6 +78,8 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
       if (!s || s.role === 'guest' || (screen !== 'setup' && screen !== 'lobby')) return;
       audio.unlock();
       shell.sound('start');
+      // Start means go: a card left open over the menu (how to play, settings) must not sit on the race.
+      store.update({ overlay: 'none' });
       s.startRace();
     },
     advance() {

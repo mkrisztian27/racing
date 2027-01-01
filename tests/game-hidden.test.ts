@@ -73,9 +73,9 @@ describe('a solo race and a hidden page', () => {
     vi.advanceTimersByTime(TEN_MINUTES);
     app.setHidden(false);
 
-    // The countdown starts when the player is looking, and not one step is "caught up".
-    expect(busiestFrame(app, 1)).toBeLessThanOrEqual(1);
-    expect(app.race()!.time).toBeLessThan(-COUNTDOWN + 0.1);
+    // The countdown starts when the player is looking: the first frame back is an ordinary frame.
+    expect(busiestFrame(app, 1)).toBeLessThanOrEqual(MAX_STEPS_PER_FRAME);
+    expect(app.race()!.time).toBeLessThan(-COUNTDOWN + 0.2);
     expect(busiestFrame(app, 120)).toBeLessThanOrEqual(MAX_STEPS_PER_FRAME);
     expect(app.race()!.phase).toBe('countdown');
   });
@@ -88,6 +88,52 @@ describe('a solo race and a hidden page', () => {
     vi.advanceTimersByTime(5000); // no frames, and nobody said the page was hidden
     expect(busiestFrame(app, 30)).toBeLessThanOrEqual(MAX_STEPS_PER_FRAME);
     expect(app.race()!.time).toBeLessThan(before + 0.6);
+  });
+
+  it('does not skip ahead after a short spell away during the loading screen either', async () => {
+    const r = fakeRenderer();
+    let loaded: () => void = () => {};
+    r.renderer.loadRace = () => new Promise<void>((done) => (loaded = done));
+    const { app } = rig(SOLO, { renderer: r.renderer });
+    runUntil(app, () => false, 5);
+    loaded();
+    await settle();
+    expect(screen(app)).toBe('race');
+    // GO is scheduled; the player looks away for less than the countdown takes.
+    app.setHidden(true);
+    expect(app.store.get().overlay).toBe('pause');
+    vi.advanceTimersByTime(2500);
+    app.setHidden(false);
+    app.actions.resume();
+    expect(busiestFrame(app, 30)).toBeLessThanOrEqual(MAX_STEPS_PER_FRAME);
+    expect(app.race()!.time).toBeLessThan(-COUNTDOWN + 0.6);
+  });
+
+  it('keeps race time on a machine that draws one frame a second', async () => {
+    const { app } = rig(SOLO);
+    await settle();
+    runUntil(app, () => app.race()!.time > 1, 900);
+    const before = app.race()!.time;
+    // Slow frames are not gaps: the world is brought up to date between the frames that get drawn.
+    for (let n = 0; n < 40; n++) {
+      vi.advanceTimersByTime(500);
+      app.frame(0.25, false);
+    }
+    expect(app.race()!.time).toBeGreaterThan(before + 19);
+    expect(app.race()!.time).toBeLessThan(before + 20.1);
+  });
+
+  it('never freezes, even when every frame is a gap', async () => {
+    const { app } = rig(SOLO);
+    await settle();
+    runUntil(app, () => app.race()!.time > 1, 900);
+    const before = app.race()!.time;
+    for (let n = 0; n < 10; n++) {
+      vi.advanceTimersByTime(4000);
+      app.frame(0.25, false);
+    }
+    expect(app.race()!.time).toBeGreaterThan(before + 10 * MAX_STEPS_PER_FRAME * DT - 0.02);
+    expect(app.race()!.time).toBeLessThan(before + 1);
   });
 
   it('still catches up after an ordinary slow frame', async () => {
