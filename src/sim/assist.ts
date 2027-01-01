@@ -21,10 +21,12 @@
  *    on the road the pedal is eased and the brake comes on — except on the run-up to a jump, which
  *    must be taken at speed.
  *  - During a drift only open edges count, and only the second (last-moment) ceiling; a drift that
- *    is carrying the kart over an edge is let go.
+ *    is carrying the kart over an edge is let go, and no new one starts until the edge is clear.
  *  - A side where another road joins (a shortcut entrance or exit) is left alone: the player picks.
  *  - A wall correction that would push the kart into a pillar, a sweeper or an erupting vent just
  *    ahead is dropped (gates need no care: the help never steers a kart across the middle).
+ *  - A kart that faces backwards gets no help at all: turning round always means steering at a wall
+ *    or an edge first.
  */
 import { geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { copyInput, type InputState } from '@/core/input';
@@ -99,9 +101,9 @@ function sampleIndex(rb: RibbonRuntime, s: number): number {
   return i;
 }
 
-/** Distance along the ribbon from `from` to `to` in the direction `dir` (+1 with the track). */
-function aheadOf(rb: RibbonRuntime, from: number, to: number, dir: number): number {
-  let a = (to - from) * dir;
+/** Distance along the ribbon from `from` to `to`, the short way round (negative: behind). */
+function aheadOf(rb: RibbonRuntime, from: number, to: number): number {
+  let a = to - from;
   if (rb.closed) {
     a %= rb.length;
     if (a < -rb.length / 2) a += rb.length;
@@ -111,9 +113,9 @@ function aheadOf(rb: RibbonRuntime, from: number, to: number, dir: number): numb
 }
 
 /** True when a jump (a launch span or a gap) begins within `reach` metres ahead, or the kart is on one. */
-function jumpAhead(rb: RibbonRuntime, s: number, dir: number, reach: number): boolean {
+function jumpAhead(rb: RibbonRuntime, s: number, reach: number): boolean {
   for (let a = 0; a <= reach; a += rb.step) {
-    if ((rb.surface[sampleIndex(rb, s + a * dir)]! & (SURF_GAP | SURF_LAUNCH)) !== 0) return true;
+    if ((rb.surface[sampleIndex(rb, s + a)]! & (SURF_GAP | SURF_LAUNCH)) !== 0) return true;
   }
   return false;
 }
@@ -129,7 +131,6 @@ function hazardInside(
   rb: RibbonRuntime,
   k: KartState,
   side: number,
-  dir: number,
   v: number,
   u: number,
 ): boolean {
@@ -139,7 +140,7 @@ function hazardInside(
   for (let i = 0; i < features.length; i++) {
     const f = features[i]!;
     if (f.ribbon !== k.at.ribbon || f.type === 'boostPad' || f.type === 'gate') continue;
-    const ahead = aheadOf(rb, k.at.s, f.s, dir);
+    const ahead = aheadOf(rb, k.at.s, f.s);
     const body = f.radius + KART.radius;
     if (ahead < -body || ahead > reach + body) continue;
     const after = Math.max(0, ahead) / v;
@@ -252,8 +253,8 @@ export function helpSteer(world: IWorld, kartId: number, input: InputState, out:
   const hd = k.fwd.x * rx + k.fwd.y * ry + k.fwd.z * rz;
   const v = Math.sqrt(vs * vs + vd * vd);
   if (v < ASSIST.minSpeed) return out;
-  // Driving the wrong way round, a right turn moves the kart to the road's left.
-  const dir = hs >= 0 ? 1 : -1;
+  // A kart that faces backwards must be free to turn round: held parallel to the walls it never could.
+  if (hs < 0) return out;
 
   const reach = vs * ASSIST.look;
   const i1 = sampleIndex(rb, k.at.s + reach * 0.5);
@@ -309,14 +310,11 @@ export function helpSteer(world: IWorld, kartId: number, input: InputState, out:
   if (ceilWallSide === 0 && ceilOpenSide === 0) return out;
 
   // Steering as the road sees it: positive moves the kart to the road's right.
-  const asked = Math.max(-1, Math.min(1, steer)) * dir;
+  const asked = Math.max(-1, Math.min(1, steer));
   let use = asked;
   if (ceilWallSide !== 0) {
     const toward = use * ceilWallSide;
-    if (
-      toward > ceilWall &&
-      !hazardInside(world, track, rb, k, ceilWallSide, dir, v, ceilWallSide * across)
-    ) {
+    if (toward > ceilWall && !hazardInside(world, track, rb, k, ceilWallSide, v, ceilWallSide * across)) {
       use = (toward + (ceilWall - toward) * ASSIST.wallBlend) * ceilWallSide;
     }
   }
@@ -324,10 +322,12 @@ export function helpSteer(world: IWorld, kartId: number, input: InputState, out:
     const toward = use * ceilOpenSide;
     if (toward > ceilOpen) use = ceilOpen * ceilOpenSide;
   }
-  if (use !== asked) out.steer = use * dir;
+  if (use !== asked) out.steer = use;
 
-  if (dropDrift) out.drift = false;
-  if (slow > 0 && !jumpAhead(rb, k.at.s, dir, Math.max(v * ASSIST.jumpLook, ASSIST.jumpRoom))) {
+  // With the button still held the sim would take the next tick for a new press: no new drift while an
+  // open edge is being kept clear of, nor toward the other side than the player steers.
+  if (dropDrift || (!drifting && (ceilOpenSide !== 0 || use * asked < 0))) out.drift = false;
+  if (slow > 0 && !jumpAhead(rb, k.at.s, Math.max(v * ASSIST.jumpLook, ASSIST.jumpRoom))) {
     const x = Math.min(1, slow);
     out.throttle = Math.min(out.throttle, 1 - x);
     out.brake = Math.max(out.brake, x);
