@@ -7,6 +7,14 @@ import type { World } from './world';
 
 interface RaceScratch {
   mainS?: number;
+  /** The ribbon the kart was on at the last tick. */
+  ribbon?: number;
+  /**
+   * Lap distance the kart's progress still owes (+) or is ahead by (−) after changing ribbon: the
+   * two roads of a junction do not measure a kart off their centre lines quite alike, and the
+   * difference is paid over the next few metres instead of in one step.
+   */
+  slack?: number;
   /** Seconds spent pointing the wrong way. */
   wrongT?: number;
   /** Seconds until the next look for a safe place. */
@@ -83,6 +91,32 @@ export function setBackSafePlace(world: World, k: KartState, metres: number): vo
   }
 }
 
+/**
+ * Moves a kart's last safe place beyond the pillar or gate it stands in front of (or a short way
+ * on, if there is none): for a kart that has been rescued here once already and is stuck again.
+ */
+export function setSafePlacePast(world: World, k: KartState): void {
+  const track = world.track;
+  const rb = track.ribbons[k.at.ribbon];
+  if (!rb || !Number.isFinite(k.at.s + k.at.d)) return;
+  let on: number = KART.stuckPast;
+  for (const f of track.features) {
+    if (f.ribbon !== k.at.ribbon || (f.type !== 'pillar' && f.type !== 'gate')) continue;
+    const ahead = rb.closed ? wrapDelta(f.s - k.at.s, rb.length) : f.s - k.at.s;
+    if (ahead > -KART.stuckPast && ahead < 2 * KART.stuckRunUp) on = Math.max(on, ahead + KART.stuckPast);
+  }
+  for (let more = 0; more <= 2 * RACE.safeRunUp; more += RACE.safeLookStep) {
+    const s = rb.closed ? wrap(k.at.s + on + more, rb.length) : clamp(k.at.s + on + more, 0, rb.length);
+    if (canSetDown(world, k.at.ribbon, s)) {
+      k.lastSafe.ribbon = k.at.ribbon;
+      k.lastSafe.s = s;
+      k.lastSafe.d = k.at.d;
+      k.lastSafe.h = 0;
+      return;
+    }
+  }
+}
+
 function finish(world: World, k: KartState, time: number): void {
   k.finished = true;
   k.finishTime = time;
@@ -115,15 +149,33 @@ export function stepRace(world: World, dt: number): void {
       // carries on from where it is: a rescue spot that is not the starting grid, and no stale
       // lap position to measure its next metres from.
       memo.mainS = undefined;
+      memo.ribbon = undefined;
+      memo.slack = 0;
       rememberSafePlace(world, k, memo, dt);
       continue;
     }
     const ms = world.track.mainS(k.at.ribbon, k.at.s);
     if (memo.mainS !== undefined) {
-      const delta = wrapDelta(ms - memo.mainS, L);
-      if (Math.abs(delta) < L / 4) k.progress += delta;
+      let delta = wrapDelta(ms - memo.mainS, L);
+      if (Math.abs(delta) < L / 4) {
+        let slack = memo.slack ?? 0;
+        if (memo.ribbon !== undefined && memo.ribbon !== k.at.ribbon && k.respawnT <= 0 && k.warpT <= 0) {
+          // Changed road at a junction: count what was driven this tick, and settle the rest later.
+          const driven = clamp(k.speed * dt, -2, 2);
+          slack += delta - driven;
+          delta = driven;
+        }
+        if (slack !== 0) {
+          const pay = Math.sign(slack) * Math.min(Math.abs(slack), 0.5 * Math.abs(delta));
+          delta += pay;
+          slack -= pay;
+        }
+        memo.slack = slack;
+        k.progress += delta;
+      }
     }
     memo.mainS = ms;
+    memo.ribbon = k.at.ribbon;
     if (k.progress > k.maxProgress) k.maxProgress = k.progress;
     watchWrongWay(world, k, memo, dt);
     rememberSafePlace(world, k, memo, dt);

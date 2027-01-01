@@ -3,11 +3,11 @@
  * move → edges → ground. The pieces live next door: drive.ts (steering, grip, drift, speed),
  * surface.ts (walls, floor, landing) and special.ts (grid, rescue, warp, start, slipstream).
  */
-import { addScaled, clamp, copy, damp, dot, normalize } from '@/core/math';
+import { addScaled, clamp, copy, damp, distanceSq, dot, normalize, wrapDelta } from '@/core/math';
 import type { KartState } from '@/core/sim';
 import { makeFrame, SURF_LAUNCH, SURF_ROUGH } from '@/core/track';
 import { rescueKart } from '../actions';
-import { setBackSafePlace } from '../race';
+import { setBackSafePlace, setSafePlacePast } from '../race';
 import { KART } from '../tuning';
 import type { World } from '../world';
 import { driveAirborne, driveGrounded, updateDrift } from './drive';
@@ -57,22 +57,39 @@ function tickTimers(k: KartState, m: KartMemo, dt: number): void {
   m.wallCd = tick(m.wallCd, dt);
   m.wallT = tick(m.wallT, dt);
   m.bumpCd = tick(m.bumpCd, dt);
+  m.shoveT = tick(m.shoveT, dt);
 }
 
-/** Rescues a kart that is going nowhere although its driver is trying. */
+/**
+ * Rescues a kart that is going nowhere although its driver is trying: pedal down for stuckTime
+ * without getting stuckMove metres from where it was. (Distance covered, not speed: a kart sliding
+ * along a barrier is on its way, one bouncing on the spot is not.)
+ */
 function watchStuck(world: World, k: KartState, m: KartMemo, dt: number): void {
   const trying = k.input.throttle > 0.5 && k.input.brake < 0.1 && k.spinT <= 0 && k.stallT <= 0;
-  if (world.phase === 'racing' && trying && Math.abs(k.speed) < KART.stuckSpeed) {
-    m.stuckT += dt;
-    if (m.stuckT >= KART.stuckTime) {
-      m.stuckT = 0;
-      // The last safe place is the spot where it is stuck: set it down a run-up back instead.
-      if (k.respawnT <= 0) setBackSafePlace(world, k, KART.stuckRunUp);
-      rescueKart(world, k);
-    }
-  } else {
+  if (world.phase !== 'racing' || !trying || k.respawnT > 0) {
     m.stuckT = 0;
+    return;
   }
+  if (m.stuckT <= 0 || distanceSq(k.pos, m.stuckFrom) > KART.stuckMove * KART.stuckMove) {
+    copy(m.stuckFrom, k.pos);
+    m.stuckT = dt;
+    return;
+  }
+  m.stuckT += dt;
+  if (m.stuckT < KART.stuckTime) return;
+  m.stuckT = 0;
+  const here = world.track.mainS(k.at.ribbon, k.at.s);
+  const again =
+    world.time - m.stuckAt < KART.stuckRepeat &&
+    Math.abs(wrapDelta(here - m.stuckS, world.track.length)) < KART.stuckNear;
+  m.stuckAt = world.time;
+  m.stuckS = here;
+  // The last safe place is the spot where it is stuck: set it down a run-up back instead. Stuck
+  // here twice running, it is not getting past by itself: the drone carries it over the obstacle.
+  if (again) setSafePlacePast(world, k);
+  else setBackSafePlace(world, k, KART.stuckRunUp);
+  rescueKart(world, k);
 }
 
 /** Advances one owned kart ('local' or 'ai') by dt seconds using k.input. */

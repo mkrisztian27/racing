@@ -80,16 +80,33 @@ export const KART = {
   respawnInvuln: 2,
   /** Height of the arc the rescue drone carries the kart along. */
   respawnLift: 3,
-  /** Under stuckSpeed for stuckTime with the throttle held → rescue. */
-  stuckSpeed: 2,
+  /** Throttle held for stuckTime without getting stuckMove metres away → rescue. */
+  stuckMove: 4,
   stuckTime: 3,
   /** A stuck kart is set down this far back from where it stood, so it arrives with speed and steering. */
   stuckRunUp: 15,
+  /**
+   * Stuck again within stuckRepeat seconds and stuckNear metres of the last time: the kart is set
+   * down beyond the obstacle (stuckPast metres after it) instead of behind it once more.
+   */
+  stuckRepeat: 10,
+  stuckNear: 25,
+  stuckPast: 8,
   /** Share of the overlap removed per tick when karts touch, bounce, and the extra shove (m/s). */
   bumpStiffness: 0.5,
   bumpBounce: 0.3,
   bumpShove: 1.5,
   bumpCooldown: 0.3,
+  /**
+   * For shoveTime after a bump made a kart faster, speed above its own cap (and above what it had
+   * before the bump) bleeds off at shoveDecay (1/s): gone within about half a second.
+   */
+  shoveTime: 0.5,
+  shoveDecay: 8,
+  /** A kart spun on the ramp of a jump does not slow below this (m/s): enough to clear every gap in the game. */
+  rampCarry: 18,
+  /** Leaving the ground faster than this is a jump wherever it happens (lip, gap or the end of the floor). */
+  jumpMinSpeed: 8,
 } as const;
 
 export const DRIFT = {

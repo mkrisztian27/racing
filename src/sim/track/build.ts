@@ -443,6 +443,8 @@ class Track implements TrackRuntime {
   private readonly fA = makeFrame();
   private readonly fB = makeFrame();
   private readonly tp = makeTrackPos();
+  /** Lap distance per sample of each branch, built on first use (see mainS). */
+  private readonly mainTables: Array<Float64Array | undefined> = [];
 
   constructor(def: TrackDef, ribbons: RibbonRuntime[]) {
     this.def = def;
@@ -656,8 +658,49 @@ class Track implements TrackRuntime {
   mainS(ribbon: number, s: number): number {
     if (ribbon === 0) return wrap(s, this.length);
     const rb = this.ribbons[ribbon] as RibbonRuntime;
-    const span = wrap(rb.mainTo - rb.mainFrom, this.length);
-    return wrap(rb.mainFrom + (clamp(s, 0, rb.length) / rb.length) * span, this.length);
+    const table = (this.mainTables[ribbon] ??= this.buildMainTable(rb));
+    const x = clamp(s, 0, rb.length) / rb.step;
+    const i = Math.min(Math.floor(x), rb.n - 1);
+    const j = Math.min(i + 1, rb.n - 1);
+    return wrap(mix(table[i]!, table[j]!, x - i), this.length);
+  }
+
+  /**
+   * Lap distance for every sample of a branch (unwrapped: it may run past the lap length).
+   * Where the branch runs alongside the main road (its two junctions, where karts change ribbon)
+   * it is the main-road distance of the point beside it, so progress does not step when a kart
+   * crosses from one to the other; in between it is spread evenly. It never runs backwards.
+   */
+  private buildMainTable(rb: RibbonRuntime): Float64Array {
+    const L = this.length;
+    const tp = makeTrackPos();
+    const p = vec3();
+    const table = new Float64Array(rb.n);
+    let startTo = 0;
+    let endFrom = rb.length;
+    for (const link of rb.links) {
+      if (link.other !== 0) continue;
+      if (link.from <= 0.05) startTo = Math.max(startTo, link.to);
+      if (link.to >= rb.length - 0.05) endFrom = Math.min(endFrom, link.from);
+    }
+    if (startTo >= endFrom) startTo = endFrom = rb.length / 2;
+    const project = (i: number, atStart: boolean): number => {
+      p.x = rb.pos[i * 3]!;
+      p.y = rb.pos[i * 3 + 1]!;
+      p.z = rb.pos[i * 3 + 2]!;
+      const hint = atStart ? rb.mainFrom : rb.mainTo;
+      const at = this.locate(0, hint, p, tp, 45).s;
+      return atStart ? rb.mainFrom + wrapDelta(at - rb.mainFrom, L) : rb.mainFrom + wrap(at - rb.mainFrom, L);
+    };
+    const a = Math.min(rb.n - 1, Math.floor(startTo / rb.step));
+    const b = Math.max(a + 1, Math.min(rb.n - 1, Math.ceil(endFrom / rb.step)));
+    for (let i = 0; i <= a; i++) table[i] = project(i, true);
+    for (let i = b; i < rb.n; i++) table[i] = project(i, false);
+    const from = table[a]!;
+    const to = Math.max(from, table[Math.min(b, rb.n - 1)]!);
+    for (let i = a + 1; i < b; i++) table[i] = from + ((to - from) * (i - a)) / (b - a);
+    for (let i = 1; i < rb.n; i++) if (table[i]! < table[i - 1]!) table[i] = table[i - 1]!;
+    return table;
   }
 }
 

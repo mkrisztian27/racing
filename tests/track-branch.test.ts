@@ -173,15 +173,42 @@ describe('shortcut branches', () => {
     }
   });
 
-  it('measures race progress along the branch between its two ends', () => {
+  it('measures race progress along the branch between its two ends, never backwards', () => {
+    // (the anchors are the author's tags; the branch really leaves and joins a few metres from them)
     let prev = track.mainS(1, 0);
-    expect(prev).toBeCloseTo(cut.mainFrom, 5);
+    expect(Math.abs(prev - cut.mainFrom)).toBeLessThan(8);
     for (let s = 2; s <= cut.length; s += 2) {
       const m = track.mainS(1, s);
-      expect(m).toBeGreaterThan(prev);
+      expect(m).toBeGreaterThanOrEqual(prev);
       prev = m;
     }
-    expect(track.mainS(1, cut.length)).toBeCloseTo(cut.mainTo, 5);
+    expect(Math.abs(track.mainS(1, cut.length) - cut.mainTo)).toBeLessThan(8);
+    expect(prev - track.mainS(1, 0)).toBeGreaterThan(cut.length);
+  });
+
+  it('gives a point in a junction the same progress on either road', () => {
+    const f = makeFrame();
+    const at = makeTrackPos();
+    const pos = vec3();
+    let checked = 0;
+    for (const link of cut.links) {
+      for (let s = link.from; s <= link.to; s += 2) {
+        track.frameAt(1, s, f);
+        pos.x = f.p.x;
+        pos.y = f.p.y;
+        pos.z = f.p.z;
+        track.locate(0, link.otherS, pos, at, 40);
+        track.frameAt(0, at.s, f);
+        // only where the branch really lies on or beside the main road
+        if (Math.abs(at.d) > f.halfWidth + 4 + 1 || Math.abs(at.h) > 2) continue;
+        let step = track.mainS(1, s) - at.s;
+        if (step > track.length / 2) step -= track.length;
+        if (step < -track.length / 2) step += track.length;
+        expect(Math.abs(step), `branch s ${s}`).toBeLessThan(0.5);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
   });
 
   it('handles a junction that straddles the start of the lap', () => {

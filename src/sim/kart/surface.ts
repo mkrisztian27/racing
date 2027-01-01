@@ -159,13 +159,14 @@ export function applyGround(
   const h = k.at.h;
   if (wasGrounded) {
     if (!floor) {
-      // Driving into a gap is a jump, whatever the lip before it did: the kart need not have
-      // lifted off the launch span first (at some speeds and lip shapes it never does).
-      if (f.surface & SURF_GAP) {
+      // Leaving the ground at speed is a jump wherever it happens: into a gap (whatever the lip
+      // before it did: at some speeds and lip shapes a kart never lifts off the launch span), off
+      // the end of the floor or over an open edge. The trick window opens all the same.
+      if (f.surface & SURF_GAP || length(k.vel) >= KART.jumpMinSpeed) {
         takeOff(world, k, m, true);
         return;
       }
-      // Ran out of road anywhere else: a fall, not a jump.
+      // Rolled off at a crawl: a fall, not a jump.
       k.grounded = false;
       k.airTime = 0;
       m.trickT = 0;

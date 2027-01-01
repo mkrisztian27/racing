@@ -253,6 +253,8 @@ export function input(partial: Partial<InputState> = {}): InputState {
 }
 
 export interface Placement {
+  /** Ribbon index: 0 (the main road) unless given. */
+  ribbon?: number;
   s: number;
   d?: number;
   /** Heading relative to the track direction, radians, positive = pointing right. */
@@ -260,13 +262,14 @@ export interface Placement {
   speed?: number;
 }
 
-/** Puts a kart on the main road at a place, pointing and moving as asked. Use after skipCountdown(). */
+/** Puts a kart on the road (the main road unless a ribbon is given) at a place, pointing and moving as asked. Use after skipCountdown(). */
 export function placeKart(world: World, kartId: number, at: Placement): KartState {
   const k = world.karts[kartId]!;
   const track = world.track;
-  const f = track.frameAt(0, at.s, frame);
-  track.toWorld(0, at.s, at.d ?? 0, 0, k.pos);
-  k.at.ribbon = 0;
+  const ribbon = at.ribbon ?? 0;
+  const f = track.frameAt(ribbon, at.s, frame);
+  track.toWorld(ribbon, at.s, at.d ?? 0, 0, k.pos);
+  k.at.ribbon = ribbon;
   k.at.s = at.s;
   k.at.d = at.d ?? 0;
   k.at.h = 0;
