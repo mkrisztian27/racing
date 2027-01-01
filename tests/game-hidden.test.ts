@@ -168,3 +168,32 @@ describe('a solo race and a hidden page', () => {
     expect(app.store.get()).toMatchObject({ screen: 'setup', overlay: 'none' });
   });
 });
+
+describe('a solo cup draft and a hidden page', () => {
+  it('keeps the pick, and the seconds that were left, for the player who comes back', async () => {
+    const { app } = rig('?laps=1&cpu=2&autopilot=1&skipintro=1&render=0&seed=7');
+    app.actions.openSolo();
+    app.actions.setRaceSettings({ mode: 'cup' });
+    app.actions.startRace();
+    await settle();
+    runUntil(app, () => screen(app) === 'results', 60 * 300);
+    app.actions.advance();
+    const draft = () => app.store.get().room!.cup!.draft!;
+    const mine = () => app.store.get().room!.cup!.entrants.find((e) => e.human)!;
+    const left = (): number => draft().deadline - app.actions.hostNow!();
+    runUntil(app, () => left() < 6000, 600);
+    const turn = draft().turn;
+    expect(draft().order[turn]).toBe(mine().id);
+
+    away(app, TEN_MINUTES);
+    runUntil(app, () => false, 40);
+    expect(draft().turn).toBe(turn);
+    expect(mine().upgrades).toEqual([]);
+    expect(left()).toBeGreaterThan(4500);
+    expect(left()).toBeLessThan(6100);
+
+    // Somebody who is there and does not pick still has a card taken for them.
+    runUntil(app, () => draft().turn > turn, 60 * 9);
+    expect(mine().upgrades).toHaveLength(1);
+  });
+});

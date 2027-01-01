@@ -2,11 +2,11 @@
  * The state the game shell's parts share (app.ts, sessions.ts, actions.ts): the store, the
  * current session and race, and the helpers that keep the presentation modules in line with them.
  */
-import type { AppState, Screen, Settings } from '@/core/app';
+import type { AppState, BestTimes, Screen, Settings } from '@/core/app';
 import type { Flags } from '@/core/flags';
 import type { NetSession, NetStatus, RaceSettings } from '@/core/net';
 import type { TrackRuntime } from '@/core/track';
-import type { TrackId } from '@/core/types';
+import type { SpeedClass, TrackId } from '@/core/types';
 import type { AudioEngine, GameRenderer, InputManager, UiHandle, UiSound } from '@/core/view';
 import {
   createGuestSession,
@@ -20,7 +20,7 @@ import { COUNTDOWN } from '@/sim/tuning';
 import { getTrackDef } from '@/tracks';
 import { menuLineup } from './flow';
 import type { RaceRunner } from './race';
-import { loadSave, sanitizeRaceSettings, storeSave, type StorageLike } from './settings';
+import { bestsBySpeed, loadSave, sanitizeRaceSettings, storeSave, type StorageLike } from './settings';
 import { createStore, type WritableStore } from './store';
 
 /** The session factories, replaceable in tests. */
@@ -94,6 +94,10 @@ export interface Shell {
   /** Race settings chosen on this device, kept for the next room it opens. */
   raceSettings: Partial<RaceSettings>;
 
+  /** The best times of one speed class; the same object until one of them changes. */
+  bestsFor(speed: SpeedClass): BestTimes;
+  /** New best times for a speed class. The caller puts them on show and calls persist(). */
+  keepBests(speed: SpeedClass, bests: BestTimes): void;
   reportProblem(text: string): void;
   /** Flashes a message; it clears itself after a few seconds (see expireToast). */
   toast(text: string): void;
@@ -141,12 +145,16 @@ export function createShell(deps: AppDeps): Shell {
   // A first visit is given a random name and pilot: store them so they are the same next time.
   storeSave(deps.storage, save);
 
+  let times = bestsBySpeed(save);
+  const noTimes: BestTimes = {};
+  const bestsFor = (speed: SpeedClass): BestTimes => times[speed] ?? noTimes;
+
   const store = createStore({
     screen: flags.room && !flags.solo ? 'join' : 'home',
     overlay: 'none',
     mode: null,
     settings: save.settings,
-    bests: save.bests,
+    bests: bestsFor(flags.speed ?? save.race?.speed ?? 'race'),
     room: null,
     myPlayerId: null,
     shareUrl: null,
@@ -190,6 +198,10 @@ export function createShell(deps: AppDeps): Shell {
       ...(flags.level ? { cpu: flags.level } : {}),
     },
 
+    bestsFor,
+    keepBests(speed, bests) {
+      times = { ...times, [speed]: bests };
+    },
     reportProblem(text) {
       if (shell.problems.length >= MAX_PROBLEMS) shell.problems.shift();
       shell.problems.push(text);
@@ -206,7 +218,13 @@ export function createShell(deps: AppDeps): Shell {
     },
     persist() {
       const state = store.get();
-      storeSave(deps.storage, { settings: state.settings, bests: state.bests, race: remembered });
+      const any = Object.values(times).some((table) => Object.keys(table).length > 0);
+      storeSave(deps.storage, {
+        settings: state.settings,
+        bests: state.bests,
+        ...(any ? { times } : {}),
+        race: remembered,
+      });
     },
     chooseRaceSettings(patch) {
       shell.raceSettings = { ...shell.raceSettings, ...patch };

@@ -219,7 +219,11 @@ export function createApp(deps: AppDeps): App {
     },
     backgroundTickMs() {
       const s = shell.session;
-      if (!s || s.role === 'solo') return 0;
+      // Getting into a room: the page may be hidden before there is a session to keep alive, and the
+      // loop asks again only on these ticks. Without them a friend who joins and switches back to
+      // the chat is silent, and is dropped and let in again every few seconds.
+      if (!s) return shell.connecting ? 250 : 0;
+      if (s.role === 'solo') return 0;
       return shell.race && !shell.race.ended ? 16 : 250;
     },
     fps: () => fpsValue,

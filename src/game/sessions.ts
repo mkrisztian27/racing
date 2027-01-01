@@ -11,11 +11,12 @@ import {
   type NetStatus,
   type RaceSettings,
 } from '@/core/net';
-import type { RaceResult, RaceSetup } from '@/core/sim';
+import type { IWorld, RaceResult, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
+import { cancellableJoin, type CancellableJoin } from './joining';
 import { RaceRunner } from './race';
 import { estimateFinishes } from './results';
 import type { SessionOptions, TakeOver } from '@/net';
@@ -47,6 +48,18 @@ function sameStatus(a: NetStatus, b: NetStatus): boolean {
   );
 }
 
+/**
+ * A kart whose player was away when the race began is set up as a computer driver's. Once that
+ * player is back in the room it is a person's again: the race waits for them like for anyone else,
+ * and the HUD and the results name them as a person. Every device does this on the same news.
+ */
+function countReturnedPlayers(world: IWorld, room: LobbyState): void {
+  for (const k of world.karts) {
+    if (k.setup.human || k.finished) continue;
+    if (room.players.some((p) => p.id === k.setup.entrant && p.connected)) k.setup.human = true;
+  }
+}
+
 const hostOf = (room: LobbyState | null): string | null => room?.players.find((p) => p.host)?.id ?? null;
 
 export const HOST_LEFT_FINDING = 'The host left. Finding a new host…';
@@ -59,6 +72,8 @@ export function createSessions(shell: Shell): Sessions {
   let calledOff = false;
   /** True while a session that was just joined hands over what was going on when it got in. */
   let adopting = false;
+  /** The join under way, if any: leaving calls it off, so that it cannot take the seat later. */
+  let joining: CancellableJoin | null = null;
 
   /**
    * Host handover: the rules for a room this device takes over, from the room as it last saw it.
@@ -93,6 +108,7 @@ export function createSessions(shell: Shell): Sessions {
       myPlayerId: s.myPlayerId,
       canControl: s.role !== 'guest',
       net: { ...s.status },
+      bests: shell.bestsFor(s.room.settings.speed),
       // Anyone in a room can pass the link on, not only the host.
       shareUrl: s.role !== 'solo' ? shareLink(deps.baseUrl, s.room.roomCode) : null,
       results: null,
@@ -123,6 +139,8 @@ export function createSessions(shell: Shell): Sessions {
     const moved = s.role !== 'solo' && hostBefore !== null && host !== undefined && host.id !== hostBefore;
     store.update({
       room,
+      // The track cards show the times of the chosen speed.
+      bests: shell.bestsFor(room.settings.speed),
       // After a handover this device may be the host now (or, as a host left behind, a guest).
       mode: s.role,
       myPlayerId: s.myPlayerId,
@@ -136,6 +154,7 @@ export function createSessions(shell: Shell): Sessions {
         shell.race !== null,
       ),
     });
+    if (shell.race && !shell.race.ended) countReturnedPlayers(shell.race.world, room);
     if (s.role === 'host') {
       // With friends in the room, the host's own address names it too: a reload or a stray Back
       // then offers the way back in (as a guest of whoever has taken the room over meanwhile).
@@ -176,6 +195,7 @@ export function createSessions(shell: Shell): Sessions {
     try {
       track = shell.trackFor(setup.trackId);
       const world = createWorld(setup, track);
+      countReturnedPlayers(world, s.room);
       controls.forEach((control, kart) => world.setControl(kart, control));
       const kart = world.karts[myKart] ? myKart : -1;
       runner = new RaceRunner(world, track, setup, kart, {
@@ -189,8 +209,12 @@ export function createSessions(shell: Shell): Sessions {
         onLocalFinish: () => shell.sync(store.get()),
         onFault: (text) => shell.reportProblem(text),
       });
-      // A best time must be the player's own, over the track's real distance.
-      runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
+      // A best time must be the player's own, over the track's real distance, in an ordinary kart.
+      runner.recordable =
+        kart >= 0 &&
+        controls[kart] === 'local' &&
+        setup.laps === track.def.laps &&
+        setup.karts[kart]!.upgrades.length === 0;
     } catch (error) {
       shell.reportProblem(`could not build the race: ${String(error)}`);
       shell.toast('That race could not be loaded.');
@@ -208,6 +232,8 @@ export function createSessions(shell: Shell): Sessions {
       () => {
         if (shell.race !== runner) return;
         runner.loaded = true;
+        // The race was over before this device had its track: the results are on screen.
+        if (runner.ended) return;
         if (runner.goAt !== null) enterRace();
         else if (s.role !== 'solo') store.update({ loadingText: 'Waiting for the other racers…' });
         s.raceLoaded(setup.raceId);
@@ -215,6 +241,7 @@ export function createSessions(shell: Shell): Sessions {
       (error: unknown) => {
         if (shell.race !== runner) return;
         shell.reportProblem(`could not draw the track: ${String(error)}`);
+        if (runner.ended) return;
         leaveRace();
         shell.toast('That race could not be loaded.');
       },
@@ -241,30 +268,35 @@ export function createSessions(shell: Shell): Sessions {
       return;
     }
     const mine = runner.myKart >= 0 ? results.find((r) => r.kart === runner.myKart) : undefined;
-    let bests = state.bests;
+    const { trackId, speed } = runner.setup;
     let newBestLap = false;
     let newBestRace = false;
+    let bestTime: number | undefined;
     if (mine && runner.recordable) {
-      ({ bests, newBestLap, newBestRace } = recordBests(bests, runner.setup.trackId, mine));
+      const update = recordBests(shell.bestsFor(speed), trackId, mine);
+      ({ newBestLap, newBestRace } = update);
+      bestTime = update.bests[trackId]?.race;
+      if (newBestLap || newBestRace) shell.keepBests(speed, update.bests);
     }
     runner.end();
     store.update({
       room,
-      bests,
+      bests: shell.bestsFor(room.settings.speed),
       screen: 'results',
       overlay: state.overlay === 'pause' ? 'none' : state.overlay,
       loadingText: null,
       results: {
-        trackId: runner.setup.trackId,
+        trackId,
         results,
         cup: room.cup,
         me: mine ? mine.entrant : '',
         newBestLap,
         newBestRace,
+        ...(bestTime !== undefined ? { bestTime } : {}),
         estimates: estimateFinishes(runner.world, results, room),
       },
     });
-    if (bests !== state.bests) shell.persist();
+    if (newBestLap || newBestRace) shell.persist();
   }
 
   function onStatus(s: NetSession, status: NetStatus): void {
@@ -326,6 +358,7 @@ export function createSessions(shell: Shell): Sessions {
     // Solo always fills the grid: "CPUs: None" chosen in a lobby is a choice about that room.
     const authority = createRoomAuthority('SOLO', { ...settings, fillCpu: true }, {
       ...shell.roomOptions(),
+      solo: true,
       ...(resume ? { resume } : {}),
     });
     const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());
@@ -383,30 +416,38 @@ export function createSessions(shell: Shell): Sessions {
   }
 
   async function connectToRoom(my: number, code: string): Promise<void> {
+    let join: CancellableJoin | null = null;
     try {
-      const transport = shell.net.createTransport(flags.transport);
-      const s = await shell.net.createGuestSession(transport, code, shell.profile(), {
+      join = cancellableJoin(shell.net.createTransport(flags.transport));
+      joining = join;
+      const s = await shell.net.createGuestSession(join.transport, code, shell.profile(), {
         ...roomSessionOptions(),
         // Until the room answers, show whether we are still connecting or waiting for the host.
         onStatus: (status) => {
           if (my === shell.attempt && shell.connecting) store.update({ net: { ...status } });
         },
       });
+      join.settled();
       if (my !== shell.attempt) {
         s.leave();
         return;
       }
       shell.connecting = false;
       shell.joinDead = false;
-      adopt(s, { screen: screenForRoom(s.room.phase, 'guest', 'join', false) });
+      adopt(s, {
+        screen: screenForRoom(s.room.phase, 'guest', 'join', false),
+        // The link to pass on is the one that worked here, not a code the host says it has.
+        shareUrl: shareLink(deps.baseUrl, code),
+      });
       // A reload of this page should come back to this room.
       try {
-        deps.setAddressRoom?.(s.room.roomCode);
+        deps.setAddressRoom?.(code);
       } catch (error) {
         shell.reportProblem(`could not set the address: ${String(error)}`);
       }
       shell.sound('join');
     } catch (error) {
+      join?.settled();
       if (my !== shell.attempt) return;
       shell.connecting = false;
       const text = connectErrorMessage(error);
@@ -431,6 +472,8 @@ export function createSessions(shell: Shell): Sessions {
   function leaveAll(): void {
     shell.attempt++;
     shell.connecting = false;
+    joining?.cancel();
+    joining = null;
     // Out of a room on purpose, or giving up on one that did not answer: it is not offered again.
     // (Backing out of the join card before trying keeps the offer: that room may well be there.)
     const wasInRoom = shell.session !== null && shell.session.role !== 'solo';
