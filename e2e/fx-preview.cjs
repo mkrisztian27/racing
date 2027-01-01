@@ -1,11 +1,12 @@
 // Effects preview check: serves the repo with Vite, opens tools/fx-preview, runs every scripted
 // scenario to a fixed time, saves a picture of each under e2e/out/ and checks the budgets
 // (draw calls and triangles with everything active, at High and at Low) and that an
-// upside-down road draws the same picture. The item bodies are also shot close up, and as
-// the player meets them from the chase camera against stand-ins for the three worlds.
+// upside-down road draws the same picture. The stage uses the game's own kart models and item
+// boxes. The item bodies and the item box are also shot close up, and as the player meets
+// them from the chase camera against stand-ins for the three worlds.
 //
 //   node e2e/fx-preview.cjs            all shots
-//   node e2e/fx-preview.cjs comet      only shots whose name contains "comet"
+//   node e2e/fx-preview.cjs comet box  only shots whose name contains "comet" or "box"
 
 'use strict';
 
@@ -25,6 +26,8 @@ const SHOTS = [
   ['turbo', { scene: 'turbo', t: 0.45, cam: 'chase' }],
   ['turbo-light', { scene: 'turbo', t: 0.45, cam: 'chase', world: 'space' }],
   ['turbo-low', { scene: 'turbo', t: 0.45, cam: 'chase', quality: 'low' }],
+  ['turbo-close', { scene: 'turbo', t: 0.45, cam: 'rear', dist: 1.25, big: true }],
+  ['turbo-kick', { scene: 'turbo', t: 0.2, cam: 'side' }],
   ['triple', { scene: 'triple', t: 0.22, cam: 'chase' }],
   ['start-boost', { scene: 'start', t: 0.2, cam: 'chase' }],
   ['drift-tier1', { scene: 'drift', t: 0.7, cam: 'chase' }],
@@ -36,6 +39,7 @@ const SHOTS = [
   ['drift-boost', { scene: 'drift', t: 1.75, cam: 'chase' }],
   ['knocks', { scene: 'knocks', t: 0.25, cam: 'chase' }],
   ['landing', { scene: 'knocks', t: 0.85, cam: 'side' }],
+  ['landing-chase', { scene: 'knocks', t: 0.95, cam: 'chase' }],
   ['offroad', { scene: 'offroad', t: 0.8, cam: 'chase', world: 'jungle' }],
   ['slip', { scene: 'slip', t: 0.8, cam: 'chase' }],
   ['warp', { scene: 'warp', t: 0.8, cam: 'chase' }],
@@ -45,15 +49,30 @@ const SHOTS = [
   ['rank-arrow', { scene: 'rank', t: 0.45, cam: 'chase' }],
   // Items and hits.
   ['items-box', { scene: 'items', t: 0.2, cam: 'chase' }],
-  ['items-shield-pop', { scene: 'items', t: 1.0, cam: 'chase' }],
+  // The item box itself (close, from behind, 15 m ahead of the chase camera), then the pickup.
+  ['box-close', { scene: 'pickup', t: 0.2, cam: 'close', lookBox: true, lookUp: 0.2, big: true }],
+  ['box-rear', { scene: 'pickup', t: 0.2, cam: 'rear', lookBox: true, lookUp: 0.2, big: true }],
+  ['box-ahead', { scene: 'pickup', t: 0.04, cam: 'chase', big: true }],
+  ['pickup', { scene: 'pickup', t: 0.62, cam: 'chase', big: true }],
+  ['pickup-prize', { scene: 'pickup', t: 0.85, cam: 'chase', big: true }],
+  ['pickup-side', { scene: 'pickup', t: 0.68, cam: 'side' }],
+  ['pickup-light', { scene: 'pickup', t: 0.68, cam: 'chase', world: 'space' }],
+  ['items-shield-pop', { scene: 'items', t: 1.04, cam: 'chase' }],
+  ['items-shield-burst', { scene: 'items', t: 1.16, cam: 'side', focus: 1 }],
   ['items-hit', { scene: 'items', t: 1.5, cam: 'chase' }],
-  ['shield', { scene: 'shield', t: 0.8, cam: 'chase' }],
+  ['shield', { scene: 'shield', t: 0.8, cam: 'chase', big: true }],
+  ['shield-side', { scene: 'shield', t: 0.8, cam: 'side' }],
+  ['shield-light', { scene: 'shield', t: 0.8, cam: 'chase', world: 'space' }],
+  ['shield-low', { scene: 'shield', t: 0.8, cam: 'rear', dist: 1.4, quality: 'low' }],
   ['hits', { scene: 'hits', t: 0.22, cam: 'chase' }],
+  ['hit-local', { scene: 'hit-local', t: 0.14, cam: 'chase', big: true }],
   ['hits-stars', { scene: 'hits', t: 0.6, cam: 'side', focus: 1 }],
   ['projectiles', { scene: 'projectiles', t: 0.9, cam: 'chase' }],
   ['projectiles-side', { scene: 'projectiles', t: 0.75, cam: 'side' }],
   ['projectiles-blast', { scene: 'projectiles', t: 1.6, cam: 'chase' }],
   ['mine-blast', { scene: 'projectiles', t: 2.0, cam: 'chase' }],
+  ['blast-ahead', { scene: 'blast', t: 0.42, cam: 'chase' }],
+  ['projectiles-light', { scene: 'projectiles', t: 0.9, cam: 'chase', world: 'space' }],
   ['bolt-bounce', { scene: 'bounce', t: 0.55, cam: 'chase' }],
   ['comet-tracking', { scene: 'comet', t: 1.4, cam: 'high' }],
   ['comet-tracking-chase', { scene: 'comet', t: 2.2, cam: 'chase' }],
@@ -81,11 +100,15 @@ const SHOTS = [
       t: 0.5,
       cam: 'close',
       look: 0,
-      lookUp: 7.2,
-      lookBack: 2.4,
-      dist: 2,
+      lookUp: 5.6,
+      lookBack: -5.2,
+      dist: 2.2,
       big: true,
     },
+  ],
+  [
+    'rear-comet',
+    { scene: 'showcase-comet', t: 0.5, cam: 'rear', look: 0, lookUp: 5.6, lookBack: -5.2, dist: 2.2, big: true },
   ],
   ['rear-mine', { scene: 'showcase', t: 2.45, cam: 'rear', look: 0, lookUp: 0.2, big: true, speed: 0 }],
   ['rear-seeker', { scene: 'showcase', t: 1.55, cam: 'rear', look: 1, lookUp: 0.1, big: true, speed: 0 }],
@@ -154,6 +177,8 @@ const DEFAULTS = {
   lookBack: 0,
   dist: 1,
   world: 'city',
+  karts: 'real',
+  lookBox: false,
 };
 const BIG = { width: 960, height: 540 };
 
@@ -165,7 +190,7 @@ function difference(a, b) {
 }
 
 async function main() {
-  const only = process.argv[2];
+  const only = process.argv.slice(2);
   fs.mkdirSync(OUT, { recursive: true });
   const { createServer } = await import('vite');
   const { chromium } = require('playwright');
@@ -191,7 +216,7 @@ async function main() {
 
     const results = {};
     for (const [name, options] of SHOTS) {
-      if (only && !name.includes(only)) continue;
+      if (only.length > 0 && !only.some((word) => name.includes(word))) continue;
       const { big, ...shot } = options;
       await page.setViewportSize(big ? BIG : VIEW);
       const info = await page.evaluate((o) => window.__fx.shot(o), { ...DEFAULTS, ...shot });

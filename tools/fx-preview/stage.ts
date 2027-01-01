@@ -1,7 +1,7 @@
 /**
- * The stand-in race for the effects preview: a road, a few box karts driven along it at a steady
- * speed, and entities moved by simple stand-in rules. Nothing here is game logic — it only
- * produces the state and the events the effects are fed in a real race.
+ * The stand-in race for the effects preview: a road, the real kart models driven along it at a
+ * steady speed, the real item boxes, and entities moved by simple stand-in rules. Nothing here
+ * is game logic — it only produces the state and the events the effects are fed in a real race.
  */
 import {
   BoxGeometry,
@@ -18,7 +18,9 @@ import {
 import { SEAT_COLORS } from '@/core/catalog';
 import type { EntityKind, EntityState, KartSetup, KartState, RaceSetup, SimEvent } from '@/core/sim';
 import { makeFrame, type TrackDef, type TrackRuntime } from '@/core/track';
-import { PILOT_IDS } from '@/core/types';
+import { PILOT_IDS, type Quality, type ThemeId } from '@/core/types';
+import { createKartVisual, type KartVisual } from '@/render/karts';
+import { createItemBoxVisuals, type ItemBoxVisuals } from '@/render/track/itemBoxes';
 import { buildTrack } from '@/sim/track/build';
 import { createWorld, type World } from '@/sim/world';
 import { makeOvalDef } from '@/tracks/placeholder';
@@ -27,8 +29,8 @@ export const DT = 1 / 60;
 const COMET_LOCK = 0.55;
 
 /** The placeholder oval, turned rigidly about the start straight: 180° hangs the whole road upside-down. */
-export function tiltedOval(degrees: number): TrackDef {
-  const def = makeOvalDef('megacity', 'FX Preview', 'megacity');
+export function tiltedOval(degrees: number, theme: ThemeId = 'megacity'): TrackDef {
+  const def = makeOvalDef('megacity', 'FX Preview', theme);
   const a = (degrees * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
@@ -49,14 +51,14 @@ export type Backdrop = 'city' | 'space' | 'jungle';
 
 export const BACKDROPS: Record<
   Backdrop,
-  { sky: number; dark: number; light: number; edges: [number, number] }
+  { sky: number; dark: number; light: number; edges: [number, number]; theme: ThemeId }
 > = {
   // Dark neon megacity: navy road, neon kerbs.
-  city: { sky: 0x070a1a, dark: 0x141a38, light: 0x1d2650, edges: [0x29e6ff, 0xff4fd8] },
+  city: { sky: 0x070a1a, dark: 0x141a38, light: 0x1d2650, edges: [0x29e6ff, 0xff4fd8], theme: 'megacity' },
   // Orbital station: black space, a white deck.
-  space: { sky: 0x000004, dark: 0xc9cfdd, light: 0xe6e9f2, edges: [0x4dd2ff, 0xffb020] },
+  space: { sky: 0x000004, dark: 0xc9cfdd, light: 0xe6e9f2, edges: [0x4dd2ff, 0xffb020], theme: 'orbital' },
   // Alien jungle: green everywhere, a pale earth road.
-  jungle: { sky: 0x1f6a3a, dark: 0x6e8a4a, light: 0x82a055, edges: [0xd6ff6b, 0xff8a4d] },
+  jungle: { sky: 0x1f6a3a, dark: 0x6e8a4a, light: 0x82a055, edges: [0xd6ff6b, 0xff8a4d], theme: 'alien' },
 };
 
 function roadMesh(track: TrackRuntime, backdrop: Backdrop): Group {
@@ -152,6 +154,10 @@ export class Stage {
   /** Events produced since the last drain, exactly as a race would hand them to the effects. */
   private events: SimEvent[] = [];
   private readonly karts: Mesh[] = [];
+  /** The real kart models (absent with karts=box). */
+  private readonly visuals: KartVisual[] = [];
+  private readonly boxes: ItemBoxVisuals;
+  private clock = 0;
   private readonly frame = makeFrame();
   /** Entities whose clock is stopped, so a showcase can hold one moment of their life. */
   readonly frozen = new Set<EntityState>();
@@ -161,8 +167,14 @@ export class Stage {
   private readonly vy = new Vector3();
   private readonly vz = new Vector3();
 
-  constructor(tilt: number, speed: number, backdrop: Backdrop = 'city') {
-    this.track = buildTrack(tiltedOval(tilt));
+  constructor(
+    tilt: number,
+    speed: number,
+    backdrop: Backdrop = 'city',
+    quality: Quality = 'high',
+    realKarts = true,
+  ) {
+    this.track = buildTrack(tiltedOval(tilt, BACKDROPS[backdrop].theme));
     const list: KartSetup[] = FORMATION.map((_, i) => ({
       id: i,
       seat: i,
@@ -183,10 +195,21 @@ export class Stage {
     };
     this.world = createWorld(setup, this.track);
     this.group.add(roadMesh(this.track, backdrop));
+    this.boxes = createItemBoxVisuals(this.track);
+    this.group.add(this.boxes.group);
     FORMATION.forEach(([ahead, d], i) => {
       this.drivers.push({ s: 25 + ahead, d, speed, h: 0, vh: 0 });
       const mesh = kartMesh(i);
       this.karts.push(mesh);
+      if (realKarts) {
+        // The box only carries the pose; the model the game draws rides on it.
+        const visual = createKartVisual(PILOT_IDS[i]!, i, quality);
+        this.visuals.push(visual);
+        mesh.geometry.dispose();
+        mesh.geometry = new BufferGeometry();
+        mesh.children[0]!.visible = false;
+        mesh.add(visual.object);
+      }
       this.group.add(mesh);
     });
     // Two steps so prevPos and pos are both valid before the first frame.
@@ -331,7 +354,24 @@ export class Stage {
     this.emit({ type: 'entityGone', id: e.id, kind: e.kind, why, pos: { ...e.pos } });
   }
 
-  /** Moves the kart boxes to the pose between the last two steps. */
+  /** The item box the "pickup" scenes use: the first one near the middle of the road. */
+  get box(): { index: number; s: number; d: number } {
+    const list = this.track.itemBoxes;
+    let index = 0;
+    for (let i = 0; i < list.length; i++) if (Math.abs(list[i]!.d) < Math.abs(list[index]!.d)) index = i;
+    const b = list[index];
+    return b ? { index, s: b.s, d: b.d } : { index: -1, s: 0, d: 0 };
+  }
+
+  /** Advances the kart models' own animation (lean, flames, bubble) by one step. */
+  animate(dt: number): void {
+    this.clock += dt;
+    this.world.time = this.clock;
+    this.visuals.forEach((visual, i) => visual.update(this.world.karts[i]!, dt, this.clock));
+    this.boxes.update(this.world);
+  }
+
+  /** Moves the karts to the pose between the last two steps. */
   pose(alpha: number): void {
     this.world.karts.forEach((k, i) => {
       const mesh = this.karts[i]!;
@@ -351,6 +391,12 @@ export class Stage {
   }
 
   dispose(): void {
+    for (const visual of this.visuals) {
+      visual.object.removeFromParent();
+      visual.dispose();
+    }
+    this.boxes.group.removeFromParent();
+    this.boxes.dispose();
     this.group.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;

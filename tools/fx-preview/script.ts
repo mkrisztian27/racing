@@ -101,6 +101,20 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
     // items
     box: () => stage.emit({ type: 'boxTaken', kart: 1, box: -1 }),
     'item-got': () => stage.emit({ type: 'itemGot', kart: 1, item: Item.Seeker }),
+    // The local kart drives through a real item box (main.ts lines the karts up on it).
+    'box-take': () => {
+      const box = stage.box.index;
+      if (box >= 0) stage.world.boxTimers[box] = 6;
+      stage.emit({ type: 'boxTaken', kart: 0, box });
+    },
+    'item-got-local': () => stage.emit({ type: 'itemGot', kart: 0, item: Item.Shield }),
+    'land-others': () => {
+      stage.emit({ type: 'land', kart: 3, airTime: 1 });
+    },
+    'blast-ahead': () => {
+      const mine = stage.spawn('mine', 0, 20, 0, { ttl: 40, radius: 1.3, age: 1 });
+      stage.destroy(mine, 'hit');
+    },
     'use-shield': () => {
       stage.kart(1).shieldT = 8;
       useItem(1, Item.Shield);
@@ -186,7 +200,7 @@ export function createActions(stage: Stage, speed: number): Record<string, () =>
       stage.spawn('bolt', 0, 12, 0, { vs: speed, ttl: 40, radius: 1 });
     },
     'show-comet': () => {
-      // Held a moment before it lands: 8 m up, a little way back along the road.
+      // Held a moment before it lands: 6 m up, a little way ahead along the road.
       const e = stage.spawn('comet', 0, 30, 0, { ttl: 3, age: 2.88, phase: 1, target: -1, radius: 9 });
       stage.frozen.add(e);
     },
@@ -250,6 +264,12 @@ export const SCENES: Record<string, [number, string][]> = {
     [0.0, 'jump'],
     [0.0, 'jump-others'],
   ],
+  // The item box: still for the first 0.5 s (15 m ahead of the local kart), then taken.
+  pickup: [
+    [0.5, 'box-take'],
+    [0.55, 'item-got-local'],
+  ],
+  blast: [[0.3, 'blast-ahead']],
   items: [
     [0.1, 'box'],
     [0.15, 'item-got'],
@@ -271,6 +291,7 @@ export const SCENES: Record<string, [number, string][]> = {
   start: [[0.1, 'boost-start']],
   triple: [[0.1, 'use-triple']],
   hits: [[0.1, 'hits-all']],
+  'hit-local': [[0.1, 'hit-local']],
   bounce: [
     [0.1, 'bolt'],
     [0.5, 'bolt-bounce'],

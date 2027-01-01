@@ -12,6 +12,8 @@
  *   world=city|space|jungle   the backdrop: dark neon, black space with a white deck, green
  *   tilt=<deg>     turns the whole road about the start straight; 180 = upside-down
  *   quality=low|medium|high   reduced=1   ui=0 (hide the buttons)   speed=<m/s>
+ *   karts=real|box   the game's kart models (default) or plain boxes
+ *   lookBox=1      look at the item box the "pickup" scene uses (close, rear)
  *
  * From the console or a test: __fx.fire(name), __fx.shot({scene, t, cam, ...}), __fx.info().
  */
@@ -40,6 +42,8 @@ interface Options {
   lookBack: number;
   dist: number;
   world: Backdrop;
+  karts: 'real' | 'box';
+  lookBox: boolean;
 }
 
 interface Info extends EffectsStats {
@@ -78,8 +82,19 @@ function build(next: Options): void {
   options = next;
   scene = new Scene();
   scene.background = new Color(BACKDROPS[next.world].sky);
-  stage = new Stage(next.tilt, next.speed, next.world);
+  stage = new Stage(next.tilt, next.speed, next.world, next.quality, next.karts !== 'box');
   scene.add(stage.group);
+  if (next.scene === 'pickup') {
+    // Line the karts up on an item box: the local kart 15 m short of it and dead in line.
+    const box = stage.box;
+    const first = stage.drivers[0]!.s;
+    stage.drivers.forEach((drv, i) => {
+      drv.s = (box.s - 15 + (drv.s - first) + stage.track.length) % stage.track.length;
+      if (i === 0) drv.d = box.d;
+    });
+    stage.step(0);
+    stage.step(0);
+  }
   if (next.scene === 'geyser') {
     // The oval's one geyser is on the far straight: start the karts just short of it.
     const g = stage.track.features.find((f) => f.type === 'geyser');
@@ -111,6 +126,7 @@ function step(dt: number): void {
     }
   }
   stage.step(dt);
+  stage.animate(dt);
   time += dt;
   fx.handleEvents(stage.drainEvents(), stage.world, 0);
 }
@@ -118,9 +134,10 @@ function step(dt: number): void {
 function aim(): void {
   const k = stage.kart(options.focus) ?? stage.kart(0);
   const e = options.look >= 0 ? stage.world.entities[options.look] : undefined;
-  const where = e ? e.at : k.at;
+  const box = options.lookBox ? stage.box : null;
+  const where = box ? { ribbon: 0, s: box.s } : e ? e.at : k.at;
   const f = stage.track.frameAt(where.ribbon, where.s, frame);
-  const o = e ? e.pos : k.pos;
+  const o = box ? stage.track.toWorld(0, box.s, box.d, 0, { x: 0, y: 0, z: 0 }) : e ? e.pos : k.pos;
   const ox = o.x + f.n.x * options.lookUp - f.t.x * options.lookBack;
   const oy = o.y + f.n.y * options.lookUp - f.t.y * options.lookBack;
   const oz = o.z + f.n.z * options.lookUp - f.t.z * options.lookBack;
@@ -255,6 +272,8 @@ const initial: Options = {
   lookBack: num('lookBack', 0),
   dist: num('dist', 1),
   world: worldName === 'space' || worldName === 'jungle' ? worldName : 'city',
+  karts: query.get('karts') === 'box' ? 'box' : 'real',
+  lookBox: query.get('lookBox') === '1',
 };
 
 if (query.get('ui') === '0') {
