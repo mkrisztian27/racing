@@ -98,6 +98,8 @@ export function createSessions(shell: Shell): Sessions {
       return;
     }
     shell.race = runner;
+    // The HUD draws its minimap from the track's outline.
+    shell.ui?.setTrack?.(track);
     shell.playMusic(setup.trackId);
     store.update({ screen: 'loading', loadingText: track.def.name, results: null });
     if (shell.race !== runner) return; // a listener left the room

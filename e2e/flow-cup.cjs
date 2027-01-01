@@ -17,6 +17,7 @@ const {
   readRace,
   readState,
   waitForRaceTime,
+  act,
   readErrors,
   traceScreens,
   screenTrace,
@@ -50,6 +51,8 @@ run(async ({ browser, url }) => {
     { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
     async (page) => {
       await waitForScreen(page, 'home');
+      // A first visit gets a random pilot, and pilots differ in weight: fix one, so every run is the same race.
+      await act(page, 'setProfile', { name: 'Tester', pilot: 'pix' });
       await traceScreens(page);
       await clickButton(page, 'Play solo');
       await waitForScreen(page, 'setup');

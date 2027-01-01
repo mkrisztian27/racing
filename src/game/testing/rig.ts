@@ -79,6 +79,8 @@ export interface Rig {
   messages: string[];
   hud: () => HudFrame | null;
   wake: boolean[];
+  /** What the HUD was given for its minimap: a track id per race, null when a race is torn down. */
+  hudTracks: (string | null)[];
 }
 
 export function rig(query = '', extra: Partial<AppDeps> = {}): Rig {
@@ -101,10 +103,16 @@ export function rig(query = '', extra: Partial<AppDeps> = {}): Rig {
     wakeLock: (on) => void wake.push(on),
     ...extra,
   });
-  const ui: UiHandle = { updateHud: (f) => void (hud = f), message: (t) => void messages.push(t), dispose() {} };
+  const hudTracks: (string | null)[] = [];
+  const ui: UiHandle = {
+    updateHud: (f) => void (hud = f),
+    message: (t) => void messages.push(t),
+    setTrack: (track) => void hudTracks.push(track ? track.def.id : null),
+    dispose() {},
+  };
   app.setUi(ui);
   app.start();
-  return { app, r, a, i, storage, messages, hud: () => hud, wake };
+  return { app, r, a, i, storage, messages, hud: () => hud, wake, hudTracks };
 }
 
 /** Lets promise callbacks (renderer.loadRace, connection attempts) run. */

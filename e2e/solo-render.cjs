@@ -56,6 +56,20 @@ run(async ({ browser, url }) => {
       const drawn = (await canvasCoverage(page, BACKGROUND)) * 100;
       assert.ok(drawn > 5, `${view.name}: the race view is nearly blank (${drawn.toFixed(1)}% drawn on)`);
 
+      // The minimap shows the track's outline, not just dots floating in an empty box (the dots alone
+      // cover under 1% of it).
+      const map = await page.evaluate(() => {
+        const canvas = document.querySelector('.nd-hud-map-canvas');
+        if (!canvas || canvas.width === 0 || canvas.offsetParent === null) return null;
+        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        let lit = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
+        return (lit / (canvas.width * canvas.height)) * 100;
+      });
+      if (map !== null) {
+        assert.ok(map > 4, `${view.name}: the minimap has no track outline (${map.toFixed(1)}% drawn on)`);
+      }
+
       const stats = await page.evaluate(() => ({
         fps: window.__nd.fps,
         debug: document.querySelector('.nd-debug')?.textContent ?? '',

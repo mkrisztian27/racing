@@ -181,6 +181,27 @@ describe('solo flow', () => {
     expect(app.store.get()).toMatchObject({ screen: 'home', mode: null, room: null, canControl: false });
   });
 
+  it('gives the HUD the track for its minimap, and takes it back when the race is torn down', async () => {
+    const { app, hudTracks } = rig('?laps=1&cpu=1&skipintro=1');
+    expect(hudTracks).toEqual([]);
+    app.actions.openSolo();
+    app.actions.setRaceSettings({ track: 'orbital' });
+    app.actions.startRace();
+    // Before the first HUD frame, so the minimap is never drawn without its outline.
+    expect(hudTracks).toEqual(['orbital']);
+    await settle();
+    runUntil(app, () => app.race()!.time > 0.2, 600);
+    app.actions.restartRace();
+    await settle();
+    expect(hudTracks).toEqual(['orbital', null, 'orbital']);
+    app.actions.quitRace();
+    app.actions.setRaceSettings({ track: 'alien' });
+    app.actions.startRace();
+    await settle();
+    app.actions.goHome();
+    expect(hudTracks).toEqual(['orbital', null, 'orbital', null, 'alien', null]);
+  });
+
   it('closes a card left open over the menu when the race starts', async () => {
     const { app } = rig('?laps=1&cpu=1&skipintro=1');
     app.actions.openSolo();
