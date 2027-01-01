@@ -22,6 +22,7 @@ import {
   uprightBasis,
   type City,
 } from './city';
+import { tank, vent } from './rooftops';
 import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_CHEVRON, ICON_CROSS } from './textures';
 
 export interface Place {
@@ -232,6 +233,10 @@ export function signalGantry(city: City, p: Place, sweepers: readonly SweeperRun
   for (const d of [dl, dr]) {
     flat.extrude(moved(b, d, -4, 0), roundRect(0.6, 0.6, 0.25, 1), 0, 14, BODY.steel, { grade: [0.5, 1.05] });
     flat.extrude(moved(b, d, -0.2, 0), roundRect(0.95, 0.95, 0.35, 1), 0, 0.9, BODY.light, { taper: 0.75 });
+    // a knuckle where the beam sits on the leg, a lit collar half-way up and a cap on top
+    flat.ball(moved(b, d, 9.45, 0), 1.05, 8, 4, BODY.light);
+    flat.torus(moved(b, d, 0, 0), 0.78, 0.15, 5.4, 10, 4, d < 0 ? NEON.magenta : NEON.cyan, true);
+    flat.lathe(moved(b, d, 10, 0), [[0.7, 0], [0.55, 0.5], [0, 0.75]], 8, BODY.roof);
   }
   flat.extrude(
     { o: at(b, dl - 0.55, 9.45, 0), r: b.f, u: b.r, f: b.u },
@@ -253,6 +258,9 @@ export function signalGantry(city: City, p: Place, sweepers: readonly SweeperRun
       BODY.panel,
       { grade: [1, 1] },
     );
+    // a fat rim round the lens and a hanger up to the beam
+    flat.torus({ o: at(b, d, 8.05, -0.7), r: b.r, u: scaled(b.f, -1), f: b.u }, 0.78, 0.13, 0, 10, 4, BODY.light);
+    flat.box(b, d - 0.18, d + 0.18, 8.85, 9.1, -0.18, 0.18, BODY.steel);
     if (wantsHalo(city)) halo(city, at(b, d, 8.05, -1), 3.2, NEON.red, 0.3);
     const sw = sweepers[k];
     const period = sw ? sw.period : 2;
@@ -338,7 +346,26 @@ export function crossStreet(city: City, p: Place, lanes: number, spacing: number
       const a = (lane - (lanes - 1) / 2) * spacing;
       const door = turned(moved(b, D(reach) - side * 1.35, 2.6, a), (-side * Math.PI) / 2);
       glyphCell(city, door, spacing * 0.78, 5.4, FILL_ROW, FILL_SCAN, scaled(NEON.cyan, 0.5), lane);
+      // each doorway has a frame you could knock on: two jambs, a lintel with a lit lip, a hood
+      const w = spacing * 0.39;
+      const near = D(reach) - side * 1.2;
+      const proud = D(reach) - side * 2.1;
+      for (const j of [-1, 1]) flat.box(b, near, proud, -0.25, 5.7, a + j * w, a + j * (w + 0.5), BODY.light);
+      flat.box(b, near, proud, 5.45, 6.2, a - w - 0.5, a + w + 0.5, BODY.light);
+      flat.box(b, proud, proud - side * 0.08, 5.5, 5.68, a - w, a + w, NEON.amber, { neon: true });
+      flat.box(b, near, D(reach) - side * 2.9, 6.2, 6.45, a - w - 0.8, a + w + 0.8, BODY.roof);
     }
+    // the depot's roof: a parapet, a tank and vents, so its top edge is not a ruled line
+    flat.box(wall, -1.5 * side, 5.2 * side, 13, 13.6, -half - 3.3, half + 3.3, BODY.steel);
+    tank(city, moved(wall, 2 * side, 13.6, 0), 1.7, 2.6);
+    for (const j of [-1, 1]) vent(city, moved(wall, 2 * side, 13.6, j * (half * 0.62)), 2.2, 1.8, 1.6);
+    // bollards with lit caps line both kerbs of the street
+    for (let d = 5; d + 2 < reach; d += city.quality === 'low' ? 14 : 7)
+      for (const j of [-1, 1]) {
+        const post = moved(b, D(d), -0.25, j * (half - 0.9));
+        flat.lathe(post, [[0.34, 0], [0.34, 0.85], [0.24, 1.1], [0, 1.22]], 6, BODY.light);
+        flat.prism(post, 0.36, 0.36, 0.6, 0.78, 6, j < 0 ? NEON.magenta : NEON.cyan, true, false);
+      }
     glyphLine(
       city,
       turned(moved(b, D(reach) - side * 1.35, 8.6, 0), (-side * Math.PI) / 2),
