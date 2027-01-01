@@ -6,6 +6,7 @@
  * window.__kartPreview = { ready, stats } lets the browser script wait and read the numbers.
  */
 import {
+  CanvasTexture,
   Color,
   GridHelper,
   Group,
@@ -177,6 +178,26 @@ const AHEAD: [number, number][] = [
   [50, 0.6],
   [60, 3],
 ];
+/**
+ * A soft contact shadow, as the race scene draws under every kart (it is not part of the kart
+ * model, so the preview brings its own): a blurred dark blob from a small generated texture.
+ */
+function makeBlob(): MeshBasicMaterial {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const fade = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  fade.addColorStop(0, 'rgba(0,0,0,0.62)');
+  fade.addColorStop(0.55, 'rgba(0,0,0,0.4)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, size, size);
+  return new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false });
+}
+const blobMaterial = makeBlob();
+const blobGeometry = new PlaneGeometry(1, 1);
+const blobs: Mesh[] = [];
 const karts: { visual: KartVisual; state: KartState; turntable: Group; angle: number | null }[] = [];
 const all = new Group();
 scene.add(all);
@@ -199,7 +220,14 @@ lineup.forEach((pilot, n) => {
     if (turn) angle = ((TURN_ANGLES[n] ?? 0) * Math.PI) / 180;
   }
   const visual = createKartVisual(pilot, seat, quality, { reducedMotion });
-  if (!portraits) turntable.add(visual.object);
+  if (!portraits) {
+    const blob = new Mesh(blobGeometry, blobMaterial);
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.012;
+    blob.scale.set(2.5, 3.4, 1);
+    blobs.push(blob);
+    turntable.add(blob, visual.object);
+  }
   if (busts || portraits) {
     const bust: Object3D = createPilotBust(pilot, seat, quality);
     bust.position.set(0, portraits ? 0 : 2.2, 0);
@@ -253,6 +281,7 @@ resize();
 function measure(): PreviewStats[] {
   const stats: PreviewStats[] = [];
   backdrop.visible = false;
+  for (const blob of blobs) blob.visible = false;
   for (const k of karts) {
     for (const other of karts) other.turntable.visible = other === k;
     renderer.render(scene, camera);
@@ -263,6 +292,7 @@ function measure(): PreviewStats[] {
     });
   }
   for (const k of karts) k.turntable.visible = true;
+  for (const blob of blobs) blob.visible = true;
   backdrop.visible = !portraits;
   return stats;
 }
