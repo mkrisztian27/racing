@@ -186,6 +186,11 @@ const features: FeatureDef[] = [
   { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: -6, width: 5.6, length: 7 },
   { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: 0, width: 5.6, length: 7 },
   { type: 'boostPad', at: { tag: 'ramp', m: 2 }, d: 6, width: 5.6, length: 7 },
+  // and a last row near the top of the ramp, for a kart that was stopped on the ramp itself (a
+  // pile-up behind somebody's spin): from a standstill on these it still clears the gap
+  { type: 'boostPad', at: { tag: 'ramp', m: 13 }, d: -6, width: 5.6, length: 7 },
+  { type: 'boostPad', at: { tag: 'ramp', m: 13 }, d: 0, width: 5.6, length: 7 },
+  { type: 'boostPad', at: { tag: 'ramp', m: 13 }, d: 6, width: 5.6, length: 7 },
   // a reward for a tidy chicane
   { type: 'boostPad', at: { tag: 'finishStraight', m: 4 } },
 

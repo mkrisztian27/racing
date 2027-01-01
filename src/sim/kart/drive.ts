@@ -21,12 +21,12 @@ import {
   type Vec3,
 } from '@/core/math';
 import type { KartState } from '@/core/sim';
-import type { Frame } from '@/core/track';
+import { SURF_LAUNCH, type Frame } from '@/core/track';
 import { applyBoost } from '../actions';
 import { HIT } from '../tuning-items';
 import { BOOST, DRIFT, KART, TOP_SPEED } from '../tuning';
 import type { World } from '../world';
-import type { KartMemo } from './memo';
+import { kartMemo, type KartMemo } from './memo';
 
 const vp = vec3();
 const dir = vec3();
@@ -129,14 +129,30 @@ export function updateDrift(world: World, k: KartState, m: KartMemo, dt: number)
 }
 
 /**
+ * Speed a bump added above the kart's own cap goes quickly; the speed it had before the bump (the
+ * tail of a boost, say) is kept and fades at the ordinary rate.
+ */
+function bleedShove(world: World, k: KartState, s: number, dt: number): number {
+  const m = kartMemo(world, k);
+  if (m.shoveT <= 0) return s;
+  const cap = topSpeed(world, k) * (k.boostT > 0 ? Math.max(1, k.boostMul) : 1);
+  const keep = Math.max(cap, m.shoveKeep);
+  m.shoveKeep = cap + (keep - cap) * Math.exp(-KART.excessDecay * dt);
+  return s > keep ? keep + (s - keep) * Math.exp(-KART.shoveDecay * dt) : s;
+}
+
+/**
  * New signed speed along the heading: boost, throttle, brake then reverse, coasting, the off-road
  * cap and the bleed-off of speed above the cap.
  */
-function controlSpeed(world: World, k: KartState, s: number, dt: number): number {
+function controlSpeed(world: World, k: KartState, s: number, dt: number, onRamp: boolean): number {
   const top = topSpeed(world, k);
+  s = bleedShove(world, k, s, dt);
   if (k.spinT > 0) {
-    // Spinning karts slide on at the spin speed; one already slower just keeps sliding.
-    const floor = HIT.spinSpeed * top;
+    // Spinning karts slide on at the spin speed; one already slower just keeps sliding. On the
+    // ramp of a jump a spin takes less: the kart keeps the speed that carries it over the gap,
+    // or being hit on the run-up would be a hit and a fall and a rescue.
+    const floor = Math.max(HIT.spinSpeed * top, onRamp ? KART.rampCarry : 0);
     if (s < 0) return approach(s, 0, KART.coast * dt);
     return s > floor ? Math.max(floor, s - KART.brake * dt) : s;
   }
@@ -226,7 +242,7 @@ export function driveGrounded(world: World, k: KartState, f: Frame, dt: number, 
   rotateAround(dir, dir, n, slip * (1 - Math.exp(-grip * dt)));
   v -= KART.slipScrub * Math.min(Math.abs(slip), 1.5) * v * dt;
 
-  const s = controlSpeed(world, k, sgn * v, dt);
+  const s = controlSpeed(world, k, sgn * v, dt, (f.surface & SURF_LAUNCH) !== 0);
   if (s !== 0 && Math.sign(s) !== sgn) scale(dir, k.fwd, Math.sign(s));
   scale(k.vel, dir, Math.abs(s));
   if (!sticky) {

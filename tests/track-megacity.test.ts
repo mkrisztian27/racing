@@ -80,13 +80,10 @@ describe('Neon Heights: the definition', () => {
 
   it('builds and passes the validator', () => {
     expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
-    // The easy opener has two drift corners on purpose (the validator's target is five). The
-    // validator also measures the grade of the road through the hole of the rooftop jump, where the
-    // far roof is 2.2 m lower over 6 m; nothing else may be flagged.
-    expect(issues.map((issue) => issue.code)).toEqual(['drift-corners', 'grade']);
-    const cliff = issues.find((issue) => issue.code === 'grade')!;
-    expect(cliff.s).toBeGreaterThan(sOf('lip') - 2);
-    expect(cliff.s).toBeLessThan(sOf('landing') + 2);
+    // The easy opener has two drift corners on purpose (the validator's target is five); nothing
+    // else may be flagged. (The hole of the rooftop jump, where the far roof is 2.2 m lower over
+    // 6 m, is not road and is not measured as a grade.)
+    expect(issues.map((issue) => issue.code)).toEqual(['drift-corners']);
   });
 
   it('has a lap of 900 to 1300 m', () => {
@@ -207,9 +204,9 @@ describe('Neon Heights: features', () => {
   const buses = track.features.filter((f) => f.type === 'sweeper');
 
   it('has the expected features by type', () => {
-    expect(pads.length).toBe(10);
+    expect(pads.length).toBe(13);
     expect(buses.length).toBe(3);
-    expect(track.features.length).toBe(13);
+    expect(track.features.length).toBe(16);
     expect(stats.itemRows).toBe(4);
     expect(track.itemBoxes.length).toBe(18);
     // everything is on the main road: the alley is bare

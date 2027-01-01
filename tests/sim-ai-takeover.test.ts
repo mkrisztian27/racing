@@ -184,7 +184,16 @@ describe('the run-up to a jump', () => {
       const k = world.karts[0]!;
       placeKart(world, 0, { s, d: 0, speed: 27 });
       placeKart(world, 1, { s: s + 6, d: 0.3, speed: 17 });
-      const plan: Plan = { shift: 0, rate: 0, speedCap: 0, busy: false, squeeze: 0, waiting: false };
+      const plan: Plan = {
+        shift: 0,
+        rate: 0,
+        speedCap: 0,
+        busy: false,
+        squeeze: 0,
+        waiting: false,
+        aimDist: Infinity,
+        aimLine: 0,
+      };
       planAround(world, k, aiMemory(world, k), bakedTrack(megacity), 27, 0, plan);
       return plan.speedCap;
     };

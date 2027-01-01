@@ -20,6 +20,7 @@ import {
 import type { KartState } from '@/core/sim';
 import { makeFrame, makeTrackPos } from '@/core/track';
 import { applyBoost } from '../actions';
+import { clearLane } from '../hazards/lane';
 import { BOOST, KART } from '../tuning';
 import type { World } from '../world';
 import { topSpeed } from './drive';
@@ -80,7 +81,15 @@ function placeAtLastSafe(world: World, k: KartState): void {
   const s = Number.isFinite(safe.s) ? safe.s : track.startS;
   const f = track.frameAt(ribbon, s, frame);
   const limit = Math.max(0, f.halfWidth - KART.radius - 0.5);
-  const d = Number.isFinite(safe.d) ? clamp(safe.d, -limit, limit) : 0;
+  // Never straight at a stem or at the shut half of a door: the set-down is moved across the road.
+  const d = clearLane(
+    track,
+    ribbon,
+    s,
+    Number.isFinite(safe.d) ? clamp(safe.d, -limit, limit) : 0,
+    limit,
+    world.time + Math.max(0, k.respawnT),
+  );
   k.at.ribbon = ribbon;
   k.at.s = track.ribbons[ribbon]!.closed
     ? wrap(s, track.ribbons[ribbon]!.length)

@@ -106,3 +106,42 @@ describe('the rescue before a jump', () => {
     expect(k.lastSafe.s).toBeGreaterThan(gapS + 20);
   });
 });
+
+describe('leaving the ground where the floor ends', () => {
+  const base = circuitDef({ radius: 30 });
+  const open = buildTrack({
+    ...base,
+    main: {
+      points: base.main.points,
+      edges: [{ from: { tag: 'start', m: 10 }, to: { tag: 'start', m: 120 }, side: 'LR', edge: 'open' }],
+    },
+  });
+  const startS = open.tags.get('start')!.s;
+
+  function driveOff(speed: number, trick: boolean): { events: SimEvent[]; armed: boolean } {
+    const world = skipCountdown(makeWorld(open));
+    const k = placeKart(world, 0, { s: startS + 40, d: 5, angle: 0.5, speed });
+    const events: SimEvent[] = [];
+    let armed = false;
+    let airTicks = 0;
+    for (let i = 0; i < seconds(2) && k.respawnT <= 0; i++) {
+      if (!k.grounded) airTicks++;
+      world.setInput(0, input({ throttle: speed > 10 ? 1 : 0, drift: trick && airTicks >= 3 && airTicks < 8 }));
+      events.push(...run(world, 1));
+      armed ||= k.trickArmed;
+    }
+    return { events, armed };
+  }
+
+  it('is a jump when it happens at speed: the event, and the trick window, as off a lip', () => {
+    const fast = driveOff(22, true);
+    expect(ofType(fast.events, 'jump')).toHaveLength(1);
+    expect(fast.armed).toBe(true);
+  });
+
+  it('is only a fall at a crawl', () => {
+    const slow = driveOff(3, true);
+    expect(ofType(slow.events, 'jump')).toHaveLength(0);
+    expect(slow.armed).toBe(false);
+  });
+});

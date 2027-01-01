@@ -11,9 +11,10 @@ import type { KartState } from '@/core/sim';
 import { SURF_LAUNCH, makeFrame } from '@/core/track';
 import { rescueKart } from '../actions';
 import { BOOST, DRIFT, DT, TOP_SPEED } from '../tuning';
-import { AI, CPU, MISTAKE, type CpuProfile } from '../tuning-ai';
+import { AI, MISTAKE, type CpuProfile } from '../tuning-ai';
 import type { World } from '../world';
 import { planAround, rubberBand, type Plan } from './awareness';
+import { raceLevel } from './level';
 import { bakedTrack, sampleAt, sampleIndex, type BakedTrack } from './line';
 import type { AiMemory } from './memory';
 import { speedProfiles, yawLimit, type SpeedProfile } from './profile';
@@ -24,7 +25,16 @@ import { shouldUseItem, type ItemView } from './use-items';
 const frame = makeFrame();
 const point: PathPoint = { ribbon: 0, s: 0 };
 const target = vec3();
-const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0, waiting: false };
+const plan: Plan = {
+  shift: 0,
+  rate: 0,
+  speedCap: Infinity,
+  busy: false,
+  squeeze: 0,
+  waiting: false,
+  aimDist: Infinity,
+  aimLine: 0,
+};
 const itemView: ItemView = { skill: 0, straightAhead: false, openAhead: false, heldFor: 0, turbo: 0 };
 
 /** Distances ahead at which the speed profile is checked, so braking also works across junctions. */
@@ -186,7 +196,7 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
     return;
   }
 
-  const level = CPU[world.setup.cpu];
+  const level = raceLevel(world);
   const track = world.track;
   const baked = bakedTrack(track);
   const vmax = TOP_SPEED[world.setup.speed];
@@ -218,8 +228,15 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   const rb = baked.ribbons[point.ribbon]!;
   const lineD = sampleAt(rb.d, rb, point.s);
   const squeeze = plan.squeeze;
+  // The shift round a hazard is measured from the racing line at the hazard. Where the line moves
+  // across the road on the way there (out of a corner), the line at the look-ahead point is
+  // somewhere else, and steering by it put the kart metres from where it meant to pass: as the
+  // hazard comes up, the aim goes over to the line at the hazard.
+  const nearHazard = clamp01(1 - (plan.aimDist - look) / AI.aimBlend);
+  const bias = nearHazard > 0 ? nearHazard * (plan.aimLine - lineD) : 0;
+  mem.aimBias = approach(mem.aimBias, bias, AI.aimBiasRate * DT);
   const wantD = clamp(
-    lineD + mem.offset,
+    lineD + mem.aimBias + mem.offset,
     sampleAt(rb.lo, rb, point.s) - squeeze,
     sampleAt(rb.hi, rb, point.s) + squeeze,
   );
@@ -267,13 +284,21 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   const drifting = k.driftDir !== 0;
   plannedSpeed(baked, profiles, k, mem, drifting);
   const straightAhead = planned.min >= top * 0.97 && !plan.busy;
-  let share = level.speed + rubberBand(world, k);
+  const band = rubberBand(world, k);
+  let share = level.speed * mem.pace + band;
   if (mistake === 'lift') share -= MISTAKE.lift;
   if (k.finished) share = Math.min(share, 0.6);
   // Off the racing line the corner is tighter or the exit wider than the profile assumes.
   const offLine = 1 - Math.min(AI.offLineMax, AI.offLineSlow * Math.abs(mem.offset - mem.lane));
-  const corner = level.corner * offLine * (mistake === 'lateBrake' ? MISTAKE.lateBrake : 1);
-  const targetSpeed = Math.min(planned.now * corner, top * share, plan.speedCap);
+  // Easing off for the people behind is done in the corners too; pushing only on the straights.
+  const corner =
+    level.corner *
+    mem.pace *
+    Math.min(1, 1 + band) *
+    offLine *
+    (mistake === 'lateBrake' ? MISTAKE.lateBrake : 1);
+  mem.ownSpeed = Math.min(planned.now * corner, top * share);
+  const targetSpeed = Math.min(mem.ownSpeed, plan.speedCap);
   if (targetSpeed < 1) {
     // Holding at a shut gate: stand still, off the pedal (a held pedal would call the rescue drone).
     out.brake = speed > 0.3 ? 1 : 0;

@@ -40,12 +40,12 @@ import {
 } from '@/core/sim';
 import { makeFrame, type TrackRuntime } from '@/core/track';
 import type { ItemId, KartControl } from '@/core/types';
-import { aiInput } from './ai';
+import { aiInput, prepareDrivers } from './ai';
 import { applyHazardEvent, stepHazards } from './hazards';
 import { applyItemEvent, stepItems } from './items';
 import { collideKarts, stepKart } from './kart';
 import { buildMods } from './mods';
-import { applyRaceEvent, computeResults, finishEveryone, seeRemoteFinished, stepRace } from './race';
+import { applyRaceEvent, computeResults, finishEveryone, raceAbandoned, seeRemoteFinished, stepRace } from './race';
 import { COUNTDOWN, DT, RACE, TICK_RATE } from './tuning';
 
 const scratchFrame = makeFrame();
@@ -347,7 +347,9 @@ export class World implements IWorld {
     const humans = this.karts.filter((k) => k.setup.human);
     const watched = humans.length > 0 ? humans : this.karts;
     if (watched.every((k) => k.finished)) return true;
-    return this.firstHumanFinish >= 0 && this.time - this.firstHumanFinish >= RACE.finishGrace;
+    if (this.firstHumanFinish >= 0 && this.time - this.firstHumanFinish >= RACE.finishGrace) return true;
+    // Nobody at the controls and the computer drivers all home: see raceAbandoned().
+    return humans.length > 0 && raceAbandoned(this);
   }
 
   forceFinish(): void {
@@ -361,5 +363,8 @@ export class World implements IWorld {
 }
 
 export function createWorld(setup: RaceSetup, track: TrackRuntime): World {
+  // Any kart may end up with a computer driver (a player who leaves hands theirs over), and the
+  // race must not hitch when one does: the drivers' reading of the track is part of set-up.
+  prepareDrivers(track, setup.speed);
   return new World(setup, track);
 }

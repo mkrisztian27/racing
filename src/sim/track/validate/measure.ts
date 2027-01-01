@@ -2,7 +2,7 @@
  * Measurements of a built track: height, grade and bank along a ribbon, its corners, and the summary
  * that authors read. Everything is taken in the local frame.
  */
-import { makeTrackPos, type RibbonDef, type RibbonRuntime, type TrackRuntime } from '@/core/track';
+import { makeTrackPos, SURF_GAP, type RibbonDef, type RibbonRuntime, type TrackRuntime } from '@/core/track';
 import { DEG, smoothstep, vec3, wrap } from '@/core/math';
 import {
   TRACK_LIMITS,
@@ -90,6 +90,16 @@ export interface RibbonProfile {
   grade: Float32Array;
   /** Degrees, positive = right edge lower. */
   bank: Float32Array;
+}
+
+/** True for a sample in the hole of a jump or on its rim: not road, so not counted as a grade. */
+export function gapNear(rb: RibbonRuntime, i: number): boolean {
+  const { n, closed, surface } = rb;
+  for (let k = i - 1; k <= i + 1; k++) {
+    const j = closed ? (k + n) % n : Math.max(0, Math.min(n - 1, k));
+    if (surface[j]! & SURF_GAP) return true;
+  }
+  return false;
 }
 
 export function ribbonProfile(track: TrackRuntime, ribbon: number): RibbonProfile {
@@ -231,7 +241,7 @@ export function trackStats(track: TrackRuntime): TrackStats {
     const profile = ribbonProfile(track, index);
     for (let i = 0; i < rb.n; i++) {
       // only the main ribbon sets the reported place, so `s` is always a lap distance
-      if (Math.abs(profile.grade[i]!) > steepestGrade) {
+      if (!gapNear(rb, i) && Math.abs(profile.grade[i]!) > steepestGrade) {
         steepestGrade = Math.abs(profile.grade[i]!);
         steepestGradeS = track.mainS(index, i * rb.step);
       }

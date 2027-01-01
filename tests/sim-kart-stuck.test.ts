@@ -47,10 +47,12 @@ function drive(world: World, steer: number, past: number, limit: number): { even
 
 describe('a kart resting against something solid', () => {
   it('steers off a gate it ran into and drives on, without the rescue', () => {
+    // (the gate blocks the left half for the first half of its cycle)
     for (const [d, steer] of [
       [-0.25, 1],
-      [0.1, -1],
-      [0.25, -1],
+      [-1.5, 1],
+      [-4, 1],
+      [-4, -1],
     ] as const) {
       const world = skipCountdown(makeWorld(track));
       placeKart(world, 0, { s: gate.s - 12, d, speed: top });
@@ -90,18 +92,103 @@ describe('a kart resting against something solid', () => {
     expect(k.speed).toBeGreaterThanOrEqual(0);
   });
 
+  it('is never blocked in both phases of a gate: pedal down and nothing else, it is through within one cycle', () => {
+    // 0 and ±0.25 m are where a kart used to be blocked by both halves in turn and rescued for ever
+    for (const d of [-6, -3, -1.2, -0.25, -0.1, 0, 0.1, 0.25, 1.2, 3, 6]) {
+      for (const wait of [0, gate.period * 0.25, gate.period * 0.5, gate.period * 0.75]) {
+        const world = skipCountdown(makeWorld(track));
+        run(world, seconds(wait));
+        const k = placeKart(world, 0, { s: gate.s - 10, d, speed: 0 });
+        const events: SimEvent[] = [];
+        let i = 0;
+        for (; i < seconds(gate.period + 3) && k.at.s < gate.s + 6; i++) {
+          world.setInput(0, input({ throttle: 1 }));
+          events.push(...run(world, 1));
+        }
+        expect(k.at.s, `d ${d} wait ${wait}`).toBeGreaterThan(gate.s + 6);
+        expect(falls(events), `d ${d} wait ${wait}`).toBe(0);
+        expect(i / 60, `d ${d} wait ${wait}`).toBeLessThan(gate.period);
+      }
+    }
+  });
+
+  it('slides round a pillar it is pressed against dead centre, pedal down and nothing else', () => {
+    for (const off of [0, 0.02, -0.02, 0.6, -0.6]) {
+      const world = skipCountdown(makeWorld(track));
+      const k = placeKart(world, 0, { s: pillar.s - 10, d: pillar.d + off, speed: 0 });
+      const events: SimEvent[] = [];
+      let i = 0;
+      for (; i < seconds(8) && k.at.s < pillar.s + 8; i++) {
+        world.setInput(0, input({ throttle: 1 }));
+        events.push(...run(world, 1));
+      }
+      expect(k.at.s, `offset ${off}`).toBeGreaterThan(pillar.s + 8);
+      expect(falls(events), `offset ${off}`).toBe(0);
+      expect(i / 60, `offset ${off}`).toBeLessThan(5);
+    }
+  });
+
+  /** Holds kart 0 on one spot (as if wedged) with the pedal down until it has been rescued `times` times. */
+  function wedge(world: World, times: number, limit: number): { events: SimEvent[]; downAt: number[] } {
+    const k = world.karts[0]!;
+    const events: SimEvent[] = [];
+    const downAt: number[] = [];
+    const hold = { s: k.at.s, d: k.at.d };
+    for (let i = 0; i < seconds(limit) && downAt.length < times; i++) {
+      world.setInput(0, input({ throttle: 1 }));
+      const carried = k.respawnT > 0;
+      const step = run(world, 1);
+      events.push(...step);
+      if (carried && k.respawnT <= 0) {
+        downAt.push(k.at.s);
+        hold.s = k.at.s;
+        hold.d = k.at.d;
+      } else if (k.respawnT <= 0 && downAt.length === 0) {
+        placeKart(world, 0, { s: hold.s, d: hold.d, speed: 0 });
+      }
+    }
+    return { events, downAt };
+  }
+
   it('is set down a run-up back when the rescue does come, not on the spot where it was stuck', () => {
     const world = skipCountdown(makeWorld(track));
-    const k = placeKart(world, 0, { s: gate.s - 8, d: 0.1, speed: 0 });
-    const events: SimEvent[] = [];
-    // nobody at the wheel: throttle only, straight into the part of the gate that never opens
-    for (let i = 0; i < seconds(8) && !events.some((e) => e.type === 'respawn'); i++) {
-      world.setInput(0, input({ throttle: 1 }));
-      events.push(...run(world, 1));
-    }
+    const k = placeKart(world, 0, { s: gate.s - 40, d: 3, speed: 0 });
+    const { events, downAt } = wedge(world, 1, 8);
     expect(falls(events)).toBe(1);
-    expect(k.at.s).toBeLessThan(gate.s - 12);
-    expect(k.at.s).toBeGreaterThan(gate.s - 12 - KART.stuckRunUp);
+    expect(downAt[0]).toBeLessThan(gate.s - 40 - 4);
+    expect(downAt[0]).toBeGreaterThanOrEqual(gate.s - 40 - KART.stuckRunUp - 0.5);
     expect(k.grounded).toBe(true);
+  });
+
+  it('is never set down pointing straight at a pillar', () => {
+    const world = skipCountdown(makeWorld(track));
+    const k = placeKart(world, 0, { s: pillar.s - 6, d: pillar.d, speed: 0 });
+    k.lastSafe.ribbon = 0;
+    k.lastSafe.s = pillar.s - 6;
+    k.lastSafe.d = pillar.d;
+    const { downAt } = wedge(world, 1, 8);
+    expect(downAt).toHaveLength(1);
+    expect(Math.abs(k.at.d - pillar.d)).toBeGreaterThan(pillar.radius + KART.radius + 1);
+    track.frameAt(0, k.at.s, f);
+    expect(Math.abs(k.at.d)).toBeLessThan(f.halfWidth - KART.radius);
+  });
+
+  it('is carried past the obstacle when it is stuck at the same place twice within ten seconds', () => {
+    const world = skipCountdown(makeWorld(track));
+    const k = placeKart(world, 0, { s: pillar.s - 4, d: pillar.d, speed: 0 });
+    const events: SimEvent[] = [];
+    const downAt: number[] = [];
+    // wedged in front of the stem whatever the rescue does, until it has been rescued twice
+    for (let i = 0; i < seconds(20) && downAt.length < 2; i++) {
+      world.setInput(0, input({ throttle: 1 }));
+      const carried = k.respawnT > 0;
+      events.push(...run(world, 1));
+      if (carried && k.respawnT <= 0) downAt.push(k.at.s);
+      else if (k.respawnT <= 0) placeKart(world, 0, { s: pillar.s - 4, d: pillar.d, speed: 0 });
+    }
+    expect(falls(events)).toBe(2);
+    expect(downAt[0]).toBeLessThan(pillar.s);
+    expect(downAt[1]).toBeGreaterThan(pillar.s + pillar.radius + KART.radius);
+    expect(downAt[1]).toBeLessThan(pillar.s + 40);
   });
 });

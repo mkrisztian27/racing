@@ -1,16 +1,27 @@
 /** Race bookkeeping: lap progress, laps, live ranking, finishing and results (design §6.4, §8.5). */
 import { clamp, wrap, wrapDelta } from '@/core/math';
 import type { KartState, NetEvent, RaceResult } from '@/core/sim';
-import { EDGE_WALL, makeFrame, SURF_GAP, SURF_LAUNCH } from '@/core/track';
+import { EDGE_OPEN, EDGE_WALL, makeFrame, SURF_GAP, SURF_LAUNCH } from '@/core/track';
 import { DT, KART, RACE } from './tuning';
 import type { World } from './world';
 
 interface RaceScratch {
   mainS?: number;
+  /** The ribbon the kart was on at the last tick. */
+  ribbon?: number;
+  /**
+   * Lap distance the kart's progress still owes (+) or is ahead by (−) after changing ribbon: the
+   * two roads of a junction do not measure a kart off their centre lines quite alike, and the
+   * difference is paid over the next few metres instead of in one step.
+   */
+  slack?: number;
   /** Seconds spent pointing the wrong way. */
   wrongT?: number;
   /** Seconds until the next look for a safe place. */
   safeT?: number;
+  /** The furthest the kart has been seen, and the race time at which it got there. */
+  best?: number;
+  bestAt?: number;
   /** Race time at which a remote kart's snapshots first said it had finished. */
   finishSeen?: number;
   /** The kart was finished from its snapshots alone; its finish event may still correct the time. */
@@ -83,6 +94,98 @@ export function setBackSafePlace(world: World, k: KartState, metres: number): vo
   }
 }
 
+/**
+ * Moves a kart's last safe place beyond the pillar or gate it stands in front of (or a short way
+ * on, if there is none): for a kart that has been rescued here once already and is stuck again.
+ */
+export function setSafePlacePast(world: World, k: KartState): void {
+  const track = world.track;
+  const rb = track.ribbons[k.at.ribbon];
+  if (!rb || !Number.isFinite(k.at.s + k.at.d)) return;
+  let on: number = KART.stuckPast;
+  for (const f of track.features) {
+    if (f.ribbon !== k.at.ribbon || (f.type !== 'pillar' && f.type !== 'gate')) continue;
+    const ahead = rb.closed ? wrapDelta(f.s - k.at.s, rb.length) : f.s - k.at.s;
+    if (ahead > -KART.stuckPast && ahead < 2 * KART.stuckRunUp) on = Math.max(on, ahead + KART.stuckPast);
+  }
+  for (let more = 0; more <= 2 * RACE.safeRunUp; more += RACE.safeLookStep) {
+    const s = rb.closed ? wrap(k.at.s + on + more, rb.length) : clamp(k.at.s + on + more, 0, rb.length);
+    if (canSetDown(world, k.at.ribbon, s)) {
+      k.lastSafe.ribbon = k.at.ribbon;
+      k.lastSafe.s = s;
+      k.lastSafe.d = k.at.d;
+      k.lastSafe.h = 0;
+      return;
+    }
+  }
+}
+
+/** True when a pillar, gate, sweeper or vent stands within a few metres of this place on its ribbon. */
+function hazardNear(world: World, ribbon: number, s: number): boolean {
+  const rb = world.track.ribbons[ribbon]!;
+  for (const f of world.track.features) {
+    if (f.type === 'boostPad' || f.ribbon !== ribbon) continue;
+    const ahead = rb.closed ? wrapDelta(f.s - s, rb.length) : f.s - s;
+    if (ahead > -RACE.fallOverHazard / 2 && ahead < RACE.fallOverHazard) return true;
+  }
+  return false;
+}
+
+/**
+ * Moves a kart's last safe place on to where the road has its rails again, beyond any jump on the
+ * way: for a kart that has just gone over the side (or into the gap) for the second time running
+ * at one place. The drone then carries it over the stretch it cannot manage, instead of handing
+ * it the same edge again.
+ */
+export function setSafePlaceOver(world: World, k: KartState): void {
+  const track = world.track;
+  const from = Number.isInteger(k.at.ribbon) && track.ribbons[k.at.ribbon] && Number.isFinite(k.at.s) ? k.at : k.lastSafe;
+  const rb = track.ribbons[from.ribbon];
+  if (!rb || !Number.isFinite(from.s)) return;
+  let fallback = -1;
+  for (let on: number = RACE.fallOverMin; on <= RACE.fallOverMax; on += RACE.safeLookStep) {
+    let ribbon = from.ribbon;
+    let s = from.s + on;
+    if (rb.closed) s = wrap(s, rb.length);
+    else if (s > rb.length) {
+      // off the end of a shortcut: carry on along the main road from where it joins
+      s = wrap(track.mainS(ribbon, rb.length) + (s - rb.length), track.length);
+      ribbon = 0;
+    }
+    if (!canSetDown(world, ribbon, s)) continue;
+    // not with the hole of a jump just behind either: a kart that backs up must not roll into it
+    if (track.frameAt(ribbon, s - RACE.fallOverClear, frame).surface & SURF_GAP) continue;
+    if (track.frameAt(ribbon, s - RACE.fallOverClear / 2, frame).surface & SURF_GAP) continue;
+    if (hazardNear(world, ribbon, s)) continue;
+    if (fallback < 0) fallback = on;
+    // rails here and for a little way back: a kart that wanders must not be over the side at once
+    let railed = true;
+    for (let back = 0; back <= RACE.fallOverClear && railed; back += RACE.safeLookStep) {
+      const f = track.frameAt(ribbon, s - back, frame);
+      railed = f.edgeL !== EDGE_OPEN && f.edgeR !== EDGE_OPEN;
+    }
+    if (!railed) continue;
+    k.lastSafe.ribbon = ribbon;
+    k.lastSafe.s = s;
+    k.lastSafe.d = 0;
+    k.lastSafe.h = 0;
+    return;
+  }
+  // No railed road within reach: at least a good step on from where it fell.
+  if (fallback < 0) return;
+  let ribbon = from.ribbon;
+  let s = from.s + fallback;
+  if (rb.closed) s = wrap(s, rb.length);
+  else if (s > rb.length) {
+    s = wrap(track.mainS(ribbon, rb.length) + (s - rb.length), track.length);
+    ribbon = 0;
+  }
+  k.lastSafe.ribbon = ribbon;
+  k.lastSafe.s = s;
+  k.lastSafe.d = 0;
+  k.lastSafe.h = 0;
+}
+
 function finish(world: World, k: KartState, time: number): void {
   k.finished = true;
   k.finishTime = time;
@@ -109,21 +212,43 @@ export function stepRace(world: World, dt: number): void {
   const laps = world.setup.laps;
   for (const k of world.karts) {
     const memo = world.scratch[k.id] as RaceScratch;
+    if (memo.best === undefined || k.maxProgress > memo.best + RACE.groundStep || world.time <= 0) {
+      memo.best = k.maxProgress;
+      memo.bestAt = Math.max(0, world.time);
+    }
     if (!world.owns(k)) {
       // Remote karts report their own progress, laps and finish. Two things are kept up all the
       // same, so that a kart handed to this device mid-race (its player dropped out, or came back)
       // carries on from where it is: a rescue spot that is not the starting grid, and no stale
       // lap position to measure its next metres from.
       memo.mainS = undefined;
+      memo.ribbon = undefined;
+      memo.slack = 0;
       rememberSafePlace(world, k, memo, dt);
       continue;
     }
     const ms = world.track.mainS(k.at.ribbon, k.at.s);
     if (memo.mainS !== undefined) {
-      const delta = wrapDelta(ms - memo.mainS, L);
-      if (Math.abs(delta) < L / 4) k.progress += delta;
+      let delta = wrapDelta(ms - memo.mainS, L);
+      if (Math.abs(delta) < L / 4) {
+        let slack = memo.slack ?? 0;
+        if (memo.ribbon !== undefined && memo.ribbon !== k.at.ribbon && k.respawnT <= 0 && k.warpT <= 0) {
+          // Changed road at a junction: count what was driven this tick, and settle the rest later.
+          const driven = clamp(k.speed * dt, -2, 2);
+          slack += delta - driven;
+          delta = driven;
+        }
+        if (slack !== 0) {
+          const pay = Math.sign(slack) * Math.min(Math.abs(slack), 0.5 * Math.abs(delta));
+          delta += pay;
+          slack -= pay;
+        }
+        memo.slack = slack;
+        k.progress += delta;
+      }
     }
     memo.mainS = ms;
+    memo.ribbon = k.at.ribbon;
     if (k.progress > k.maxProgress) k.maxProgress = k.progress;
     watchWrongWay(world, k, memo, dt);
     rememberSafePlace(world, k, memo, dt);
@@ -220,6 +345,24 @@ export function applyRaceEvent(world: World, ev: NetEvent): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * True when nobody is racing any more: the computer drivers are all home and no human still on
+ * the track has reached new ground for RACE.abandonTime (a phone put down, a player who left the
+ * room without leaving the game). Without this a race with nobody at the controls never ends.
+ */
+export function raceAbandoned(world: World): boolean {
+  if (world.time < RACE.abandonTime) return false;
+  let people = 0;
+  for (const k of world.karts) {
+    if (k.finished) continue;
+    if (!k.setup.human) return false;
+    people++;
+    const memo = world.scratch[k.id] as RaceScratch;
+    if (memo.bestAt === undefined || world.time - memo.bestAt < RACE.abandonTime) return false;
+  }
+  return people > 0;
 }
 
 /** Finishing order: finishers by time, then everyone else by distance covered. */

@@ -10,7 +10,7 @@ import {
 import { DEG, vec3, wrap, wrapDelta } from '@/core/math';
 import { KART } from '../../tuning';
 import { TRACK_LIMITS, radiusClass, round, type Report, type TrackStats } from './limits';
-import { branchLinked, ribbonProfile, runsOf, smoothCurvature, worst } from './measure';
+import { branchLinked, gapNear, ribbonProfile, runsOf, smoothCurvature, worst } from './measure';
 
 /** One issue per stretch where `value` exceeds the warning level; an error if its peak passes the error level. */
 function checkLevels(
@@ -49,7 +49,8 @@ export function checkShape(track: TrackRuntime, rb: RibbonRuntime, report: Repor
     report,
     rb,
     'grade',
-    (i) => Math.abs(profile.grade[i]!),
+    // (the hole of a jump is not road: what the centre line does across it is nobody's grade)
+    (i) => (gapNear(rb, i) ? 0 : Math.abs(profile.grade[i]!)),
     L.gradeWarn,
     L.gradeError,
     (peak) =>

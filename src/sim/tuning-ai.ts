@@ -1,5 +1,5 @@
 /** Computer-driver numbers (design §6.3). Starting values: tune against the automated races. */
-import type { CpuLevel } from '@/core/types';
+import type { CpuLevel, TrackId } from '@/core/types';
 
 export interface CpuProfile {
   /** Share of the kart's top speed the driver aims for on the straights. */
@@ -17,6 +17,43 @@ export interface CpuProfile {
   shortcut: number;
 }
 
+/**
+ * What a track does to a level (design §6.3: the levels are for people, and people lose far more
+ * time on the harder tracks than a driver that knows the line by heart). `speed`, `corner` and
+ * `mistakes` multiply the level's own; they are tuned on each track against the stand-in human
+ * drivers of tests/sim-ai-levels.test.ts.
+ *
+ * A field is not seven drivers of one pace: the quickest sits `spread` above the level's pace and
+ * the slowest `tail` below it (shares of speed; see ai/level.ts for the ones between), so that a
+ * person always has somebody to race whatever their own pace is. On Normal the tail is long
+ * enough on each track for a beginner to catch the last driver now and then.
+ */
+export interface TrackPace {
+  speed: number;
+  corner: number;
+  mistakes: number;
+  spread: number;
+  tail: number;
+}
+
+export const CPU_TRACK: Record<TrackId, Record<CpuLevel, TrackPace>> = {
+  megacity: {
+    easy: { speed: 1, corner: 1, mistakes: 1, spread: 0.03, tail: 0.04 },
+    normal: { speed: 1.025, corner: 1, mistakes: 1, spread: 0.025, tail: 0.08 },
+    hard: { speed: 1.005, corner: 1, mistakes: 1, spread: 0.03, tail: 0.04 },
+  },
+  orbital: {
+    easy: { speed: 0.95, corner: 0.9, mistakes: 1.3, spread: 0.03, tail: 0.04 },
+    normal: { speed: 1.025, corner: 1, mistakes: 1.3, spread: 0.025, tail: 0.15 },
+    hard: { speed: 0.985, corner: 1, mistakes: 1, spread: 0.03, tail: 0.04 },
+  },
+  alien: {
+    easy: { speed: 0.93, corner: 0.82, mistakes: 1.3, spread: 0.03, tail: 0.04 },
+    normal: { speed: 1.01, corner: 0.98, mistakes: 1.3, spread: 0.025, tail: 0.23 },
+    hard: { speed: 0.955, corner: 0.9, mistakes: 1, spread: 0.03, tail: 0.04 },
+  },
+};
+
 export const CPU: Record<CpuLevel, CpuProfile> = {
   easy: { speed: 0.9, mistakes: 1, drift: false, itemSkill: 0.4, reaction: 0.35, corner: 0.8, shortcut: 0 },
   normal: {
@@ -30,6 +67,7 @@ export const CPU: Record<CpuLevel, CpuProfile> = {
   },
   hard: { speed: 1, mistakes: 0.15, drift: true, itemSkill: 1, reaction: 0.1, corner: 1.03, shortcut: 1 },
 };
+
 /** Mild rubber band for computer drivers: top-speed change at most this far ahead of / behind the humans. */
 export const CPU_RUBBER_BAND = 0.05;
 
@@ -120,18 +158,45 @@ export const AI = {
   gateSlack: 0.12,
   gateSlackPerSecond: 0.07,
   /** Timing a sweeper: it is taken to be anywhere it can get to within this long of the kart's arrival. */
-  sweeperSlack: 0.15,
+  sweeperSlack: 0.45,
   sweeperSlackPerSecond: 0.08,
+  /** A sweeper this many seconds away or less is dealt with before any kart. */
+  sweeperFirst: 2.5,
+  /** From this many seconds away the side picked to pass a sweeper is final. */
+  sweeperCommit: 1.5,
+  /** ...unless that side would now cost more than this many seconds and the other clearly less. */
+  sweeperRethink: 1.2,
+  /** Slowest a driver goes while letting a sweeper clear its side, m/s. */
+  sweeperCrawl: 3,
   /** With the doors this many seconds away and the timing right, the driver commits to its run. */
   gateCommit: 0.9,
   /** Waiting at a shut gate, a driver stops this far short of it. */
   gateHold: 2.5,
+  /** A gate this many seconds away or less is dealt with before any kart (the half is known early). */
+  gateFirst: 4,
+  /**
+   * Caught at a shut door, a driver leans on it at gateLeanSpeed and is carried along to the open
+   * half, unless waiting for it to open is not at least gateLeanGain seconds slower than that.
+   */
+  gateLeanSpeed: 4,
+  gateLeanGain: 0.3,
+  /** Share of the slide speed of hazards/tuning.ts at which a leaning kart really gets along. */
+  gateLeanShare: 0.45,
+  /** Passing a hazard, a driver already makes room for a gate that stands within this distance, m. */
+  chainReach: 40,
   /** Share of top speed a driver eases to while no way past a moving hazard is open. */
   hazardEase: 0.6,
   /** To get past something a driver will use this much of the wall margin. */
   dodgeSqueeze: 0.6,
   /** How fast the driver moves its line sideways, m/s. */
   offsetRate: 5,
+  /**
+   * Passing a hazard, the driver steers by the racing line at the hazard instead of the line at
+   * its look-ahead point: fully once that point reaches the hazard, not at all while the hazard
+   * is aimBlend metres beyond it; the change is made at aimBiasRate m/s sideways.
+   */
+  aimBlend: 25,
+  aimBiasRate: 8,
   /** Sideways speed the driver counts on when judging whether it can get round something in time. */
   lateralSpeed: 4,
   /** Sideways room given to another kart when passing. */
@@ -155,6 +220,14 @@ export const AI = {
   followGap: 1.2,
   followTime: 0.45,
   followCrawl: 4,
+  /**
+   * Single file: where the room between the wall margins is under singleFile metres, nobody
+   * passes a kart unless it is doing less than singleFileSlow m/s or less than singleFileShare
+   * of what the driver would do there alone.
+   */
+  singleFile: 9,
+  singleFileSlow: 10,
+  singleFileShare: 0.85,
   /** This far before a hole in the road nobody lifts for traffic: the jump needs the speed, m. */
   jumpRunUp: 50,
 
@@ -167,6 +240,8 @@ export const AI = {
   /** A shortcut with doors is left alone with another kart this close ahead or behind, metres. */
   shortcutClearAhead: 45,
   shortcutClearBehind: 15,
+  /** A shortcut with doors is taken only if the doors will make the kart lose no more than this, s. */
+  shortcutMaxWait: 0.4,
   /** Extra timing slack asked of doors on a shortcut: a miss there costs far more than the main road. */
   shortcutGateSlack: 0.1,
   /**

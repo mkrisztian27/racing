@@ -15,6 +15,8 @@ import { buildTrack } from '@/sim/track/build';
 import { ribbonProfile, trackStats, validateTrack } from '@/sim/track/validate';
 import { KART } from '@/sim/tuning';
 import { alien } from '@/tracks/alien';
+import { input, makeWorld, placeKart, seconds, skipCountdown } from './helpers/bot';
+import { noviceDriver, soloRun, trackOf } from './track-drive-kit';
 
 const track = buildTrack(alien);
 const stats = trackStats(track);
@@ -323,3 +325,44 @@ describe('Glowmoss Canyon', () => {
     }
   });
 });
+
+describe('Glowmoss Canyon: a first-time player among the stems', () => {
+  it('is rescued at most once a lap on average, and never twice at one place', () => {
+    // a beginner stopped dead-centre against a stem used to be rescued back to the same spot
+    // twenty times and more in a row (main s 134 and 167)
+    let falls = 0;
+    let laps = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const run = soloRun('alien', { driver: noviceDriver(seed), limit: 300 });
+      expect(run.tally.finished, `seed ${seed}`).toBe(true);
+      falls += run.tally.falls;
+      laps += run.tally.laps.length;
+      const at = run.tally.fallAt.slice().sort((a, b) => a - b);
+      for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!, `seed ${seed}: ${at.join(', ')}`).toBeGreaterThan(25);
+    }
+    expect(falls / laps).toBeLessThanOrEqual(1);
+  });
+
+  it('carries a kart round every stem it is driven straight into, pedal down, without a rescue', () => {
+    const built = trackOf('alien');
+    for (const stem of built.features) {
+      if (stem.type !== 'pillar') continue;
+      for (const off of [0, 0.4, -0.4]) {
+        const world = makeWorld(built, { karts: 1 });
+        skipCountdown(world);
+        const k = placeKart(world, 0, { s: stem.s - 14, d: stem.d + off, speed: 12 });
+        let falls = 0;
+        let i = 0;
+        for (; i < seconds(10) && k.at.s < stem.s + 10; i++) {
+          world.setInput(0, input({ throttle: 1 }));
+          world.step();
+          for (const e of world.drainEvents()) if (e.type === 'fall') falls++;
+        }
+        expect(falls, `stem at ${stem.s.toFixed(0)}, offset ${off}`).toBe(0);
+        expect(k.at.s, `stem at ${stem.s.toFixed(0)}, offset ${off}`).toBeGreaterThan(stem.s + 10);
+        expect(i / 60, `stem at ${stem.s.toFixed(0)}, offset ${off}`).toBeLessThan(6);
+      }
+    }
+  });
+});
+

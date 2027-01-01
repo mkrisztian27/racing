@@ -16,13 +16,22 @@ export const HAZARD = {
   gateHalfThickness: 0.5,
   /** A kart higher than this above the road flies over a gate. */
   gateHeight: 3,
-  /** How far past the centre line the barrier still stops a kart's centre (its end is not a knife edge). */
-  gateEndMargin: 0.3,
   /** The barrier reaches this far beyond the road edge and shoulder on its side. */
   gateOverhang: 2,
   gateBounce: 0.25,
   /** Share of sideways speed kept after running into a gate. */
   gateLateralKeep: 0.5,
+
+  /**
+   * A kart pressed against a pillar or a closed gate is carried along its surface at this speed
+   * (m/s), round the pillar or toward the open half of the gate: solid things deflect, they never
+   * hold a kart on the spot.
+   */
+  slideSpeed: 5,
+  /** The nose decides which way round a pillar only when it points this far (sine) off the square hit. */
+  slideNose: 0.15,
+  /** Contacts slower than this do not bounce: a kart leaning on something stays in touch and slides. */
+  restSpeed: 1.5,
 
   /** A sweeper can be jumped only by a kart higher than its own height plus this. */
   sweeperClearance: 0.5,

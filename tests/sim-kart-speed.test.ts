@@ -104,3 +104,58 @@ describe('reversing', () => {
     }
   });
 });
+
+describe('karts that bump each other', () => {
+  /** Two karts side by side, each steering into the other, pedal down. Returns the highest speed / top seen. */
+  function leanOnEachOther(pilots: ['nova' | 'pix' | 'rook', 'nova' | 'pix' | 'rook']): number {
+    const world = skipCountdown(makeWorld(plaza, { karts: 2, pilots }));
+    const a = placeKart(world, 0, { s: 110, d: -1.2, speed: top * 0.98 });
+    const b = placeKart(world, 1, { s: 110, d: 1.2, speed: top * 0.98 });
+    let share = 0;
+    let bumps = 0;
+    for (let i = 0; i < seconds(4); i++) {
+      // each steers toward the other whenever they have drifted apart, as karts fighting for a line do
+      const gap = b.at.d - a.at.d;
+      world.setInput(0, input({ throttle: 1, steer: gap > 1.6 ? 0.5 : 0.15 }));
+      world.setInput(1, input({ throttle: 1, steer: gap > 1.6 ? -0.5 : -0.15 }));
+      bumps += run(world, 1).filter((e) => e.type === 'bump').length;
+      if (i > seconds(1)) {
+        share = Math.max(share, a.speed / (top * a.mods.topSpeed), b.speed / (top * b.mods.topSpeed));
+      }
+    }
+    expect(bumps).toBeGreaterThan(2);
+    return share;
+  }
+
+  it('do not make speed: two karts leaning on each other stay at their own top speed', () => {
+    expect(leanOnEachOther(['nova', 'nova'])).toBeLessThan(1.01);
+    expect(leanOnEachOther(['pix', 'rook'])).toBeLessThan(1.01);
+  });
+
+  it('pass speed on, but no more than the faster kart had, and what is above the cap is gone in half a second', () => {
+    const world = skipCountdown(makeWorld(plaza, { karts: 2 }));
+    const front = placeKart(world, 0, { s: 120, speed: top });
+    const back = placeKart(world, 1, { s: 112, speed: top });
+    applyBoost(world, back, 'turbo', BOOST.turbo, 1.2);
+    world.setInput(0, input({ throttle: 1 }));
+    world.setInput(1, input({ throttle: 1 }));
+    let peak = 0;
+    let peakAt = -1;
+    let rammer = 0;
+    let after = Infinity;
+    for (let i = 0; i < seconds(4); i++) {
+      const before = Math.max(back.speed, front.speed);
+      run(world, 1);
+      if (front.speed > peak + 0.05) {
+        peak = front.speed;
+        peakAt = i;
+        rammer = before;
+      }
+      // the kart behind keeps pushing for a moment; measure half a second after the last push
+      if (peakAt >= 0 && i === peakAt + seconds(0.6)) after = front.speed;
+    }
+    expect(peak).toBeGreaterThan(top * 1.03); // it was pushed
+    expect(peak).toBeLessThanOrEqual(rammer + 1e-6); // and never faster than the kart that pushed it
+    expect(after).toBeLessThan(top * 1.02);
+  });
+});

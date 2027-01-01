@@ -4,6 +4,9 @@
  * kart back on its own road, facing forward, a few seconds poorer.
  */
 import { describe, expect, it } from 'vitest';
+import { hitKart } from '@/sim/actions';
+import { BOOST, TOP_SPEED } from '@/sim/tuning';
+import { botInput, input, makeWorld, placeKart, seconds, skipCountdown } from './helpers/bot';
 import { EDGE_OPEN, makeFrame, SURF_LAUNCH } from '@/core/track';
 import type { TrackId } from '@/core/types';
 import {
@@ -108,9 +111,14 @@ describe('the fastest kart over each jump', () => {
         orb.frameAt(0, r.landS, frame);
         expect(frame.edgeL === EDGE_OPEN || frame.edgeR === EDGE_OPEN, `v ${speed} d ${d}`).toBe(false);
       }
-    // at the pad speed of the fastest class the sweep after the landing is still makeable
-    for (const d of [0, -5.5, 5.5])
-      expect(tryJump(hull, { speed: 42, d, pilot: 'rook', speedClass: 'hyper' }).fell, `d ${d}`).toBe(false);
+    // the sweep after the landing is makeable at the pad speed of the fastest class, and the rail
+    // on its outside keeps even a kart held at turbo speed all the way round on the road
+    for (const speed of [42, 44, 45, FASTEST])
+      for (const pilot of ['rook', 'nova', 'pix'] as const)
+        for (const d of [0, -5.5, 5.5]) {
+          const r = tryJump(hull, { speed, d, pilot, speedClass: 'hyper' });
+          expect(r.fell, `v ${speed} d ${d} ${pilot}`).toBe(false);
+        }
   });
 
   it('never leaves the road off the Glowmoss crest: a hop at most, with walls either side', () => {
@@ -192,6 +200,46 @@ describe('rescue from the open edges', () => {
           expect(r.hazard, label).toBeGreaterThan(8);
         }
     }
-    expect(falls).toBeGreaterThan(5);
+    // (Halo Station is open on one side only: half as many ways to fall)
+    expect(falls).toBeGreaterThan(id === 'orbital' ? 3 : 5);
   });
 });
+
+describe('a kart spun on the run-up to the Neon Heights jump', () => {
+  const lip = mega.sOf({ tag: 'lip' });
+
+  /** Drives from `back` metres before the lip, pedal down; `spin` hits the kart with an item first. */
+  function attempt(speedClass: 'cruise' | 'race' | 'hyper', back: number, speed: number, spin: boolean): boolean {
+    const world = makeWorld(mega, { karts: 1, speed: speedClass });
+    skipCountdown(world);
+    const k = placeKart(world, 0, { s: lip - back, d: 0, speed });
+    k.lastSafe.s = lip - 90;
+    if (spin) expect(hitKart(world, k, 'comet', -1)).toBe(true);
+    const out = input();
+    for (let i = 0; i < seconds(8) && k.at.s < lip + 30; i++) {
+      botInput(world, 0, out);
+      out.brake = 0;
+      out.throttle = 1;
+      world.setInput(0, out);
+      world.step();
+      if (world.drainEvents().some((e) => e.type === 'fall')) return false;
+    }
+    return k.at.s > lip + 30;
+  }
+
+  it('is carried over the gap wherever it was hit: a hit is not also a fall', () => {
+    // hit 12 to 28 m before the lip, a kart used to reach the gap at 8 to 15 m/s and drop into it
+    for (const speedClass of ['cruise', 'race', 'hyper'] as const)
+      for (let back = 2; back <= 44; back += 2) {
+        const pad = TOP_SPEED[speedClass] * BOOST.pad;
+        expect(attempt(speedClass, back, pad, true), `${speedClass}, hit ${back} m before the lip`).toBe(true);
+      }
+  });
+
+  it('clears the gap from a standstill anywhere on the ramp up to 4 m from the lip', () => {
+    for (const speedClass of ['cruise', 'hyper'] as const)
+      for (let back = 4; back <= 18; back += 2)
+        expect(attempt(speedClass, back, 0, false), `${speedClass}, stopped ${back} m before the lip`).toBe(true);
+  });
+});
+

@@ -1,111 +1,62 @@
 import { describe, expect, it } from 'vitest';
 import { neutralInput } from '@/core/input';
-import { gateBlockedSide, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import type { KartState } from '@/core/sim';
-import type { TrackRuntime } from '@/core/track';
-import type { CpuLevel } from '@/core/types';
+import type { CpuLevel, TrackId } from '@/core/types';
 import { rubberBand } from '@/sim/ai/awareness';
-import { runRace, type StandIn } from '@/sim/ai/testkit';
+import { ownPace, raceLevel } from '@/sim/ai/level';
+import { raceSetup, runRace } from '@/sim/ai/testkit';
 import { buildTrack } from '@/sim/track/build';
-import { COUNTDOWN, KART } from '@/sim/tuning';
-import { CPU_RUBBER_BAND } from '@/sim/tuning-ai';
-import type { World } from '@/sim/world';
+import { COUNTDOWN } from '@/sim/tuning';
+import { CPU, CPU_RUBBER_BAND, CPU_TRACK, RUBBER_BAND } from '@/sim/tuning-ai';
+import { createWorld } from '@/sim/world';
 import { TRACK_DEFS } from '@/tracks';
-import { botInput } from './helpers/bot';
-
-/**
- * Where across the road a person who looks where they are going would be: the pure-pursuit
- * helper follows the centre line, which runs straight into gates, drones and rock pillars.
- */
-function sensibleLane(world: World, k: KartState, lane: number): number {
-  const track = world.track;
-  if (k.at.ribbon !== 0) return lane;
-  const v = Math.max(k.speed, 10);
-  let nearest = 50;
-  let out = lane;
-  for (const f of track.features) {
-    if (f.type === 'boostPad' || f.ribbon !== 0) continue;
-    let ahead = f.s - k.at.s;
-    if (ahead < -track.length / 2) ahead += track.length;
-    if (ahead < -3 || ahead > nearest) continue;
-    const at = world.time + Math.max(0, ahead) / v;
-    const half = track.main.halfWidth[Math.round(f.s / track.main.step) % track.main.n]!;
-    const edge = half - KART.radius - 1;
-    if (f.type === 'gate') {
-      out = gateBlockedSide(f, at) < 0 ? 3.5 : -3.5;
-    } else if (f.type === 'sweeper') {
-      if (!sweeperActive(f, at)) continue;
-      out = sweeperD(f, at) > 0 ? -edge : edge;
-    } else if (f.type === 'pillar' || f.type === 'geyser') {
-      if (f.type === 'geyser' && geyserPhase(f, at) === 0) continue;
-      const keep = f.radius + KART.radius + 1;
-      if (Math.abs(f.d - lane) > keep) continue;
-      out = f.d > 0 ? f.d - keep : f.d + keep;
-    }
-    nearest = ahead;
-  }
-  return Math.max(-20, Math.min(20, out));
-}
-
-/** A competent person: clean lines at full corner speed, no drifting, no items. */
-export const competent: StandIn = (world, id, out) => {
-  botInput(world, id, out, { lane: sensibleLane(world, world.karts[id]!, 0) });
-};
-
-/** A novice: well under the limit in corners, wandering across the road, no drifting, no items. */
-export const novice: StandIn = (world, id, out) => {
-  const wobble = 2.2 * Math.sin(world.time * 0.9 + id);
-  botInput(world, id, out, { cornerSpeed: 0.72, lane: sensibleLane(world, world.karts[id]!, wobble) });
-};
+import { expectFairLevels } from './helpers/levels';
+import { competent } from './helpers/standins';
 
 const tracks = Object.values(TRACK_DEFS).map((def) => buildTrack(def));
 
-function places(who: StandIn, cpu: CpuLevel, on: TrackRuntime[], seeds: number[]): number[] {
-  const out: number[] = [];
-  for (const track of on) {
-    for (const seed of seeds) {
-      const slot = (seed * 3) % 8;
-      const r = runRace(track, { cpu, seed, humans: { [slot]: who }, untilHumansFinish: true, timeLimit: 200 });
-      out.push(r.order.indexOf(slot) + 1);
+// The same targets for Halo Station and Glowmoss Canyon are in sim-ai-levels-orbital.test.ts and
+// sim-ai-levels-alien.test.ts (a file each, so the three run side by side).
+describe('how hard each level is for a person on Neon Heights (stand-in drivers, rubber band on)', () => {
+  it('Easy, Normal and Hard meet their targets', () => {
+    expectFairLevels('megacity');
+  }, 300_000);
+});
+
+describe('the pace of a field', () => {
+  it('is set per track and level, and spread over the grid the same way in every race', () => {
+    for (const id of Object.keys(TRACK_DEFS) as TrackId[]) {
+      const speeds = {} as Record<CpuLevel, number[]>;
+      for (const cpu of ['easy', 'normal', 'hard'] as const) {
+        const track = tracks.find((t) => t.def.id === id)!;
+        const world = createWorld(raceSetup(track, { cpu, seed: 1 }), track);
+        const level = raceLevel(world);
+        expect(level.speed).toBeCloseTo(CPU[cpu].speed * CPU_TRACK[id][cpu].speed, 9);
+        expect(level.corner).toBeCloseTo(CPU[cpu].corner * CPU_TRACK[id][cpu].corner, 9);
+        const own = world.karts.map((k) => ownPace(level, k.id));
+        // One driver on the level's pace or just under, the quickest `spread` above it, the slowest
+        // `tail` below; no two alike.
+        expect(Math.max(...own)).toBeCloseTo(1 + level.spread, 9);
+        expect(Math.min(...own)).toBeCloseTo(1 - level.tail, 9);
+        expect(new Set(own.map((p) => p.toFixed(6))).size).toBe(8);
+        speeds[cpu] = own.map((p) => p * level.speed).sort((a, b) => a - b);
+      }
+      // The levels stay apart where a player sees it. Easy's quickest driver is slower than the
+      // middle of a Normal field and than anybody on Hard. A Normal field is strung out, with its
+      // leaders near Hard's pace on the straights; a Hard field is tight, all of it is quicker
+      // than the back half of a Normal one, and it takes its corners harder.
+      expect(speeds.easy[7]!, id).toBeLessThan(speeds.normal[4]!);
+      expect(speeds.easy[7]!, id).toBeLessThan(speeds.hard[0]!);
+      expect(speeds.hard[0]!, id).toBeGreaterThan(speeds.normal[1]! * 1.01);
+      expect(speeds.hard[7]! - speeds.hard[0]!, id).toBeLessThan(speeds.normal[7]! - speeds.normal[0]!);
+      const corner = (cpu: CpuLevel): number => CPU[cpu].corner * CPU_TRACK[id][cpu].corner;
+      expect(corner('hard'), id).toBeGreaterThan(corner('normal') * 1.01);
+      expect(corner('normal'), id).toBeGreaterThan(corner('easy') * 1.05);
+      // Nobody is asked for much more than its kart has (it cannot go faster than that anyway).
+      expect(speeds.hard[7]!, id).toBeLessThanOrEqual(1.04);
+      expect(speeds.normal[7]!, id).toBeLessThanOrEqual(1.04);
     }
-  }
-  return out;
-}
-
-const count = (list: number[], ok: (place: number) => boolean): number => list.filter(ok).length;
-
-/**
- * Finishing places of one stand-in against seven drivers, measured over six seeds a track
- * (megacity / Halo Station / Glowmoss Canyon):
- *
- *   Easy    competent  1st in 6/6, 6/6, 4/4      novice  top half 6/6, 1/6, 0/4
- *   Normal  competent  podium 4/6, 6/6, 2/4 (wins 4, 2, 0)
- *   Hard    competent  mean place 4.3, 7.0, 7.8
- *
- * The novice stand-in loses most of its time to the hazards of the two later tracks, which it
- * reads poorly, so its check is on megacity only.
- */
-describe('how hard each level is for a person (stand-in drivers, rubber band on)', () => {
-  const seeds = [1, 2];
-
-  it('Easy: a competent driver wins, a novice is in the hunt', () => {
-    const good = places(competent, 'easy', tracks, seeds);
-    expect(count(good, (p) => p === 1)).toBeGreaterThanOrEqual(good.length - 1);
-    const fresh = places(novice, 'easy', [tracks[0]!], [1, 2, 3]);
-    expect(count(fresh, (p) => p <= 4)).toBeGreaterThanOrEqual(2);
-  }, 120_000);
-
-  it('Normal: a competent driver is near the front but does not walk it', () => {
-    const good = places(competent, 'normal', tracks, seeds);
-    expect(count(good, (p) => p <= 4)).toBeGreaterThanOrEqual(good.length / 2);
-    expect(count(good, (p) => p === 1)).toBeLessThan(good.length);
-  }, 120_000);
-
-  it('Hard: clean driving alone does not win', () => {
-    const good = places(competent, 'hard', tracks, seeds);
-    expect(count(good, (p) => p === 1)).toBeLessThanOrEqual(good.length / 2);
-    expect(good.reduce((a, b) => a + b, 0) / good.length).toBeGreaterThan(3);
-  }, 120_000);
+  });
 });
 
 describe('rubber band', () => {
@@ -137,4 +88,34 @@ describe('rubber band', () => {
       expect(r.topSpeedShare).toBeLessThanOrEqual(1.005);
     }
   }, 60_000);
+
+  it('slows the drivers ahead of everybody and helps those behind everybody, and leaves the rest alone', () => {
+    // It used to be measured from the average of the people in the race: with a quick and a slow
+    // friend, the drivers between the two were slowed for the one and pushed past the other.
+    const track = tracks[0]!;
+    const setup = raceSetup(track, { cpu: 'normal', seed: 1, humans: { 0: competent, 1: competent } });
+    const world = createWorld(setup, track);
+    world.time = RUBBER_BAND.delay + 1;
+    const [quick, slow, driver] = world.karts as [KartState, KartState, KartState];
+    quick.progress = 1000;
+    slow.progress = 600;
+    const at = (progress: number): number => {
+      driver.progress = progress;
+      return rubberBand(world, driver);
+    };
+    expect(at(1000 + RUBBER_BAND.far + 10)).toBeCloseTo(-CPU_RUBBER_BAND, 9);
+    expect(at(1000 + RUBBER_BAND.near / 2)).toBe(0);
+    expect(at(800)).toBe(0);
+    expect(at(600 - RUBBER_BAND.near / 2)).toBe(0);
+    expect(at(600 - RUBBER_BAND.far - 10)).toBeCloseTo(CPU_RUBBER_BAND, 9);
+    // Half way out it is half strength.
+    expect(at(1000 + (RUBBER_BAND.near + RUBBER_BAND.far) / 2)).toBeCloseTo(-CPU_RUBBER_BAND / 2, 9);
+    // A person who has finished no longer counts.
+    slow.finished = true;
+    expect(at(600 - RUBBER_BAND.far - 10)).toBeCloseTo(CPU_RUBBER_BAND, 9);
+    expect(at(800)).toBeCloseTo(CPU_RUBBER_BAND, 9);
+    // Off for the first seconds of a race, while the grid sorts itself out.
+    world.time = RUBBER_BAND.delay - 1;
+    expect(at(0)).toBe(0);
+  });
 });

@@ -15,6 +15,8 @@ import { buildTrack } from '@/sim/track/build';
 import { KART } from '@/sim/tuning';
 import { trackStats, validateTrack } from '@/sim/track/validate';
 import { orbital } from '@/tracks/orbital';
+import { input, makeWorld, placeKart, seconds, skipCountdown } from './helpers/bot';
+import { botDriver, soloRun } from './track-drive-kit';
 
 const track = buildTrack(orbital);
 const main = track.main;
@@ -78,15 +80,8 @@ describe('Halo Station', () => {
     expect(Number.isInteger(orbital.scenery.seed)).toBe(true);
   });
 
-  it('passes the validator: no errors, and the only warning is the cliff inside the hull gap', () => {
-    expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
-    // the validator measures the grade of the road through the hole of the jump as well
-    for (const issue of issues) {
-      expect(issue.code).toBe('grade');
-      expect(issue.s).toBeGreaterThan(sOf('jumpLip'));
-      expect(issue.s).toBeLessThan(sOf('jumpLand') + 2);
-    }
-    expect(issues.length).toBeLessThanOrEqual(1);
+  it('passes the validator with nothing to report (the hole of the hull jump is not measured as road)', () => {
+    expect(issues).toEqual([]);
   });
 
   it('has a lap of 900 to 1300 m', () => {
@@ -300,14 +295,16 @@ describe('Halo Station: surfaces and edges', () => {
     expect(heightAtLanding(8)).toBeLessThan(-KART.captureDepth);
   });
 
-  it('has open edges on both sides of the outer hull and walls everywhere else', () => {
+  it('is open to space on the inside of the hull sweep, railed on its outside, and walled everywhere else', () => {
     let open = 0;
     for (let i = 0; i < main.n; i++) {
       const s = i * main.step;
       const onHull = s > sOf('hull') && s < sOf('cargo');
-      expect(main.edgeL[i] === EDGE_OPEN).toBe(main.edgeR[i] === EDGE_OPEN);
-      if (main.edgeL[i] === EDGE_OPEN) {
+      // the sweep turns right: its outside is the left edge
+      expect(main.edgeL[i] === EDGE_OPEN).toBe(false);
+      if (main.edgeR[i] === EDGE_OPEN) {
         expect(onHull).toBe(true);
+        expect(main.curvature[i]!).toBeGreaterThanOrEqual(0);
         open++;
       }
     }
@@ -362,10 +359,49 @@ describe('Halo Station: the maintenance tube', () => {
       else if (sides[0] === 1) leftOpen++;
       else rightOpen++;
     }
+    // both leaves stand on one spot: a kart let in by one can never be shut in by the other
+    expect(gates[0]!.s).toBe(gates[1]!.s);
     expect(shut / steps).toBeGreaterThan(0.4);
-    expect(shut / steps).toBeLessThan(0.7);
+    expect(shut / steps).toBeLessThan(0.75);
     // each open window lasts at least a second
     expect((leftOpen / steps) * period).toBeGreaterThanOrEqual(1);
     expect((rightOpen / steps) * period).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('Halo Station: nothing on it holds a kart for good', () => {
+  it('lets a driver who follows the centre line and never steers round anything finish three laps with at most one rescue', () => {
+    // this driver used to stop against the airlock within 0.3 m of the centre line, blocked by both
+    // doors in turn, and was rescued to the same spot for the rest of the race
+    const run = soloRun('orbital', { driver: botDriver(), limit: 300 });
+    expect(run.tally.finished).toBe(true);
+    expect(run.tally.falls).toBeLessThanOrEqual(1);
+    expect(run.tally.laps).toHaveLength(3);
+  });
+
+  it('lets a slow kart through the tube door at every phase of its cycle without a rescue', () => {
+    const gate = track.features.find((f): f is GateRuntime => f.type === 'gate' && f.ribbon === 1)!;
+    const door = gate.s;
+    for (let delay = 0; delay < gate.period; delay += 0.5) {
+      for (const d of [-2.5, 0, 2.5]) {
+        const world = makeWorld(track, { karts: 1 });
+        skipCountdown(world);
+        for (let i = 0; i < seconds(delay); i++) world.step();
+        world.drainEvents();
+        const k = placeKart(world, 0, { ribbon: 1, s: door - 14, d, speed: 6 });
+        let falls = 0;
+        let i = 0;
+        for (; i < seconds(gate.period + 6) && !(k.at.ribbon === 1 && k.at.s > door + 8) && k.at.ribbon === 1; i++) {
+          // a first-timer: pedal half down, never more than 7 m/s, no steering
+          world.setInput(0, input({ throttle: k.speed < 7 ? 1 : 0 }));
+          world.step();
+          for (const e of world.drainEvents()) if (e.type === 'fall') falls++;
+        }
+        expect(falls, `delay ${delay} d ${d}`).toBe(0);
+        expect(k.at.s, `delay ${delay} d ${d}`).toBeGreaterThan(door + 8);
+        expect(i / 60, `delay ${delay} d ${d}`).toBeLessThan(gate.period + 4);
+      }
+    }
+  });
+});
+

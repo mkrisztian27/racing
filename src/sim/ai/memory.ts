@@ -2,7 +2,8 @@
 import type { KartState } from '@/core/sim';
 import type { Rng } from '@/core/rng';
 import type { ItemId } from '@/core/types';
-import { AI, CPU } from '../tuning-ai';
+import { AI } from '../tuning-ai';
+import { ownPace, raceLevel } from './level';
 import type { World } from '../world';
 
 export type Mistake = 'none' | 'lateBrake' | 'wide' | 'lift' | 'lateDrift';
@@ -13,6 +14,10 @@ export interface AiMemory {
   /** Race time at which the driver first presses the accelerator. */
   launchAt: number;
 
+  /** This driver's own pace within its field: a factor on the level's speed and corner shares. */
+  pace: number;
+  /** The speed the driver was aiming for last tick with nothing in its way, m/s. */
+  ownSpeed: number;
   /** This driver's own preferred shift from the racing line, metres. */
   lane: number;
   /** Sideways shift from the racing line the driver is currently holding, metres. */
@@ -26,6 +31,17 @@ export interface AiMemory {
   gateSide: -1 | 0 | 1;
   /** While race time is below this the driver is on its run at those doors and does not re-plan. */
   gateGoUntil: number;
+
+  /**
+   * Per track feature: the side picked to pass a sweeper that is in view (0 none yet, -1 left,
+   * +1 right; ±2 once it is final because the sweeper is too close to change).
+   */
+  sweeperSide: Int8Array;
+  /**
+   * Correction to the steering aim while a hazard is being avoided, metres: the difference
+   * between the racing line at the hazard and the line at the point the driver steers for.
+   */
+  aimBias: number;
 
   /** Shortcut the driver means to take at the next junction (ribbon index), 0 = stay on the main road. */
   branch: number;
@@ -70,12 +86,14 @@ export function aiMemory(world: World, k: KartState): AiMemory {
   let mem = slot.ai;
   if (!mem) {
     const rng = world.rng.fork();
-    const level = CPU[world.setup.cpu];
+    const level = raceLevel(world);
     mem = {
       rng,
       // Sharp drivers press inside the start-boost window before GO; slow ones react after it.
       launchAt:
         rng.range(-0.28, -0.05) + level.reaction * rng.range(0, 1.7) * (level.reaction > 0.15 ? 1 : 0),
+      pace: ownPace(level, k.id),
+      ownSpeed: 0,
       lane: rng.range(-AI.laneSpread, AI.laneSpread),
       offset: 0,
       avoidSide: 0,
@@ -83,6 +101,8 @@ export function aiMemory(world: World, k: KartState): AiMemory {
       gateGroup: -1,
       gateSide: 0,
       gateGoUntil: 0,
+      sweeperSide: new Int8Array(world.track.features.length),
+      aimBias: 0,
       branch: 0,
       decidedFor: 0,
       turboFor: 0,
