@@ -15,7 +15,7 @@ import { buildBackdrop, type Docked } from './backdrop';
 import { cargoCrane, cargoFloor, containerStack, doorSignal, gatesOnRibbon, stackFits, tunnelCasings } from './cargo';
 import { buildBridge, buildOuterHull, buildPlinth, Deck } from './deck';
 import { bridgeFittings, holoSigns, outliers, roadsideScatter, stationCore, tubeExterior } from './dressing';
-import { at, moved, vec } from './geo';
+import { at, moved, splitByPlace, vec } from './geo';
 import { airlockFrame, hangarBay, startGantry } from './hangar';
 import { antennaMast, hullBreach, solarArray, type Debris } from './hull';
 import { createKit, deckBasis, N, placeAt, tagS } from './kit';
@@ -186,7 +186,19 @@ export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
       materials[i]!.dispose();
       return;
     }
-    const mesh = new Mesh(layer.geo.toGeometry(), materials[i]);
+    const whole = layer.geo.toGeometry();
+    // Medium is where every phone starts: there the solid hull goes up in parts, and a frame draws
+    // those in view. (Low has little to leave out, and High runs where it does not matter.)
+    if (layer.name === 'station' && ctx.quality === 'medium') {
+      for (const part of splitByPlace(whole, 3)) {
+        const mesh = new Mesh(part, materials[i]);
+        mesh.name = layer.name;
+        mesh.matrixAutoUpdate = false;
+        group.add(mesh);
+      }
+      return;
+    }
+    const mesh = new Mesh(whole, materials[i]);
     mesh.name = layer.name;
     mesh.matrixAutoUpdate = false;
     // parts move in the vertex shader, cards turn to the camera: the resting bounds mean little

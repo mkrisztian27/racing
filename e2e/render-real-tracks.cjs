@@ -5,6 +5,7 @@
 //
 //   node e2e/render-real-tracks.cjs [megacity|orbital|alien ...] [lap] [wide] [low] [branch] [intro] [budget]
 //                                   [step=70] [quality=high] [from=0] [to=9999]
+//                                   [tier=medium]   (the budget on one tier only)
 //
 // It also checks what can be checked without eyes: the camera stays over the road and the right
 // way up at every picture, and the page reports no errors.
@@ -27,6 +28,8 @@ const kinds = args.filter((a) => ['lap', 'wide', 'low', 'branch', 'intro', 'budg
 const want = (kind) => kinds.length === 0 || kinds.includes(kind);
 const STEP = Number(option('step', 70));
 const QUALITY = option('quality', 'high');
+/** The budget on one tier only (low, medium, high). */
+const TIER = option('tier', '');
 const FROM = Number(option('from', 0));
 const TO = Number(option('to', 99999));
 
@@ -174,7 +177,7 @@ const BUDGET = { low: { calls: 100, triangles: 120_000 }, medium: { calls: 150, 
 
 /** Draw calls and triangles with all eight karts and their effects in view: on the grid and in the pack. */
 async function budget(open, track) {
-  for (const quality of ['low', 'medium', 'high']) {
+  for (const quality of TIER ? [TIER] : ['low', 'medium', 'high']) {
     let calls = 0;
     let triangles = 0;
     for (const query of ['pause=1', 't=2.5', 't=9', 'cam=lookBack&kart=0&t=9']) {

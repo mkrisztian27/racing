@@ -2,7 +2,7 @@
  * A small builder for merged static geometry with vertex colours. Every shape is described in a
  * basis (origin + three axes) taken from a road frame, so nothing here knows about world up.
  */
-import { BufferAttribute, BufferGeometry, Vector3, type Matrix4 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Sphere, Vector3, type Matrix4 } from 'three';
 import type { Vec3 } from '@/core/math';
 
 export type V = readonly [number, number, number];
@@ -494,6 +494,53 @@ export class Geo {
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/**
+ * Cuts a geometry into up to 2^halvings parts by place, so the parts behind the camera can be left
+ * out of a frame. The parts share the vertex buffers and differ in their index and bounds only: what
+ * is drawn is the same, triangle for triangle. Dispose every part (the buffers go with the first).
+ */
+export function splitByPlace(g: BufferGeometry, halvings: number): BufferGeometry[] {
+  const position = g.getAttribute('position').array;
+  const sphere = new Sphere();
+  const box = new Box3();
+  let parts: Uint32Array[] = [Uint32Array.from(g.getIndex()!.array)];
+  const centre = (index: Uint32Array, t: number, axis: number): number => position[index[t]! * 3 + axis]! + position[index[t + 1]! * 3 + axis]! + position[index[t + 2]! * 3 + axis]!;
+  const bounds = (index: Uint32Array): Box3 => {
+    box.makeEmpty();
+    for (const i of index) box.expandByPoint(scratch.set(position[i * 3]!, position[i * 3 + 1]!, position[i * 3 + 2]!));
+    return box;
+  };
+  for (let n = 0; n < halvings; n++) {
+    parts = parts.flatMap((index) => {
+      const size = bounds(index).getSize(scratch);
+      const axis = size.x >= size.y && size.x >= size.z ? 0 : size.z >= size.y ? 2 : 1;
+      let mean = 0;
+      for (let t = 0; t < index.length; t += 3) mean += centre(index, t, axis);
+      mean /= index.length / 3;
+      const low = new Uint32Array(index.length);
+      const high = new Uint32Array(index.length);
+      let a = 0;
+      let b = 0;
+      for (let t = 0; t < index.length; t += 3) {
+        const isLow = centre(index, t, axis) < mean;
+        for (let k = 0; k < 3; k++) {
+          if (isLow) low[a++] = index[t + k]!;
+          else high[b++] = index[t + k]!;
+        }
+      }
+      return [low.slice(0, a), high.slice(0, b)].filter((part) => part.length > 0);
+    });
+  }
+  return parts.map((index) => {
+    const part = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(g.attributes)) part.setAttribute(name, attribute);
+    part.setIndex(new BufferAttribute(index, 1));
+    bounds(index).getBoundingSphere(sphere);
+    part.boundingSphere = sphere.clone();
+    return part;
+  });
 }
 
 /** How dark the foot of a box or a lathed shape is painted, against 1 at its top. */
