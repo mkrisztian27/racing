@@ -15,6 +15,10 @@
  *   menu=1                              show the menu pad instead of a race
  *   reduced=1                           reduced motion
  *   hud=0                               hide the readout
+ *   hdr=0                               screen effects on 8-bit buffers, as on a device without
+ *                                       half-float render targets
+ *   post=0                              no screen effects at all, as after the chain failed to build
+ *   lowglow=1                           Low with the small glow chain
  *   rail=1                              the followed kart ignores its driver and glides along the
  *                                       centre line at 27 m/s (v=), so a picture of "the road at
  *                                       s" does not depend on how well anyone drives; with it,
@@ -29,10 +33,10 @@ import type { KartSetup, RaceSetup } from '@/core/sim';
 import type { TrackDef } from '@/core/track';
 import { PILOT_IDS, type Quality, type ThemeId } from '@/core/types';
 import type { CameraMode, RenderStats } from '@/core/view';
-import { createRenderer } from '@/render';
 import { Vector3 } from 'three';
 import { makeFrame } from '@/core/track';
-import { rendererMemory, rendererView, type RendererMemory } from '@/render/core/renderer';
+import type { PostInfo } from '@/render/post';
+import { createNebulaRenderer, rendererMemory, rendererPost, rendererPulse, rendererView, type RendererMemory } from '@/render/core/renderer';
 import { buildTrack } from '@/sim/track/build';
 import { createWorld, type World } from '@/sim/world';
 import { TRACK_DEFS } from '@/tracks';
@@ -81,6 +85,18 @@ interface Preview {
   cameraInfo(): { ribbon: number; s: number; d: number; h: number; halfWidth: number; upDot: number } | null;
   loseContext(): void;
   restoreContext(): void;
+  /** The screen effects of the last frame: passes, buffers, whether they are half float. Null without a chain object. */
+  post(): (PostInfo & { passes: number }) | null;
+  /**
+   * Puts the followed kart into a boost or a warp (seconds left; 0 ends it), optionally plays a
+   * hit on the picture, then draws `frames` frames of `dt` seconds without stepping the race so
+   * the screen effects ease to the new state.
+   */
+  fx(state: { boost?: number; warp?: number; hit?: boolean }, frames?: number, dt?: number): void;
+  /** Changes the quality (or reduced motion) as Settings would, in the middle of whatever is showing. */
+  setOptions(options: { quality?: 'auto' | Quality; reducedMotion?: boolean }): void;
+  /** Back to the home screen's launch pad. */
+  showMenu(): void;
 }
 
 type PhotoShot =
@@ -108,7 +124,11 @@ function makeSetup(): RaceSetup {
   return { raceId: 1, trackId: def.id, laps: def.laps, speed: 'race', cpu: 'normal', seed: 7, karts };
 }
 
-const renderer = createRenderer(canvas, { quality, reducedMotion: params.get('reduced') === '1' });
+const renderer = createNebulaRenderer(
+  canvas,
+  { quality, reducedMotion: params.get('reduced') === '1' },
+  { hdr: params.get('hdr') === '0' ? false : undefined, post: params.get('post') === '0' ? false : undefined, lowGlow: params.get('lowglow') === '1' },
+);
 let world: World = createWorld(makeSetup(), track);
 let paused = false;
 let showingRace = false;
@@ -229,7 +249,9 @@ async function start(): Promise<void> {
     window.__rp.frames++;
     if (window.__rp.frames % 10 === 0 && readout.style.display !== 'none') {
       const st = renderer.stats();
-      readout.textContent = `${trackName}/${def.theme} ${st.quality} x${st.resolutionScale.toFixed(2)}  ${st.drawCalls} calls  ${(st.triangles / 1000).toFixed(1)}k tris  ${st.fps.toFixed(0)} fps  t=${world.time.toFixed(1)}`;
+      const post = rendererPost(renderer);
+      const effects = post ? `${post.passes} passes${post.chain ? (post.hdr ? ' hdr' : ' 8-bit') : ''}` : 'no effects';
+      readout.textContent = `${trackName}/${def.theme} ${st.quality} x${st.resolutionScale.toFixed(2)}  ${st.drawCalls} calls  ${effects}  ${(st.triangles / 1000).toFixed(1)}k tris  ${st.fps.toFixed(0)} fps  t=${world.time.toFixed(1)}`;
     }
     requestAnimationFrame(frame);
   };
@@ -327,6 +349,20 @@ window.__rp = {
   },
   restoreContext() {
     loseExtension?.restoreContext();
+  },
+  post: () => rendererPost(renderer),
+  fx(state, frames = 10, dt = 0.1) {
+    const k = world.karts[localKart]!;
+    if (state.boost !== undefined) k.boostT = state.boost;
+    if (state.warp !== undefined) k.warpT = state.warp;
+    if (state.hit) rendererPulse(renderer, 'hit');
+    for (let i = 0; i < frames; i++) renderer.render(1, dt);
+  },
+  setOptions: (options) => renderer.setOptions(options),
+  showMenu() {
+    showingRace = false;
+    renderer.showMenu(PILOT_IDS.slice(0, 4).map((pilot, seat) => ({ pilot, seat, name: `Player ${seat + 1}` })));
+    renderer.render(1, DT);
   },
 };
 

@@ -1,15 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_SCALE, QualityGovernor, initialQuality, pixelRatioFor } from './quality';
+import { DROPPED_SCALE, MIN_SCALE, QualityGovernor, initialQuality, pixelRatioFor } from './quality';
 
-function run(g: QualityGovernor, seconds: number, frameSeconds: number): void {
-  for (let t = 0; t < seconds; t += frameSeconds) g.frame(frameSeconds);
+/** Feeds frames of one length for a while; returns how often the renderer was told to resize. */
+function run(g: QualityGovernor, seconds: number, frameSeconds: number, busyMs?: number): number {
+  let changes = 0;
+  for (let t = 0; t < seconds; t += frameSeconds) if (g.frame(frameSeconds, busyMs)) changes++;
+  return changes;
+}
+
+/** A governor with a race on screen, as after loadRace. */
+function racing(choice: 'auto' | 'low' | 'medium' | 'high', touch: boolean): QualityGovernor {
+  const g = new QualityGovernor(choice, touch);
+  g.setMeasuring(true);
+  return g;
+}
+
+/** Seconds of frames of this length until the tier is no longer `from` (or `limit`). */
+function secondsUntilTierLeaves(g: QualityGovernor, from: string, frameSeconds: number, limit = 60): number {
+  let t = 0;
+  while (g.quality === from && t < limit) {
+    g.frame(frameSeconds);
+    t += frameSeconds;
+  }
+  return t;
 }
 
 describe('quality', () => {
-  it('auto starts at medium on desktop and low on touch devices', () => {
+  it('auto starts at medium on desktops and on touch devices alike', () => {
     expect(initialQuality('auto', false)).toBe('medium');
-    expect(initialQuality('auto', true)).toBe('low');
+    expect(initialQuality('auto', true)).toBe('medium');
     expect(initialQuality('high', true)).toBe('high');
+    expect(new QualityGovernor('auto', true).quality).toBe('medium');
+    expect(new QualityGovernor('auto', true).scale).toBe(1);
   });
 
   it('caps the pixel ratio at 2 and the scale to 0.5..1', () => {
@@ -20,42 +42,194 @@ describe('quality', () => {
   });
 
   it('lowers the resolution when frames are slow, never below half', () => {
-    const g = new QualityGovernor('low', true);
+    const g = racing('low', true);
     run(g, 30, 1 / 25);
     expect(g.scale).toBeCloseTo(MIN_SCALE, 5);
     expect(g.quality).toBe('low');
   });
 
   it('raises the resolution again when there is headroom', () => {
-    const g = new QualityGovernor('low', true);
+    const g = racing('low', true);
     run(g, 20, 1 / 25);
     run(g, 40, 1 / 60);
     expect(g.scale).toBe(1);
   });
 
-  it('keeps an explicitly chosen medium or high tier at full resolution', () => {
-    const g = new QualityGovernor('high', false);
-    run(g, 30, 1 / 15);
-    expect(g.scale).toBe(1);
-    expect(g.quality).toBe('high');
+  it('sizes the step to the shortfall: a little slow gives a little, very slow gives a lot', () => {
+    const slight = racing('auto', true);
+    run(slight, 2, 1 / 44);
+    expect(slight.scale).toBeGreaterThan(0.8);
+    expect(slight.scale).toBeLessThan(1);
+    const heavy = racing('auto', true);
+    run(heavy, 2, 1 / 15);
+    expect(heavy.scale).toBeLessThanOrEqual(0.6 + 1e-9);
   });
 
-  it('auto drops a tier when half resolution is still too slow, and only then', () => {
-    const g = new QualityGovernor('auto', false);
+  it('never changes a tier chosen by hand; only low lets its scale move', () => {
+    for (const touch of [false, true]) {
+      const high = racing('high', touch);
+      expect(run(high, 30, 1 / 15)).toBe(0);
+      expect(high.scale).toBe(1);
+      expect(high.renderScale).toBe(1);
+      expect(high.quality).toBe('high');
+      const medium = racing('medium', touch);
+      expect(run(medium, 30, 1 / 15)).toBe(0);
+      expect(run(medium, 30, 1 / 120, 1)).toBe(0);
+      expect(medium.quality).toBe('medium');
+      expect(medium.renderScale).toBe(1);
+      const low = racing('low', touch);
+      run(low, 30, 1 / 15);
+      run(low, 60, 1 / 120, 1);
+      expect(low.quality).toBe('low');
+      expect(low.scale).toBe(1);
+    }
+  });
+
+  it('auto gives resolution first and drops to low only when half resolution is still too slow', () => {
+    const g = racing('auto', true);
+    run(g, 1, 1 / 20);
     expect(g.quality).toBe('medium');
-    run(g, 2, 1 / 20);
+    expect(g.scale).toBe(1); // one bad second changes nothing yet beyond the first decision
+    run(g, 1.2, 1 / 20);
     expect(g.quality).toBe('medium');
+    expect(g.scale).toBeLessThan(1);
     run(g, 30, 1 / 20);
     expect(g.quality).toBe('low');
   });
 
-  it('ignores pauses and tab switches', () => {
-    const g = new QualityGovernor('auto', false);
+  it('a device that cannot hold medium is on low within six seconds, and low starts modestly', () => {
+    for (const fps of [8, 15, 24, 40]) {
+      const g = racing('auto', true);
+      const t = secondsUntilTierLeaves(g, 'medium', 1 / fps);
+      expect(g.quality).toBe('low');
+      expect(t).toBeLessThanOrEqual(6);
+      expect(g.scale).toBe(DROPPED_SCALE);
+    }
+    // three frames a second: every frame is longer than a hitch, and it still gets there
+    const crawl = racing('auto', true);
+    expect(secondsUntilTierLeaves(crawl, 'medium', 0.3)).toBeLessThanOrEqual(8);
+    expect(crawl.quality).toBe('low');
+  });
+
+  it('a device that holds medium at a lower scale stays on medium', () => {
+    const g = racing('auto', true);
+    // slow at full resolution, fine once the scale has given
+    for (let t = 0; t < 40; t += 1 / 60) g.frame(g.scale > 0.8 ? 1 / 40 : 1 / 60);
+    expect(g.quality).toBe('medium');
+    expect(g.scale).toBeLessThanOrEqual(0.86);
+  });
+
+  it('auto never climbs back from low', () => {
+    const g = racing('auto', false);
+    run(g, 10, 1 / 15);
+    expect(g.quality).toBe('low');
+    run(g, 120, 1 / 120, 1);
+    expect(g.quality).toBe('low');
+    expect(g.scale).toBe(1);
+  });
+
+  it('a desktop with clear headroom steps up to high once, after ten seconds', () => {
+    const g = racing('auto', false);
+    run(g, 9, 1 / 60, 3);
+    expect(g.quality).toBe('medium');
+    expect(run(g, 3, 1 / 60, 3)).toBe(1);
+    expect(g.quality).toBe('high');
+    expect(g.scale).toBe(1);
+  });
+
+  it('no step up on a touch device, below full resolution, with dropped frames or a busy main thread', () => {
+    const phone = racing('auto', true);
+    run(phone, 60, 1 / 120, 1);
+    expect(phone.quality).toBe('medium');
+
+    const busy = racing('auto', false);
+    run(busy, 60, 1 / 60, 12);
+    expect(busy.quality).toBe('medium');
+
+    const stutter = racing('auto', false);
+    for (let i = 0; i < 60 * 60; i++) stutter.frame(i % 20 === 0 ? 1 / 30 : 1 / 61, 2);
+    expect(stutter.quality).toBe('medium');
+
+    const scaled = racing('auto', false);
+    for (let t = 0; t < 60; t += 1 / 60) scaled.frame(scaled.scale > 0.8 ? 1 / 40 : 1 / 60, 2);
+    expect(scaled.quality).toBe('medium');
+  });
+
+  it('a high that does not hold goes straight back to medium and is never tried again', () => {
+    const g = racing('auto', false);
+    run(g, 12, 1 / 60, 3);
+    expect(g.quality).toBe('high');
+    const t = secondsUntilTierLeaves(g, 'high', 1 / 30);
+    expect(g.quality).toBe('medium');
+    expect(g.scale).toBe(1);
+    expect(t).toBeLessThanOrEqual(3);
+    run(g, 120, 1 / 60, 3);
+    expect(g.quality).toBe('medium');
+    // not in the next race either, nor after a trip through Settings
+    g.setMeasuring(false);
+    g.setMeasuring(true);
+    run(g, 60, 1 / 60, 3);
+    expect(g.quality).toBe('medium');
+    g.setChoice('high', false);
+    g.setChoice('auto', false);
+    g.setMeasuring(true);
+    run(g, 60, 1 / 60, 3);
+    expect(g.quality).toBe('medium');
+  });
+
+  it('what a device settled on carries over to the next race; the home screen is not measured', () => {
+    const g = racing('auto', true);
+    for (let t = 0; t < 20; t += 1 / 60) g.frame(g.scale > 0.8 ? 1 / 40 : 1 / 60);
+    const settled = g.scale;
+    expect(settled).toBeLessThan(0.9);
+    g.setMeasuring(false); // the home screen: light and fast, and slow frames while it loads
+    expect(run(g, 30, 1 / 120, 1)).toBe(0);
+    expect(run(g, 5, 1 / 10)).toBe(0);
+    expect(g.scale).toBe(settled);
+    expect(g.quality).toBe('medium');
+    g.setMeasuring(true);
+    expect(g.scale).toBe(settled);
+
+    const slow = racing('auto', true);
+    run(slow, 10, 1 / 15);
+    expect(slow.quality).toBe('low');
+    slow.setMeasuring(false);
+    run(slow, 30, 1 / 60);
+    slow.setMeasuring(true);
+    expect(slow.quality).toBe('low');
+    run(slow, 30, 1 / 60);
+    expect(slow.quality).toBe('low');
+  });
+
+  it('measures nothing before the first race and ignores the first frames of one', () => {
+    const idle = new QualityGovernor('auto', false);
+    expect(run(idle, 30, 1 / 10)).toBe(0);
+    expect(idle.quality).toBe('medium');
+    const g = racing('auto', false);
+    expect(run(g, 0.7, 1 / 5)).toBe(0); // shaders compiling in the first frames
+    expect(g.scale).toBe(1);
+  });
+
+  it('ignores pauses, tab switches and single hitches', () => {
+    const g = racing('auto', false);
     for (let i = 0; i < 50; i++) g.frame(2);
     g.frame(0);
     g.frame(Number.NaN);
+    for (let i = 0; i < 600; i++) g.frame(i % 40 === 0 ? 0.4 : 1 / 60, 12);
     expect(g.scale).toBe(1);
     expect(g.quality).toBe('medium');
+  });
+
+  it('reports a change exactly when the scale or the tier moved', () => {
+    const g = racing('auto', true);
+    let scale = g.scale;
+    let tier = g.quality;
+    for (let t = 0; t < 12; t += 1 / 15) {
+      const changed = g.frame(1 / 15);
+      expect(changed).toBe(g.scale !== scale || g.quality !== tier);
+      scale = g.scale;
+      tier = g.quality;
+    }
   });
 });
 

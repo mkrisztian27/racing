@@ -1,6 +1,6 @@
 /** Twinkling star points on top of the painted sky: one draw call, animated in the vertex shader. */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMaterial, type IUniform, type Texture } from 'three';
-import type { SkyTheme } from './config';
+import { SKY_ORDER, type SkyTheme } from './config';
 import { SKY_ART } from './glsl';
 import { makeRandom } from './random';
 
@@ -171,7 +171,7 @@ export function createStars(theme: SkyTheme, count: number, seed: number, spikes
   material.name = `sky-stars-${theme}`;
   const points = new Points(geometry, material);
   points.name = 'sky-stars';
-  points.renderOrder = -9;
+  points.renderOrder = SKY_ORDER.stars;
   points.frustumCulled = false;
   return {
     points,

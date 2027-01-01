@@ -2,57 +2,99 @@
  * Quality tiers and dynamic resolution. Pure logic (no DOM, no Three.js) so it is unit-tested.
  *
  * The drawing buffer is  CSS size × min(devicePixelRatio, 2) × scale,  with scale in [0.5, 1].
- * On Low and in Auto the scale follows the measured frame time; Auto also steps the tier down
- * when even half resolution cannot hold the frame rate.
+ *
+ * Auto starts every device on Medium and measures while a race is on screen:
+ *   - too slow: the resolution scale gives first, in steps sized to the shortfall; half a second
+ *     apart; if half resolution is still too slow for a second and a half the tier drops to Low.
+ *     A device that cannot hold Medium stutters for about four seconds in all, once per page
+ *     session.
+ *   - clear headroom on a desktop (full resolution, no slow frames and little work per frame for
+ *     ten seconds): one step up to High. If High then proves too slow the tier goes straight back
+ *     to Medium and stays there for the rest of the session.
+ * What a device settled on is kept from race to race: nothing is measured on the home screen,
+ * and a new race starts on the tier and scale the last one ended on.
+ *
+ * A tier chosen by hand is never changed; only Low lets its resolution follow the frame time.
  */
 import type { Quality } from '@/core/types';
 
 export interface TierSettings {
-  bloom: boolean;
   /** Scale at the start of a race. */
   startScale: number;
   /** Whether the resolution scale follows the frame time when the tier was chosen explicitly. */
   dynamic: boolean;
-  /** Fraction of stars drawn. */
-  stars: number;
 }
 
 export const TIERS: Record<Quality, TierSettings> = {
-  low: { bloom: false, startScale: 0.75, dynamic: true, stars: 0.4 },
-  medium: { bloom: false, startScale: 1, dynamic: false, stars: 0.7 },
-  high: { bloom: true, startScale: 1, dynamic: false, stars: 1 },
+  low: { startScale: 0.75, dynamic: true },
+  medium: { startScale: 1, dynamic: false },
+  high: { startScale: 1, dynamic: false },
 };
 
 export const MAX_PIXEL_RATIO = 2;
 export const MIN_SCALE = 0.5;
 
-/** Auto starts at Medium on desktops and Low on touch devices; frame time decides from there. */
-export function initialQuality(choice: 'auto' | Quality, touch: boolean): Quality {
-  if (choice !== 'auto') return choice;
-  return touch ? 'low' : 'medium';
+/**
+ * Auto starts at Medium everywhere: a phone from 2020 on carries a half-float buffer and a
+ * quarter-resolution glow, and the frame time decides from there.
+ */
+export function initialQuality(choice: 'auto' | Quality, _touch = false): Quality {
+  return choice === 'auto' ? 'medium' : choice;
 }
 
-const ORDER: readonly Quality[] = ['low', 'medium', 'high'];
-
-/** Frames slower than this are "too slow" (about 48 fps) … */
+/** Frames slower than this on average are "too slow" (about 48 fps) … */
 const SLOW_MS = 21;
 /** … and faster than this leave room to raise the resolution (about 58 fps). */
 const FAST_MS = 17.2;
-/** Seconds between decisions, so one hitch never changes anything. */
-const DECIDE_EVERY = 1;
+/** The frame time the scale steers towards when it has to give. */
+const TARGET_MS = 16.7;
+/** A single frame longer than this is a hitch (a shader compiling, a buffer resized), not the frame rate … */
+const HITCH_MS = 250;
+/** … unless this many come in a row: then the device really is that slow. */
+const HITCH_RUN = 3;
+/** Longer than this is a pause or a tab switch, whatever came before. */
+const PAUSE_MS = 1000;
+/** Seconds of frames averaged for one decision. */
+export const DECIDE_EVERY = 0.5;
+/** Slow decisions in a row before anything changes, so one bad half second changes nothing. */
+const SLOW_STREAK = 2;
 /** Seconds of being too slow at the minimum scale before Auto drops a tier. */
-const DROP_AFTER = 4;
+export const DROP_AFTER = 1.5;
+/** Low after such a drop starts here and climbs while there is room: climbing is invisible, stuttering is not. */
+export const DROPPED_SCALE = 0.6;
+/** Seconds of clear headroom before Auto tries High. */
+export const RAISE_AFTER = 10;
+/** Headroom: the longest frame of a window stays under this (no dropped frame at 60 Hz) … */
+const HEADROOM_WORST_MS = 25;
+/** … and, where the caller measures it, a frame's work on the main thread under this. */
+const HEADROOM_BUSY_MS = 7;
+/** Seconds ignored after a race loads or the tier changes: the first frames compile and allocate. */
+const GRACE = 0.75;
 
 export class QualityGovernor {
   quality: Quality;
   scale: number;
-  private auto: boolean;
-  private avgMs = 16.7;
-  private sinceDecision = 0;
+  /** True while the tier is the game's to choose. */
+  auto: boolean;
+  private touch: boolean;
+  /** Measuring only happens while a race is on screen. */
+  private measuring = false;
+  private grace = 0;
+  private windowTime = 0;
+  private windowFrames = 0;
+  private windowWorst = 0;
+  private windowBusy = 0;
+  private busyFrames = 0;
+  private slowStreak = 0;
   private slowAtFloor = 0;
+  private headroom = 0;
+  private hitches = 0;
+  /** High was tried by Auto and given up (or must not be tried): never again this session. */
+  private highSettled = false;
 
   constructor(choice: 'auto' | Quality, touch: boolean) {
     this.auto = choice === 'auto';
+    this.touch = touch;
     this.quality = initialQuality(choice, touch);
     this.scale = TIERS[this.quality].startScale;
   }
@@ -65,45 +107,132 @@ export class QualityGovernor {
     return this.auto || this.settings.dynamic;
   }
 
+  /** The scale to draw at: the measured one where it is allowed to move, otherwise the tier's own. */
+  get renderScale(): number {
+    return this.dynamic ? this.scale : this.settings.startScale;
+  }
+
+  /** The player picked something in Settings. A search that Auto had finished starts again, except that a failed High is not retried. */
   setChoice(choice: 'auto' | Quality, touch: boolean): void {
     this.auto = choice === 'auto';
+    this.touch = touch;
     this.quality = initialQuality(choice, touch);
     this.scale = TIERS[this.quality].startScale;
+    this.resetWindow();
+    this.slowStreak = 0;
     this.slowAtFloor = 0;
-    this.sinceDecision = 0;
+    this.headroom = 0;
   }
 
   /**
-   * Feeds one frame's duration (real seconds). Returns true when the scale or the tier changed
-   * and the renderer must resize its buffers.
+   * A race is on screen (true) or the home screen is (false). The tier and scale reached in one
+   * race are where the next one starts; the first frames of a race are not measured.
    */
-  frame(dt: number): boolean {
-    if (!(dt > 0) || dt > 0.5) return false; // a pause or a tab switch is not a slow frame
-    this.avgMs += (dt * 1000 - this.avgMs) * 0.08;
-    this.sinceDecision += dt;
-    if (!this.dynamic || this.sinceDecision < DECIDE_EVERY) return false;
-    this.sinceDecision = 0;
-    const before = this.scale;
-    const tierBefore = this.quality;
-    if (this.avgMs > SLOW_MS) {
-      // the further over budget, the bigger the step
-      this.scale = Math.max(MIN_SCALE, this.scale - (this.avgMs > 30 ? 0.15 : 0.07));
-      if (this.scale <= MIN_SCALE + 1e-6) {
-        this.slowAtFloor += DECIDE_EVERY;
-        if (this.auto && this.slowAtFloor >= DROP_AFTER) {
-          const i = ORDER.indexOf(this.quality);
-          if (i > 0) {
-            this.quality = ORDER[i - 1]!;
-            this.scale = TIERS[this.quality].startScale;
-          }
-          this.slowAtFloor = 0;
-        }
-      }
+  setMeasuring(on: boolean): void {
+    this.measuring = on;
+    this.grace = on ? GRACE : 0;
+    this.resetWindow();
+    this.slowStreak = 0;
+    this.headroom = 0;
+  }
+
+  /**
+   * Feeds one frame: `dt` is the real time since the last frame in seconds, `busyMs` (optional)
+   * the main-thread milliseconds the frame's drawing took. Returns true when the scale or the
+   * tier changed and the renderer must resize its buffers.
+   */
+  frame(dt: number, busyMs?: number): boolean {
+    if (!this.measuring || !this.dynamic) return false;
+    if (!(dt > 0) || dt * 1000 > PAUSE_MS) return false; // a pause or a tab switch is not a slow frame
+    if (dt * 1000 > HITCH_MS) {
+      if (++this.hitches < HITCH_RUN) return false;
     } else {
-      this.slowAtFloor = 0;
-      if (this.avgMs < FAST_MS) this.scale = Math.min(1, this.scale + 0.05);
+      this.hitches = 0;
     }
-    return this.scale !== before || this.quality !== tierBefore;
+    if (this.grace > 0) {
+      this.grace -= dt;
+      return false;
+    }
+    this.windowTime += dt;
+    this.windowFrames++;
+    if (dt * 1000 > this.windowWorst) this.windowWorst = dt * 1000;
+    if (busyMs !== undefined && busyMs >= 0) {
+      this.windowBusy += busyMs;
+      this.busyFrames++;
+    }
+    if (this.windowTime < DECIDE_EVERY) return false;
+
+    const avgMs = (this.windowTime / this.windowFrames) * 1000;
+    const worstMs = this.windowWorst;
+    const busy = this.busyFrames > 0 ? this.windowBusy / this.busyFrames : 0;
+    const span = this.windowTime;
+    this.resetWindow();
+
+    const scaleBefore = this.scale;
+    const tierBefore = this.quality;
+    if (avgMs > SLOW_MS) {
+      this.headroom = 0;
+      this.slowStreak++;
+      if (this.slowStreak >= SLOW_STREAK) this.slower(avgMs, span);
+    } else {
+      this.slowStreak = 0;
+      this.slowAtFloor = 0;
+      if (avgMs < FAST_MS) {
+        if (this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);
+        const clear = this.scale >= 1 && worstMs < HEADROOM_WORST_MS && busy < HEADROOM_BUSY_MS;
+        this.headroom = clear ? this.headroom + span : 0;
+        if (this.canRaise() && this.headroom >= RAISE_AFTER) {
+          this.quality = 'high';
+          this.scale = 1;
+          this.headroom = 0;
+          // one try only: from here on High either holds or is given up for good
+          this.highSettled = true;
+        }
+      } else {
+        this.headroom = 0;
+      }
+    }
+    if (this.quality !== tierBefore) {
+      this.grace = GRACE;
+      this.slowStreak = 0;
+      this.slowAtFloor = 0;
+    }
+    return this.scale !== scaleBefore || this.quality !== tierBefore;
+  }
+
+  private canRaise(): boolean {
+    return this.auto && !this.touch && !this.highSettled && this.quality === 'medium';
+  }
+
+  private slower(avgMs: number, span: number): void {
+    if (this.auto && this.quality === 'high') {
+      // Auto only ever reaches High by its own step up: it did not hold, so go back and stay.
+      this.quality = 'medium';
+      this.scale = 1;
+      return;
+    }
+    if (this.scale <= MIN_SCALE + 1e-6) {
+      this.slowAtFloor += span;
+      if (this.auto && this.quality === 'medium' && this.slowAtFloor >= DROP_AFTER) {
+        this.quality = 'low';
+        this.scale = DROPPED_SCALE;
+        this.highSettled = true;
+      }
+      return;
+    }
+    // Pixels are most of a frame's cost and go with the square of the scale: aim straight at the
+    // budget instead of creeping towards it, but never by more than 40 % in one step.
+    const wanted = Math.sqrt(TARGET_MS / avgMs);
+    this.scale = Math.max(MIN_SCALE, this.scale * Math.min(0.93, Math.max(0.6, wanted)));
+    if (this.scale <= MIN_SCALE + 1e-6) this.slowAtFloor = 0;
+  }
+
+  private resetWindow(): void {
+    this.windowTime = 0;
+    this.windowFrames = 0;
+    this.windowWorst = 0;
+    this.windowBusy = 0;
+    this.busyFrames = 0;
   }
 }
 
