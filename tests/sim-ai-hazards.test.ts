@@ -225,7 +225,7 @@ describe('hazard timing', () => {
 });
 
 describe('planning round obstacles', () => {
-  const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0 };
+  const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0, waiting: false };
 
   function setUp(
     features: FeatureDef[],

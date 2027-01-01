@@ -95,7 +95,7 @@ function entity(
 }
 
 function view(over: Partial<ItemView> = {}): ItemView {
-  return { skill: 1, straightAhead: true, heldFor: 1, ...over };
+  return { skill: 1, straightAhead: true, openAhead: true, heldFor: 1, turbo: 0, ...over };
 }
 
 function give(k: KartState, item: ItemId, count = 1): void {

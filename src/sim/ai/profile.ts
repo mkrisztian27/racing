@@ -85,12 +85,19 @@ function driftZones(
     while (i + len < n && share[(start + i + len) % n]! * dir >= stay) len++;
     // Walk the stretch backwards, adding up the charge still to come from each sample on.
     let charge = 0;
+    let fits = true;
     for (let k = len - 1; k >= 0; k--) {
       const j = (start + i + k) % n;
-      charge += (chargeRate(share[j]! * dir) * rb.step) / Math.max(5, Math.min(vmax, limit[j]!));
+      const v = Math.min(vmax, limit[j]!);
+      charge += (chargeRate(share[j]! * dir) * rb.step) / Math.max(5, v);
       zoneCharge[j] = charge;
+      // Going into a drift the kart slides outward before its low grip swings it round: about
+      // (turn rate / grip) of heading error held for 1/grip seconds. A tight bend between close
+      // walls has no room for that.
+      const slide = (Math.abs(rb.curv[j]!) * v * v) / (DRIFT.grip * DRIFT.grip);
+      if (slide > AI.driftSlideRoom * (rb.hi[j]! - rb.lo[j]!)) fits = false;
     }
-    if (charge >= DRIFT.tiers[0] * AI.driftWorth) {
+    if (fits && charge >= DRIFT.tiers[0] * AI.driftWorth) {
       for (let k = 0; k < len; k++) zones[(start + i + k) % n] = dir;
     } else {
       for (let k = 0; k < len; k++) zoneCharge[(start + i + k) % n] = 0;
@@ -128,9 +135,17 @@ function buildProfiles(baked: BakedTrack, vmax: number): SpeedProfile[] {
     const grip = new Float32Array(rb.n);
     for (let i = 0; i < rb.n; i++) {
       const k = Math.abs(rb.curv[i]!);
-      grip[i] = k < 1e-5 ? cap : Math.min(cap, cornerSpeed(1 / k, vmax) * AI.cornerSafety);
+      // Between close walls there is no room to be a metre off the line: corner with more in hand.
+      const safety = rb.hi[i]! - rb.lo[i]! < AI.narrowRoom ? AI.narrowSafety : AI.cornerSafety;
+      grip[i] = k < 1e-5 ? cap : Math.min(cap, cornerSpeed(1 / k, vmax) * safety);
     }
     const { zones, zoneCharge } = driftZones(rb, grip, vmax);
+    // ...and no room for the slide of a drift either.
+    for (let i = 0; i < rb.n; i++) {
+      if (rb.hi[i]! - rb.lo[i]! >= AI.narrowRoom) continue;
+      zones[i] = 0;
+      zoneCharge[i] = 0;
+    }
     const drift = grip.map((g, i) => (zones[i] !== 0 ? Math.min(cap, g * AI.driftCornerGain) : g));
     return { grip, drift, zones, zoneCharge };
   });

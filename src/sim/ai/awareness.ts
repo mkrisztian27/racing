@@ -6,13 +6,15 @@
  * Moving hazards are pure functions of race time (core/hazards.ts), so the driver asks where
  * they will be at the moment it arrives, not where they are now.
  */
-import { gateBlockedSide, gateTimeToSwap, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
+import { gateBlockedSide, geyserPhase, sweeperActive, sweeperD } from '@/core/hazards';
 import { clamp } from '@/core/math';
 import type { KartState } from '@/core/sim';
 import type { FeatureRuntime } from '@/core/track';
 import { KART, TOP_SPEED } from '../tuning';
-import { AI, CPU_RUBBER_BAND, RUBBER_BAND } from '../tuning-ai';
+import { onRunUp } from './jumps';
+import { AI, CPU, CPU_RUBBER_BAND, RUBBER_BAND, type CpuProfile } from '../tuning-ai';
 import type { World } from '../world';
+import { GATE_REACH, gateGroups, planGate, type GatePlan } from './gates';
 import { sampleAt, signedDistance, type BakedTrack } from './line';
 import type { AiMemory } from './memory';
 import { distanceAhead } from './route';
@@ -28,6 +30,8 @@ export interface Plan {
   busy: boolean;
   /** Metres of the wall margin the driver may use for this (hazards only). */
   squeeze: number;
+  /** True while the driver is holding back for a gate: standing still now is not being stuck. */
+  waiting: boolean;
 }
 
 interface Obstacle {
@@ -97,7 +101,7 @@ function addFeature(
   now: number,
   speed: number,
   top: number,
-  d: number,
+  baked: BakedTrack,
 ): void {
   // Waiting for a moving hazard means easing off, not stopping: the gap comes round quickly.
   const easeTo = top * AI.hazardEase;
@@ -116,39 +120,43 @@ function addFeature(
       break;
     }
     case 'sweeper': {
-      // Everywhere the sweeper can be while the kart may be passing.
+      if (dist < -(f.radius + KART.radius)) break;
+      // Where the sweeper can be while the kart is passing it. If that leaves no way past on
+      // either side, find the first later moment that does and lift so as to arrive then.
+      const rb = baked.ribbons[f.ribbon]!;
+      const lo = sampleAt(rb.lo, rb, f.s) - AI.dodgeSqueeze;
+      const hi = sampleAt(rb.hi, rb, f.s) + AI.dodgeSqueeze;
+      const keep = f.radius + clear;
+      const half = AI.sweeperSlack + AI.sweeperSlackPerSecond * eta + f.radius / v;
       let a = Infinity;
       let b = -Infinity;
-      for (let i = -2; i <= 2; i++) {
-        const t = at + (i / 2) * (m + f.radius / v);
-        if (!sweeperActive(f, t)) continue;
-        const d = sweeperD(f, t);
-        a = Math.min(a, d);
-        b = Math.max(b, d);
+      let wait = 0;
+      for (; wait <= f.period; wait += 0.1) {
+        a = Infinity;
+        b = -Infinity;
+        for (let i = -2; i <= 2; i++) {
+          const t = at + wait + (i / 2) * half;
+          if (!sweeperActive(f, t)) continue;
+          const d = sweeperD(f, t);
+          a = Math.min(a, d);
+          b = Math.max(b, d);
+        }
+        if (a > b || a - keep >= lo || b + keep <= hi) break;
       }
-      if (a <= b) push(dist, f.ribbon, f.s, a - f.radius - clear, b + f.radius + clear, easeTo);
+      if (a > b) {
+        if (wait === 0) break;
+        a = f.from < f.to ? f.from : f.to;
+        b = f.from < f.to ? f.to : f.from;
+      }
+      // (Right on top of it there is nothing left to time: get past.)
+      if (wait > 0.05 && wait <= f.period && dist > 6)
+        timingCap = Math.min(timingCap, Math.max(5, dist / (eta + wait)));
+      push(dist, f.ribbon, f.s, a - keep, b + keep, easeTo);
       break;
     }
-    case 'gate': {
-      const before = gateBlockedSide(f, at - m);
-      const after = gateBlockedSide(f, at + m);
-      // Aim well into the open half, not along the edge of the barrier.
-      const room = clear + AI.gateClear;
-      if (before === after) {
-        if (before < 0) push(dist, f.ribbon, f.s, -Infinity, room, stopShort);
-        else push(dist, f.ribbon, f.s, -room, Infinity, stopShort);
-      } else {
-        // The gate swaps about when the kart would arrive: hold back until it has. If the half
-        // the kart is in is the one that opens, it stays there; otherwise it also needs the
-        // time to change sides.
-        const own = d < 0 ? -1 : 1;
-        const untilSwap = Math.max(0, gateTimeToSwap(f, at - m) + eta - m);
-        const across = after === own ? (Math.abs(d) + room) / AI.lateralSpeed : 0;
-        const slowTo = clamp(dist / Math.max(untilSwap + 0.3, across), 5, Math.max(5, speed));
-        push(dist, f.ribbon, f.s, -Infinity, Infinity, slowTo, (after === own ? -own : own) * room);
-      }
+    case 'gate':
+      // Gates are timed as groups: see addGates().
       break;
-    }
     case 'geyser': {
       let erupting = false;
       for (let i = -2; i <= 2 && !erupting; i++) {
@@ -162,18 +170,112 @@ function addFeature(
   }
 }
 
-function collect(world: World, k: KartState, mem: AiMemory, baked: BakedTrack, speed: number): void {
+const gatePlan: GatePlan = { time: 0, side: 0, delay: 0, eta: 0 };
+/** Speed limit from timing the gates ahead, m/s (Infinity = none), set by addGates(). */
+let gateCap = Infinity;
+/** The same for sweepers that leave no way past at the moment the kart would arrive. */
+let timingCap = Infinity;
+/** Speed limit from keeping a following distance to the kart ahead in the same lane. */
+let followCap = Infinity;
+
+/**
+ * Gates: be in the half that is open when the kart gets there, and if the doors swap just then,
+ * lift now so as to arrive when they have (far cheaper than braking at the door).
+ */
+function addGates(
+  world: World,
+  k: KartState,
+  mem: AiMemory,
+  baked: BakedTrack,
+  speed: number,
+  top: number,
+  level: CpuProfile,
+  horizon: number,
+): void {
+  gateCap = Infinity;
+  const groups = gateGroups(world.track);
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi]!;
+    const dist = distanceAhead(baked, k.at.ribbon, k.at.s, mem.branch, g.ribbon, g.s);
+    if (dist > horizon || dist + g.span < -GATE_REACH - 1) {
+      if (mem.gateGroup === gi && dist !== Infinity) mem.gateGroup = -1;
+      continue;
+    }
+    let side: -1 | 0 | 1;
+    if (
+      mem.gateGroup === gi &&
+      mem.gateSide !== 0 &&
+      (dist < GATE_REACH + 0.5 || world.time < mem.gateGoUntil)
+    ) {
+      // On its run at the doors, or between two of them: the half is chosen, no second thoughts.
+      side = mem.gateSide;
+      // Unless it has ended up nose to a shut door (shoved there, or late): then it sits and
+      // waits for it to open, which is sooner than backing out and round.
+      for (const gate of g.gates) {
+        const d = dist + gate.s - g.s;
+        if (d > GATE_REACH + 0.5 || d < GATE_REACH - 0.2) continue;
+        if (gateBlockedSide(gate, world.time) * k.at.d > 0.5) {
+          gateCap = 0;
+          mem.gateGoUntil = 0;
+        }
+      }
+    } else {
+      const slack = AI.gateSlack + 0.5 * level.reaction;
+      planGate(g, dist, k.at.d, speed, top * Math.min(1, level.speed), world.time, slack, gatePlan);
+      side = gatePlan.side;
+      mem.gateGroup = gi;
+      mem.gateSide = side;
+      if (side === 0) gateCap = Math.min(gateCap, dist > GATE_REACH + AI.gateHold ? 8 : 0);
+      else if (gatePlan.delay <= 0.03) {
+        if (gatePlan.eta < AI.gateCommit) mem.gateGoUntil = world.time + gatePlan.eta + 0.3;
+      } else {
+        // Hold a steady speed that gets there on time; close to a door that is still shut, stop.
+        gateCap = Math.min(
+          gateCap,
+          dist < GATE_REACH + AI.gateHold && gatePlan.delay > 0.15 ? 0 : dist / (gatePlan.time - world.time),
+        );
+      }
+    }
+    // Aim well into the open half, not along the end of the barrier; in a narrow tube, its middle.
+    const room = Math.min(KART.radius + AI.hazardMargin + AI.gateClear, g.halfWidth / 2);
+    // Already clear of the barrier's end, the kart goes through where it is: the lane is only the
+    // aim. Still in the shut half, it must slow enough to get across first.
+    const stopShort =
+      side * k.at.d >= KART.radius + 0.3
+        ? Infinity
+        : Math.max(0, Math.sqrt(2 * AI.brakeDecel * 0.7 * Math.max(0, dist - 5)));
+    for (const gate of g.gates) {
+      const d = dist + gate.s - g.s;
+      if (side > 0) push(d, g.ribbon, gate.s, -Infinity, room, stopShort);
+      else if (side < 0) push(d, g.ribbon, gate.s, -room, Infinity, stopShort);
+      else push(d, g.ribbon, gate.s, -Infinity, Infinity, stopShort, mem.offset);
+      pool[count - 1]!.eta = Math.max(0, d) / Math.max(speed, 6);
+    }
+  }
+}
+
+function collect(
+  world: World,
+  k: KartState,
+  mem: AiMemory,
+  baked: BakedTrack,
+  speed: number,
+  level: CpuProfile,
+): void {
   count = 0;
+  timingCap = Infinity;
+  followCap = Infinity;
   const top = TOP_SPEED[world.setup.speed] * k.mods.topSpeed;
   const { ribbon, s } = k.at;
   const horizon = AI.horizonBase + AI.horizonTime * speed;
   const behind = -4;
+  addGates(world, k, mem, baked, speed, top, level, Math.max(horizon, top * 3));
   for (const f of world.track.features) {
-    if (f.type === 'boostPad') continue;
+    if (f.type === 'boostPad' || f.type === 'gate') continue;
     const dist = distanceAhead(baked, ribbon, s, mem.branch, f.ribbon, f.s);
     if (dist < behind || dist > horizon) continue;
     const before = count;
-    addFeature(f, dist, world.time, speed, top, k.at.d);
+    addFeature(f, dist, world.time, speed, top, baked);
     if (count > before) pool[before]!.eta = Math.max(0, dist) / Math.max(speed, 6);
   }
   for (const e of world.entities) {
@@ -188,6 +290,13 @@ function collect(world: World, k: KartState, mem: AiMemory, baked: BakedTrack, s
   for (const o of world.karts) {
     if (o === k || o.at.ribbon !== ribbon || o.respawnT > 0) continue;
     const dist = ribbon === 0 ? signedDistance(s, o.at.s, L) : o.at.s - s;
+    // Following distance: behind a kart in the same lane, close the gap no faster than it can
+    // be braked away. Out of its lane (passing) the rule lets go.
+    if (dist > 0 && dist < AI.followRange && Math.abs(o.at.d - k.at.d) < AI.followWidth) {
+      const gap = dist - 2 * KART.radius;
+      const cap = Math.max(0, o.speed) + (gap - AI.followGap) / AI.followTime;
+      followCap = Math.min(followCap, Math.max(AI.followCrawl, cap));
+    }
     if (dist <= AI.besideFront && dist >= -AI.besideBack) {
       // Alongside: keep a door's width apart without giving up the line altogether.
       push(dist, ribbon, o.at.s, o.at.d - AI.passGap, o.at.d + AI.passGap, Infinity);
@@ -234,10 +343,26 @@ export function planAround(
 ): Plan {
   out.shift = baseShift;
   out.rate = AI.offsetRate;
-  out.speedCap = Infinity;
   out.busy = false;
   out.squeeze = 0;
-  collect(world, k, mem, baked, speed);
+  collect(world, k, mem, baked, speed, CPU[world.setup.cpu]);
+  out.speedCap = gateCap;
+  out.waiting = gateCap < 3;
+  avoid(world, k, mem, baked, speed, baseShift, out);
+  if (onRunUp(world.track, k.at.ribbon, k.at.s)) out.speedCap = gateCap;
+  else out.speedCap = Math.min(out.speedCap, gateCap, timingCap, followCap);
+  return out;
+}
+
+function avoid(
+  world: World,
+  k: KartState,
+  mem: AiMemory,
+  baked: BakedTrack,
+  speed: number,
+  baseShift: number,
+  out: Plan,
+): void {
 
   // The nearest obstacle that the planned line (or the kart on its way there) runs into decides,
   // except that a hazard about to be reached outranks any kart.
@@ -264,7 +389,7 @@ export function planAround(
     hazard && (!rival || hazard.eta < AI.hazardFirst || hazard.dist <= rival.dist) ? hazard : rival;
   if (!nearest) {
     if (world.time >= mem.avoidUntil) mem.avoidSide = 0;
-    return out;
+    return;
   }
   const rbNear = baked.ribbons[nearest.ribbon]!;
   const lineD = nearest.line;
@@ -288,14 +413,14 @@ export function planAround(
   if (side === 0) {
     out.speedCap = o.slowTo;
     // No room round another kart: stay on the line and sit behind it.
-    if (!o.hazard) return out;
+    if (!o.hazard) return;
     // Still drift toward the side with more room, ready for when it opens.
     const roomLeft = o.a - lo;
     const roomRight = hi - o.b;
     if (!Number.isNaN(o.waitAt)) out.shift = clamp(o.waitAt, lo, hi) - lineD;
     else if (Number.isFinite(roomLeft) && Number.isFinite(roomRight))
       out.shift = clamp(roomLeft > roomRight ? o.a : o.b, lo, hi) - lineD;
-    return out;
+    return;
   }
   mem.avoidSide = side;
   mem.avoidUntil = world.time + 0.8;
@@ -306,7 +431,7 @@ export function planAround(
   // Not going to make it sideways in time: lift until the gap is reachable.
   const reach = Math.abs(target - k.at.d) / AI.lateralSpeed;
   if (reach > eta + 0.1 && Number.isFinite(o.slowTo)) out.speedCap = Math.max(o.slowTo, o.dist / reach);
-  return out;
+  return;
 }
 
 /**

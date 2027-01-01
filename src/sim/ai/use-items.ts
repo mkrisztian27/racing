@@ -19,6 +19,10 @@ export interface ItemView {
   straightAhead: boolean;
   /** Seconds the item has been held. */
   heldFor: number;
+  /** No sharp corner in the next second or so (looser than straightAhead, traffic or not). */
+  openAhead: boolean;
+  /** A Turbo kept for a shortcut's rough ground: -1 hold it, 1 fire it here, 0 no such plan. */
+  turbo: -1 | 0 | 1;
 }
 
 const frame = makeFrame();
@@ -101,23 +105,28 @@ export function shouldUseItem(world: World, k: KartState, view: ItemView): boole
   if (k.item === Item.None || k.rouletteT > 0 || world.phase !== 'racing') return false;
   if (k.spinT > 0 || k.respawnT > 0 || k.stallT > 0 || k.finished) return false;
   const overdue = view.heldFor > ITEM_AI.patience;
+  // Held far too long (a pack that never leaves a clear moment): anything but a comet goes now.
+  const stale = view.heldFor > ITEM_AI.patience * ITEM_AI.staleAfter;
   const leading = k.rank === 1;
   switch (k.item) {
     case Item.Turbo:
     case Item.TripleTurbo:
       if (!k.grounded || k.boostT > 0.15) return false;
+      if (view.turbo !== 0) return view.turbo > 0;
       // Also worth it to get across rough ground, where a boost ignores the slowdown.
-      return view.straightAhead || (k.offroad && k.speed > 6);
+      if (view.straightAhead || (k.offroad && k.speed > 6) || stale) return true;
+      return view.openAhead && view.heldFor > ITEM_AI.turboPatience;
     case Item.Bolt: {
       const t = world.track.frameAt(k.at.ribbon, k.at.s, frame).t;
       if (dot(k.fwd, t) < 0.94) return false;
       // Sloppier drivers fire with less care about lining up.
       const align = ITEM_AI.fireAlign * (2 - view.skill);
       if (someoneAhead(world, k, ITEM_AI.fireRange, align)) return true;
-      return overdue && view.straightAhead;
+      return (overdue && view.openAhead) || stale;
     }
     case Item.Seeker: {
-      if (leading) return view.heldFor > ITEM_AI.patience * 2;
+      // Leading, it has nobody to chase: let it go after a while to free the slot.
+      if (leading) return overdue;
       const prey = kartAtRank(world, k.rank - 1);
       if (!prey || prey.finished) return overdue;
       return prey.progress - k.progress < ITEM_AI.seekerRange || overdue;
@@ -135,7 +144,7 @@ export function shouldUseItem(world: World, k: KartState, view: ItemView): boole
       const near = kartsWithin(world, k, ITEM_AI.pulseRange);
       if (near >= 2) return true;
       if (near === 1) return view.skill < 0.8 || view.heldFor > 4;
-      return view.heldFor > ITEM_AI.patience * 2;
+      return stale;
     }
     case Item.Comet: {
       // It lands on whoever leads: never call it on yourself.
