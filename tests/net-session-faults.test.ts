@@ -1,0 +1,375 @@
+import { describe, expect, it } from 'vitest';
+import type { Link } from '@/core/net';
+import { KF_GROUNDED, makeKartNetState } from '@/core/sim';
+import { PROTOCOL_VERSION } from '@/config';
+import { encodeSnapshots, parseHostMsg } from '@/net/protocol';
+import { predictArc } from '@/net/session/remote';
+import { createRig, dist, memoryStore, type Rig } from './helpers/net';
+
+async function racing(rig: Rig, ms = 5000): Promise<void> {
+  rig.host.session.startRace();
+  await rig.run(ms);
+}
+
+describe('a guest who drops out of a race', () => {
+  it('is replaced by a computer driver, keeps the seat, and gets the kart back with the same link', async () => {
+    const rig = await createRig({ cpuCount: 1, laps: 3, latencyMs: 30 });
+    const store = memoryStore();
+    const ann = await rig.addGuest('Ann', { store });
+    const bo = await rig.addGuest('Bo');
+    await racing(rig);
+    const kart = ann.myKart;
+    const annId = ann.session.myPlayerId;
+    expect(rig.host.world!.karts[kart]!.control).toBe('remote');
+
+    // Ann's phone dies without a word.
+    ann.frozen = true;
+    ann.transport.vanish();
+    await rig.run(3500);
+    expect(rig.host.world!.karts[kart]!.control).toBe('remote');
+    await rig.run(1000);
+    expect(rig.host.world!.karts[kart]!.control).toBe('ai');
+    const seat = rig.host.session.room.players.find((p) => p.id === annId)!;
+    expect(seat.connected).toBe(false);
+    expect(bo.session.room.players.find((p) => p.id === annId)!.connected).toBe(false);
+
+    // The computer driver keeps the kart moving, and Bo sees it move.
+    const p0 = rig.host.world!.karts[kart]!.progress;
+    await rig.run(2000);
+    expect(rig.host.world!.karts[kart]!.progress).toBeGreaterThan(p0 + 20);
+    expect(dist(bo.world!.karts[kart]!.pos, rig.host.world!.karts[kart]!.pos)).toBeLessThan(3);
+
+    // Ann opens the link again: same token, same player, same kart.
+    const back = await rig.addGuest('Ann', { store });
+    expect(back.session.myPlayerId).toBe(annId);
+    expect(rig.host.session.room.players.find((p) => p.id === annId)!.connected).toBe(true);
+    await rig.run(1500);
+    expect(back.setup!.raceId).toBe(rig.host.setup!.raceId);
+    expect(back.myKart).toBe(kart);
+    expect(back.goAt).toBe(rig.host.goAt);
+    expect(back.world!.karts[kart]!.control).toBe('ai'); // "own kart" on an autopilot test device
+    expect(rig.host.world!.karts[kart]!.control).toBe('remote');
+    // It carried on from where the computer driver was, not from the grid.
+    const mine = back.world!.karts[kart]!;
+    expect(mine.progress).toBeGreaterThan(p0);
+    expect(dist(mine.pos, rig.host.world!.karts[kart]!.pos)).toBeLessThan(3);
+    expect(dist(mine.pos, bo.world!.karts[kart]!.pos)).toBeLessThan(3);
+    expect(mine.lap).toBe(rig.host.world!.karts[kart]!.lap);
+
+    // And the race still ends the same for everyone.
+    const devices = [rig.host, bo, back];
+    await rig.runUntil(() => devices.every((d) => d.results !== null), 120000);
+    expect(back.results).toEqual(rig.host.results);
+    expect(bo.results).toEqual(rig.host.results);
+    expect(rig.host.results!.find((r) => r.kart === kart)!.finished).toBe(true);
+  }, 60000);
+
+  it('says goodbye when it leaves on purpose, so the computer driver takes over at once', async () => {
+    const rig = await createRig({ cpuCount: 0 });
+    const ann = await rig.addGuest('Ann');
+    await racing(rig, 4000);
+    ann.session.leave();
+    await rig.run(100);
+    expect(rig.host.world!.karts[ann.myKart]!.control).toBe('ai');
+    expect(rig.host.session.room.players).toHaveLength(2);
+    expect(rig.host.session.room.players[1]!.connected).toBe(false);
+  });
+
+  it('lets a newcomer watch a race that is under way', async () => {
+    const rig = await createRig({ cpuCount: 1, laps: 2 });
+    const ann = await rig.addGuest('Ann');
+    await racing(rig, 12000);
+    const late = await rig.addGuest('Late');
+    await rig.run(1000);
+    expect(late.myKart).toBe(-1);
+    expect(late.controls.every((c) => c === 'remote')).toBe(true);
+    expect(late.goAt).toBe(rig.host.goAt);
+    for (const k of rig.host.world!.karts) expect(dist(late.world!.karts[k.id]!.pos, k.pos)).toBeLessThan(3);
+    // Laps done before the newcomer arrived were replayed to it.
+    expect(late.world!.karts[ann.myKart]!.lap).toBe(rig.host.world!.karts[ann.myKart]!.lap);
+    await rig.runUntil(() => late.results !== null, 120000);
+    expect(late.results).toEqual(rig.host.results);
+  }, 60000);
+});
+
+describe('losing the host', () => {
+  it('closes guests with "host-left" about 4 s after the host falls silent', async () => {
+    const rig = await createRig({ cpuCount: 1, latencyMs: 30 });
+    const ann = await rig.addGuest('Ann');
+    const bo = await rig.addGuest('Bo');
+    await racing(rig, 4000);
+    rig.host.frozen = true;
+    rig.host.transport.vanish();
+    const t0 = rig.hub.now();
+    await rig.run(1900);
+    expect(ann.session.status.hostSilent).toBe(false);
+    await rig.run(700);
+    expect(ann.session.status.hostSilent).toBe(true);
+    expect(ann.closed).toBeNull();
+    await rig.runUntil(() => ann.closed !== null && bo.closed !== null, 10000);
+    for (const d of [ann, bo]) {
+      expect(d.closed?.reason).toBe('host-left');
+      expect(d.closed?.message).toMatch(/host/i);
+      expect(d.session.status.state).toBe('failed');
+      // 4 s of silence, then one reconnect attempt of at most 2.5 s.
+      expect(rig.hub.now() - t0).toBeGreaterThan(3900);
+      expect(rig.hub.now() - t0).toBeLessThan(7000);
+      expect(d.statuses.some((s) => s.state === 'reconnecting')).toBe(true);
+    }
+  });
+
+  it('closes guests at once when the host leaves', async () => {
+    const rig = await createRig({ latencyMs: 30 });
+    const ann = await rig.addGuest('Ann');
+    rig.host.session.leave();
+    expect(rig.host.closed?.reason).toBe('left');
+    await rig.run(200);
+    expect(ann.closed?.reason).toBe('host-left');
+  });
+
+  it('reconnects with its token when only the connection broke', async () => {
+    const rig = await createRig({ cpuCount: 1, laps: 3, latencyMs: 20 });
+    const ann = await rig.addGuest('Ann');
+    const bo = await rig.addGuest('Bo');
+    await racing(rig, 5000);
+    const id = ann.session.myPlayerId;
+    const inits = ann.raceInits;
+    ann.frozen = true; // the page is suspended for a few seconds: the host drops Ann after 4 s of silence...
+    await rig.run(4500);
+    expect(rig.host.world!.karts[ann.myKart]!.control).toBe('ai');
+    ann.frozen = false; // ...and Ann wakes up to a dead link, reconnects, and carries on.
+    await rig.run(3000);
+    expect(ann.closed).toBeNull();
+    expect(ann.session.status.state).toBe('online');
+    expect(ann.session.myPlayerId).toBe(id);
+    expect(ann.raceInits).toBe(inits);
+    expect(rig.host.world!.karts[ann.myKart]!.control).toBe('remote');
+    expect(rig.host.session.room.players.find((p) => p.id === id)!.connected).toBe(true);
+    expect(dist(bo.world!.karts[ann.myKart]!.pos, ann.world!.karts[ann.myKart]!.pos)).toBeLessThan(3);
+  });
+});
+
+describe('a hostile guest', () => {
+  it('cannot move other karts, cheat the room or crash the host', async () => {
+    const rig = await createRig({ cpuCount: 1, laps: 2 });
+    const ann = await rig.addGuest('Ann');
+    // The attacker is a raw connection speaking the protocol by hand.
+    let link: Link | null = null;
+    void rig.hub
+      .transport()
+      .join(rig.host.session.room.roomCode)
+      .then((l) => (link = l));
+    await rig.runUntil(() => link !== null, 500);
+    const evil = link!;
+    const got: string[] = [];
+    evil.onMessage = (_c, data) => {
+      if (typeof data === 'string') got.push(parseHostMsg(data)?.t ?? 'unparsed');
+    };
+    evil.send(
+      'reliable',
+      JSON.stringify({
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        name: '<img src=x onerror=alert(1)>' + 'A'.repeat(500),
+        pilot: 'rook',
+        token: 'e'.repeat(32),
+      }),
+    );
+    await rig.run(200);
+    expect(got).toContain('welcome');
+    const evilSeat = rig.host.session.room.players[2]!;
+    expect(evilSeat.name.length).toBeLessThanOrEqual(14);
+    expect(evilSeat.name).not.toMatch(/[<>]/);
+
+    rig.host.session.startRace();
+    const raceId = rig.host.setup!.raceId;
+    await rig.run(100);
+    expect(got).toContain('raceInit');
+    evil.send('reliable', JSON.stringify({ t: 'loaded', raceId }));
+    await rig.run(4000);
+    expect(rig.host.session.room.phase).toBe('racing');
+    expect(rig.host.world!.karts[rig.host.myKart]!.progress).toBeGreaterThan(5);
+    const evilKart = rig.host.setup!.karts.find((k) => k.entrant === evilSeat.id)!.id;
+    const annKart = ann.myKart;
+    const cpuKart = 0;
+    const hostKart = rig.host.myKart;
+    expect(new Set([evilKart, annKart, cpuKart, hostKart]).size).toBe(4);
+
+    const far = (kart: number, pos = { x: 5000, y: 50, z: 5000 }): ArrayBuffer => {
+      const state = makeKartNetState();
+      state.pos = pos;
+      state.progress = 99999;
+      state.lap = 99;
+      return encodeSnapshots(raceId, [{ kart, time: rig.host.world!.time + 0.5, state }]);
+    };
+    const bogus = new ArrayBuffer(46);
+    new DataView(bogus).setUint8(0, 1);
+    new DataView(bogus).setUint8(1, 1);
+    new DataView(bogus).setUint8(4, evilKart);
+    new DataView(bogus).setFloat32(16, NaN, true);
+
+    for (let round = 0; round < 30; round++) {
+      // Snapshots for karts that are not its own, and broken ones for its own.
+      for (const kart of [annKart, cpuKart, hostKart]) evil.send('fast', far(kart));
+      evil.send(
+        'fast',
+        encodeSnapshots(
+          raceId,
+          [annKart, evilKart].map((kart) => ({ kart, time: 1e5, state: makeKartNetState() })),
+        ),
+      );
+      evil.send('fast', far(evilKart, { x: NaN, y: 0, z: 0 }));
+      evil.send('fast', far(evilKart, { x: Infinity, y: 0, z: 0 }));
+      evil.send('fast', bogus);
+      evil.send('fast', new ArrayBuffer(3));
+      evil.send('fast', new ArrayBuffer(1 << 16));
+      evil.send('reliable', new ArrayBuffer(7));
+      // Events about other karts, host-only decisions, and nonsense.
+      for (const kart of [annKart, cpuKart, hostKart]) {
+        evil.send('reliable', JSON.stringify({ t: 'ev', raceId, ev: { e: 'finish', kart, time: 0.1 } }));
+        evil.send(
+          'reliable',
+          JSON.stringify({ t: 'ev', raceId, ev: { e: 'lap', kart, lap: 1, lapTime: 0.1 } }),
+        );
+        evil.send(
+          'reliable',
+          JSON.stringify({
+            t: 'ev',
+            raceId,
+            ev: { e: 'hit', kart, by: 'comet', attacker: evilKart, entity: -1 },
+          }),
+        );
+        evil.send(
+          'reliable',
+          JSON.stringify({
+            t: 'ev',
+            raceId,
+            ev: {
+              e: 'spawn',
+              id: 1,
+              kind: 'bolt',
+              owner: kart,
+              at: { ribbon: 0, s: 0, d: 0, h: 0 },
+              vs: 1,
+              vd: 0,
+              target: -1,
+              time: 0,
+            },
+          }),
+        );
+      }
+      evil.send(
+        'reliable',
+        JSON.stringify({
+          t: 'ev',
+          raceId,
+          ev: { e: 'pulse', kart: evilKart, at: { ribbon: 0, s: 0, d: 0, h: 0 }, time: 0 },
+        }),
+      );
+      evil.send(
+        'reliable',
+        JSON.stringify({
+          t: 'ev',
+          raceId,
+          ev: { e: 'comet', id: 1, owner: evilKart, target: annKart, time: 0 },
+        }),
+      );
+      evil.send(
+        'reliable',
+        `{"t":"ev","raceId":${raceId},"ev":{"e":"finish","kart":${evilKart},"time":1e999}}`,
+      );
+      evil.send(
+        'reliable',
+        JSON.stringify({ t: 'ev', raceId: raceId + 1, ev: { e: 'finish', kart: evilKart, time: 1 } }),
+      );
+      evil.send(
+        'reliable',
+        '{"t":"ev","raceId":1,"ev":{"__proto__":{"polluted":true},"e":"use","kart":0,"item":1}}',
+      );
+      evil.send('reliable', '}{ not json');
+      evil.send('reliable', 'x'.repeat(100000));
+      evil.send('reliable', JSON.stringify({ t: 'setMe', name: 'B'.repeat(4000) }));
+      evil.send('reliable', JSON.stringify({ t: 'setMe', pilot: 'constructor' }));
+      evil.send(
+        'reliable',
+        JSON.stringify({
+          t: 'hello',
+          v: PROTOCOL_VERSION,
+          name: 'Again',
+          pilot: 'rook',
+          token: 'f'.repeat(32),
+        }),
+      );
+      evil.send('reliable', JSON.stringify({ t: 'loaded', raceId: 'now' }));
+      evil.send('reliable', JSON.stringify({ t: 'pick', card: -5 }));
+      evil.send('reliable', JSON.stringify({ t: 'kick' }));
+      evil.send('reliable', JSON.stringify({ t: 'room', room: { phase: 'lobby', players: [] } }));
+      evil.send('reliable', JSON.stringify({ t: 'raceEnd', raceId, results: [] }));
+      evil.send('reliable', 'null');
+      await rig.run(100);
+    }
+
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+    for (const d of [rig.host, ann]) {
+      const w = d.world!;
+      for (const kart of [annKart, cpuKart, hostKart]) {
+        const k = w.karts[kart]!;
+        expect(k.finished, `${d.name} kart ${kart}`).toBe(false);
+        expect(Math.abs(k.pos.x) + Math.abs(k.pos.z)).toBeLessThan(2000);
+        expect(k.lap).toBeLessThan(5);
+        expect(dist(k.pos, (kart === annKart ? ann : rig.host).world!.karts[kart]!.pos)).toBeLessThan(3);
+      }
+      for (const k of w.karts) expect(Number.isFinite(k.pos.x + k.pos.y + k.pos.z + k.progress)).toBe(true);
+      expect(d.results).toBeNull();
+      expect(d.session.room.phase).toBe('racing');
+      expect(d.closed).toBeNull();
+    }
+    expect(rig.host.session.room.players).toHaveLength(3);
+    expect(rig.host.session.room.players[2]!.name.length).toBeLessThanOrEqual(14);
+    expect(rig.authority.picks).toHaveLength(0);
+    // Nothing the attacker said about other karts was passed on.
+    expect(
+      ann.applied.filter(
+        (ev) =>
+          ev.e === 'finish' || ev.e === 'hit' || ev.e === 'spawn' || ev.e === 'pulse' || ev.e === 'comet',
+      ),
+    ).toHaveLength(0);
+
+    // It may speak for its own kart — and even then only with sane values.
+    evil.send('reliable', JSON.stringify({ t: 'ev', raceId, ev: { e: 'use', kart: evilKart, item: 1 } }));
+    await rig.run(200);
+    expect(ann.applied.filter((ev) => ev.e === 'use')).toEqual([{ e: 'use', kart: evilKart, item: 1 }]);
+
+    // The race still finishes for the honest players.
+    await rig.runUntil(() => rig.host.results !== null && ann.results !== null, 120000);
+    expect(ann.results).toEqual(rig.host.results);
+  }, 60000);
+});
+
+describe('arc extrapolation', () => {
+  it('follows the circle a turning kart is driving', () => {
+    const up = { x: 0, y: 1, z: 0 };
+    const s = makeKartNetState();
+    s.flags = KF_GROUNDED;
+    s.pos = { x: 0, y: 0, z: 0 };
+    s.vel = { x: 0, y: 0, z: -20 }; // heading north; right of that is +X
+    s.fwd = { x: 0, y: 0, z: -1 };
+    s.yawRate = 0.5; // turning right on a circle of radius 40 centred on (40, 0, 0)
+    const pos = { x: 0, y: 0, z: 0 };
+    const vel = { x: 0, y: 0, z: 0 };
+    const fwd = { x: 0, y: 0, z: 0 };
+    for (const t of [0.05, 0.2, 0.6, 1]) {
+      predictArc(s, t, up, pos, vel, fwd);
+      const a = 0.5 * t;
+      expect(pos.x).toBeCloseTo(40 - 40 * Math.cos(a), 6);
+      expect(pos.z).toBeCloseTo(-40 * Math.sin(a), 6);
+      expect(Math.hypot(vel.x, vel.z)).toBeCloseTo(20, 6);
+      expect(fwd.x).toBeCloseTo(Math.sin(a), 6);
+      expect(vel.x).toBeGreaterThan(0);
+    }
+    // In the air a kart does not turn: it flies straight.
+    s.flags = 0;
+    predictArc(s, 1, up, pos, vel, fwd);
+    expect(pos).toEqual({ x: 0, y: 0, z: -20 });
+  });
+});
