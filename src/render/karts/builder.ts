@@ -293,7 +293,7 @@ export class GeoBuilder {
   /** A small ball for details (eyes, hands, lamps): far fewer faces than ball(). */
   bead(r: number, o: PartOpts): this {
     const geo = new SphereGeometry(r, this.lod === 2 ? 8 : 6, [3, 4, 5][this.lod]);
-    return this.add(geo, o, ballSolid(0, 0, 0, r, r, r));
+    return this.add(geo, { cast: false, ...o }, ballSolid(0, 0, 0, r, r, r));
   }
 
   /** A very small ball, 24 faces on every tier: pupils, buttons. */
@@ -731,7 +731,8 @@ export class GeoBuilder {
       this.bones.push(bone);
       this.parts.push(lit ? part : -1);
     }
-    if (this.kind === 'solid' && solid && o.cast !== false && glow < 0.5) {
+    // Only parts that are themselves shaded cast: a decal lying on a surface must not darken it.
+    if (this.kind === 'solid' && solid && o.cast !== false && o.shade !== false && glow < 0.5) {
       const pad = 0.1;
       this.occluders.push({
         part,
@@ -799,7 +800,7 @@ export class GeoBuilder {
         open = Math.min(open, t * t * (3 - 2 * t));
       }
       const height = (y - minY) / span;
-      const shade = (0.8 + 0.26 * height) * (0.8 + 0.2 * Math.min(1, ny + 1)) * (0.55 + 0.45 * open);
+      const shade = (0.8 + 0.26 * height) * (0.8 + 0.2 * Math.min(1, ny + 1)) * (0.6 + 0.4 * open);
       // Shadows lean a little towards blue-violet, as they do under a night sky full of neon.
       const cool = 1 - Math.min(1, shade);
       colors[i * 4] = (colors[i * 4] ?? 0) * shade * (1 - 0.18 * cool);

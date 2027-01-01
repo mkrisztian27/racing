@@ -63,6 +63,7 @@ const busts = params.get('bust') === '1';
 const view = params.get('view') ?? 'grid';
 const seatOverride = params.has('seat') ? Number(params.get('seat')) | 0 : null;
 const reducedMotion = params.get('calm') === '1';
+const zoom = Math.max(1, Number(params.get('zoom') ?? 1) || 1);
 /** `only=pix,rook` shows just those pilots, in one row and closer up. */
 const only = (params.get('only') ?? '')
   .split(',')
@@ -218,6 +219,11 @@ function resize(): void {
     camera.fov = verticalFovFor(BASE_FOV, camera.aspect);
     camera.position.set(0, CHASE_UP, CHASE_BACK);
     camera.lookAt(0, 1, -8);
+    // zoom=N: the same view through a longer lens, aimed at the player's kart, to inspect it.
+    if (zoom > 1) {
+      camera.fov = (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) / zoom) * 180) / Math.PI;
+      camera.lookAt(0, 0.9, 0);
+    }
   } else if (portraits) {
     const tall = ROWS * 1.75 + 0.3;
     const wide = COLS * SPACING_X + 0.2;

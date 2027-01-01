@@ -215,7 +215,7 @@ const pix: PilotDef = {
   build(s, g, c) {
     const screen = '#0c1226';
     const face = '#a8f6ff';
-    s.rbox(0.42, 0.4, 0.32, 0.1, { color: c.body, gloss: 0.9, at: [0, 0.22, 0], bone: P });
+    s.rbox(0.42, 0.4, 0.32, 0.1, { color: c.body, gloss: 0.9, at: [0, 0.22, 0], bone: P }, 2);
     s.rbox(0.26, 0.17, 0.06, 0.025, { color: c.trim, gloss: 0.8, at: [0, 0.26, -0.145], bone: P });
     s.gem(0.04, { color: c.accent, glow: 1, at: [0.06, 0.27, -0.175], bone: P });
     // Battery pack on the back with two glowing cells.
@@ -229,7 +229,7 @@ const pix: PilotDef = {
     });
     s.cyl(0.08, 0.1, 0.1, { color: DARK, at: [0, 0.47, 0], bone: P }, 7);
     // A big rounded-square head with a screen for a face.
-    s.rbox(0.62, 0.48, 0.48, 0.13, { color: c.body, gloss: 0.95, at: [0, 0.78, 0], bone: H });
+    s.rbox(0.62, 0.48, 0.48, 0.14, { color: c.body, gloss: 0.95, at: [0, 0.78, 0], bone: H }, 3);
     s.rbox(0.48, 0.32, 0.06, 0.03, { color: screen, gloss: 1, at: [0, 0.78, -0.222], bone: H, shade: false });
     s.rbox(0.1, 0.15, 0.03, 0.04, { color: face, glow: 1, at: [0.11, 0.81, -0.245], bone: H, mirror: true });
     s.rbox(0.14, 0.035, 0.03, 0.014, { color: face, glow: 1, at: [0, 0.68, -0.245], bone: H });
@@ -271,7 +271,7 @@ const pix: PilotDef = {
       4,
     );
     s.bead(0.085, { color: c.accent, glow: 1, at: [0, 1.34, 0], bone: F });
-    g.halo(0.2, { color: c.accent, glow: 0.5, at: [0, 1.34, 0], bone: F });
+    g.halo(0.2, { color: c.accent, glow: 0.28, at: [0, 1.34, 0], bone: F });
     arms(s, c.trim, c.body, 0.26, 0.38, 0.05);
   },
 };
@@ -303,15 +303,15 @@ const blip: PilotDef = {
       ],
       { color: c.body, gloss: 1, bone: H, crease: 75 },
     );
-    s.bead(0.13, {
+    s.bead(0.1, {
       color: pale,
       gloss: 1,
-      at: [0, 0.42, -0.27],
-      scale: [1.3, 1.5, 0.55],
+      at: [0, 0.36, -0.305],
+      scale: [1.4, 1.1, 0.4],
       bone: H,
       shade: false,
     });
-    smile(s, 0.5, -0.385, 0.075, H, mixHex(c.trim, DARK, 0.5));
+    smile(s, 0.58, -0.375, 0.085, H, mixHex(c.trim, DARK, 0.5));
     if (s.lod > 0) {
       s.bead(0.05, {
         color: pale,
@@ -517,8 +517,8 @@ const nova: PilotDef = {
     s.torus(
       0.372,
       0.04,
-      { color: c.body, gloss: 0.8, at: [0, 0.82, 0.02], rot: [0, HALF_PI, 0], bone: H },
-      Math.PI,
+      { color: c.body, gloss: 0.8, at: [0, 0.82, 0.02], rot: [0, HALF_PI, 0.95], bone: H },
+      Math.PI - 0.95,
     );
     if (s.lod > 0) {
       s.cyl(
@@ -567,8 +567,8 @@ const nova: PilotDef = {
       4,
     );
     s.gem(0.075, { color: c.accent, glow: 1, at: [0.14, 1.1, 0.3], bone: F });
-    g.halo(0.15, { color: c.accent, glow: 0.45, at: [0.14, 1.1, 0.3], bone: F });
-    if (s.lod > 0) {
+    g.halo(0.15, { color: c.accent, glow: 0.26, at: [0.14, 1.1, 0.3], bone: F });
+    if (s.lod === 2) {
       blade(
         s,
         [
@@ -610,7 +610,7 @@ const zazz: PilotDef = {
       ],
       { color: c.trim, gloss: 0.5, bone: P },
     );
-    if (s.lod > 0)
+    if (s.lod === 2)
       s.pip(0.11, { color: fur, at: [0, 0.27, -0.13], scale: [1, 1.3, 0.6], bone: P, shade: false });
     s.torus(
       0.16,
@@ -637,7 +637,7 @@ const zazz: PilotDef = {
       shade: false,
     });
     smile(s, 0.63, -0.335, 0.05, H, '#3a1030');
-    eye(s, 0.15, 0.79, -0.25, 0.085, { bone: H, lid: c.body, iris: '#d8ff5a', splay: 0.3 });
+    eye(s, 0.15, 0.79, -0.25, 0.085, { bone: H, lid: c.body, iris: '#d8ff5a', splay: 0.16 });
     // Goggles pushed up on the forehead; the strap shows from behind.
     s.torus(
       0.33,
@@ -715,7 +715,7 @@ const zazz: PilotDef = {
       { color: c.body, gloss: 0.6, bone: F },
     );
     s.pip(0.085, { color: c.accent, glow: 0.9, at: [0, 1.05, 0.47], bone: F });
-    if (g.lod === 1) g.halo(0.19, { color: c.accent, glow: 0.45, at: [0, 1.05, 0.47], bone: F });
+    if (g.lod === 1) g.halo(0.19, { color: c.accent, glow: 0.26, at: [0, 1.05, 0.47], bone: F });
     arms(s, c.trim, c.body, 0.2, 0.36, 0.05, 0.08);
   },
 };
@@ -872,7 +872,7 @@ const rook: PilotDef = {
       5,
     );
     // A helmeted head: a dark slot with two bright eyes under a frowning brow, and a jaw guard.
-    s.rbox(0.42, 0.38, 0.42, 0.13, { color: c.body, gloss: 0.9, at: [0, 0.76, 0], bone: H });
+    s.rbox(0.42, 0.38, 0.42, 0.13, { color: c.body, gloss: 0.9, at: [0, 0.76, 0], bone: H }, 3);
     s.rbox(0.3, 0.14, 0.16, 0.06, {
       color: c.trim,
       gloss: 0.9,
@@ -943,7 +943,7 @@ const rook: PilotDef = {
         [-0.08, 0.22],
         [-0.25, 0.14],
       ],
-      0.08,
+      0.13,
       [0, 0.94, 0.02],
       c.accent,
       0.9,
@@ -1016,7 +1016,7 @@ const boulder: PilotDef = {
       { color: mixHex(c.body, WHITE, 0.4), glow: 0.95, at: [0, 0.62, 0.39], rot: [0.7, 0, 0], bone: P },
       5,
     );
-    g.halo(0.34, { color: c.body, glow: 0.4, at: [0, 0.74, 0.34], bone: P });
+    g.halo(0.34, { color: c.body, glow: 0.22, at: [0, 0.74, 0.34], bone: P });
     // A sprout on top of the head, with a lit bud.
     s.tube(
       [

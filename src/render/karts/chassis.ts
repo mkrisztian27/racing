@@ -155,7 +155,7 @@ function hoverPod(s: GeoBuilder, g: GeoBuilder, c: KartColors, x: number, z: num
   }
   // On Low the one wide halo under the kart stands in for a halo per pod.
   if (g.lod === 1)
-    g.halo(r * 1.5, { color: c.accent, glow: 0.42, at: [x, 0.12, z], scale: [1, 0.5, 1], mirror });
+    g.halo(r * 1.5, { color: c.accent, glow: 0.22, at: [x, 0.12, z], scale: [1, 0.5, 1], mirror });
 }
 
 /** A thruster: a flared metal bell pointing back, ending at `nozzleZ`, with a fat glowing ring in the seat colour. */
@@ -172,7 +172,7 @@ function thruster(
   const mirror = x !== 0;
   const at: V3 = [x, y, nozzleZ - len];
   const rot: V3 = [HALF_PI, 0, 0];
-  const sides = [6, 8, 10][s.lod] as number;
+  const sides = [6, 8, 12][s.lod] as number;
   s.lathe(
     s.lod === 2
       ? [
@@ -212,7 +212,7 @@ function thruster(
     Math.PI * 2,
     sides,
   );
-  g.halo(r * 1.9, { color: c.accent, glow: 0.4, at: [x, y, nozzleZ - 0.02], mirror });
+  g.halo(r * 1.7, { color: c.accent, glow: 0.2, at: [x, y, nozzleZ - 0.02], mirror });
 }
 
 /** Ion flame and boost flame behind one thruster; both taper out towards +Z and scale about the nozzle. */
@@ -245,11 +245,14 @@ function flames(g: GeoBuilder, x: number, y: number, nozzleZ: number, r: number)
       rich ? sides : sides - 1,
     );
   };
-  flame(r * 0.8, 0.8, '#2f7dff', 0.95, Bone.Flame, 7);
-  flame(r * 0.44, 0.55, '#c8f0ff', 1.5, Bone.Flame, 5);
-  flame(r * 1.3, 1.5, '#ff6a1a', 1.1, Bone.Boost, 7);
-  if (g.lod > 0) flame(r * 0.72, 1.05, '#fff1a8', 1.6, Bone.Boost, 5);
-  g.halo(r * 2.6, { color: '#ff7a2a', glow: 0.55, at: [x, y, nozzleZ + 0.15], bone: Bone.Boost, mirror });
+  // The chase camera looks almost straight up the flames, so every shell adds to every pixel,
+  // twice (front and back faces). These are low on purpose: the cores still end up past white
+  // (and into the bloom) while the mantles keep their colour.
+  flame(r * 0.8, 0.8, '#2f6dff', 0.42, Bone.Flame, 7);
+  flame(r * 0.42, 0.55, '#bfeaff', 0.42, Bone.Flame, 5);
+  flame(r * 1.3, 1.5, '#ff5a14', 0.46, Bone.Boost, 7);
+  if (g.lod > 0) flame(r * 0.55, 1.05, '#ffd76a', 0.32, Bone.Boost, 5);
+  g.halo(r * 2.4, { color: '#ff7a2a', glow: 0.3, at: [x, y, nozzleZ + 0.15], bone: Bone.Boost, mirror });
 }
 
 /** Tail lamps: a dim lens that is always lit and a bright one (plus halo) on the Brake bone. */
@@ -265,7 +268,7 @@ function tailLamp(s: GeoBuilder, g: GeoBuilder, x: number, y: number, z: number,
       mirror,
     });
   }
-  g.halo(w * 1.5, { color: BRAKE_RED, glow: 0.8, at: [x, y, z + 0.05], bone: Bone.Brake, mirror });
+  g.halo(w * 1.5, { color: BRAKE_RED, glow: 0.45, at: [x, y, z + 0.05], bone: Bone.Brake, mirror });
 }
 
 /** A head lamp looking forward: dark bezel, warm lens, soft halo. */
@@ -277,7 +280,7 @@ function headLamp(s: GeoBuilder, g: GeoBuilder, x: number, y: number, z: number,
   if (s.lod === 0)
     s.gem(r * 1.15, { color: LAMP, glow: 1, at: [x, y, z - 0.01], scale: [1, 1, 0.5], mirror });
   else s.pip(r, { color: LAMP, glow: 1, at: [x, y, z - 0.015], scale: [1, 1, 0.5], mirror });
-  if (g.lod === 1) g.halo(r * 2.4, { color: LAMP, glow: 0.4, at: [x, y, z - 0.05], mirror });
+  if (g.lod === 1) g.halo(r * 2.4, { color: LAMP, glow: 0.22, at: [x, y, z - 0.05], mirror });
 }
 
 /** A fin standing in the kart's length: outline in (forward, up), thickness across, leaning out by `cant`. */
@@ -401,6 +404,22 @@ function badge(s: GeoBuilder, c: KartColors, at: V3, rot: V3, r: number, mirror 
   s.cyl(r * 0.68, r * 0.68, 0.024, { color: c.accent, glow: 0.7, at, rot, mirror, cast: false }, 6);
 }
 
+/** A dark vent in the tail with metal slats: something to look at between the thrusters. */
+function rearVent(s: GeoBuilder, at: V3, w: number, h: number): void {
+  if (s.lod === 0) return;
+  s.rbox(w, h, 0.05, 0.024, { color: RUBBER, gloss: 0.1, at, shade: false });
+  if (s.lod < 2) return;
+  for (const dy of [-0.22, 0.22]) {
+    s.box(w * 0.8, h * 0.16, 0.03, {
+      color: METAL,
+      gloss: 0.8,
+      at: [at[0], at[1] + dy * h, at[2] + 0.025],
+      shade: false,
+      cast: false,
+    });
+  }
+}
+
 /** A low wind deflector ahead of the cockpit: tinted glass that catches the light. */
 function windscreen(s: GeoBuilder, at: V3, scale: V3): void {
   if (s.lod === 0) return;
@@ -424,7 +443,7 @@ function buildLight(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayou
     sec(0.8, 0.31, 0.3, 0.8, 2.6),
     sec(0.98, 0.27, 0.32, 0.76, 2.4),
   ];
-  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 16][s.lod] });
+  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 18][s.lod] });
   s.loft(hull.slice(0, 4), { color: c.accent, glow: 0.9, arc: [-0.07, 0.07], lift: 0.012 });
   windscreen(s, [0, 0.585, -0.33], [0.23, 0.15, 0.2]);
   // Outrigger booms and the stub wings that carry them.
@@ -445,7 +464,7 @@ function buildLight(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayou
     [-0.1, 0.46],
     [-0.28, 0.46],
   ];
-  fin(s, tail, 0.07, [0.24, 0.72, 0.72], 0.42, c.body);
+  fin(s, tail, 0.1, [0.22, 0.7, 0.72], 0.66, c.body);
   fin(
     s,
     [
@@ -454,15 +473,40 @@ function buildLight(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayou
       [-0.1, 0.47],
       [-0.285, 0.47],
     ],
-    0.085,
-    [0.24, 0.72, 0.72],
-    0.42,
+    0.12,
+    [0.22, 0.7, 0.72],
+    0.66,
     c.accent,
     1,
   );
   if (s.lod > 0) s.rbox(0.44, 0.03, 1.1, 0.012, { color: c.accent, glow: 1, at: [0, 0.245, 0.2] });
-  g.halo(0.8, { color: c.accent, glow: 0.3, at: [0, 0.16, 0.2], scale: [0.8, 0.22, 1.5] });
+  g.halo(0.8, { color: c.accent, glow: 0.16, at: [0, 0.16, 0.2], scale: [0.8, 0.22, 1.5] });
   badge(s, c, [0.375, 0.44, 0.12], [0, 0, HALF_PI], 0.1, true);
+  if (s.lod === 2) {
+    // A pitot probe on the nose, bolts on the booms, and a brace between the tail fins.
+    s.tube(
+      [
+        [0, 0.39, -1.1],
+        [0, 0.4, -1.2],
+      ],
+      [0.016, 0.008],
+      { color: METAL, gloss: 0.9 },
+      4,
+    );
+    for (const z of [-0.1, 0.25, 0.6]) {
+      s.gem(0.02, { color: METAL, gloss: 1, at: [0.5, 0.452, z], mirror: true, shade: false });
+    }
+    s.tube(
+      [
+        [-0.34, 0.86, 0.8],
+        [0, 0.8, 0.84],
+        [0.34, 0.86, 0.8],
+      ],
+      0.025,
+      { color: METAL, gloss: 0.8 },
+      5,
+    );
+  }
   hoverPod(s, g, c, 0, -0.74, 0.19);
   hoverPod(s, g, c, 0.5, 0.58, 0.21);
   thruster(s, g, c, 0, L.nozzle[1], L.nozzle[2], 0.27, 0.46);
@@ -485,7 +529,7 @@ function buildMedium(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayo
     sec(0.98, 0.45, 0.3, 0.78, 2.6),
     sec(1.1, 0.36, 0.34, 0.72, 2.4),
   ];
-  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 16][s.lod] });
+  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 18][s.lod] });
   s.loft(hull.slice(0, 4), { color: c.accent, glow: 0.9, arc: [-0.06, 0.06], lift: 0.012 });
   windscreen(s, [0, 0.685, -0.37], [0.34, 0.17, 0.24]);
   // Intake pods along the flanks, open at the front.
@@ -544,8 +588,25 @@ function buildMedium(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayo
     c.trim,
   );
   if (s.lod > 0) s.rbox(0.74, 0.03, 1.5, 0.012, { color: c.accent, glow: 1, at: [0, 0.235, 0.05] });
-  g.halo(1, { color: c.accent, glow: 0.3, at: [0, 0.16, 0.05], scale: [0.95, 0.2, 1.5] });
+  g.halo(1, { color: c.accent, glow: 0.16, at: [0, 0.16, 0.05], scale: [0.95, 0.2, 1.5] });
   badge(s, c, [0, 0.665, -0.75], [0.3, 0, 0], 0.12);
+  rearVent(s, [0, 0.665, 1.1], 0.34, 0.1);
+  if (s.lod === 2) {
+    // Fuel hoses from the engine deck to the thrusters, and bolts along the wing.
+    s.tube(
+      [
+        [0.2, 0.8, 0.86],
+        [0.26, 0.84, 1.0],
+        [0.32, 0.74, 1.06],
+      ],
+      0.032,
+      { color: RUBBER, gloss: 0.3, mirror: true },
+      5,
+    );
+    for (const x of [0.2, 0.45, 0.62]) {
+      s.gem(0.022, { color: METAL, gloss: 1, at: [x, 1.085, 0.94], mirror: true, shade: false });
+    }
+  }
   hoverPod(s, g, c, 0.44, -0.74, 0.2);
   hoverPod(s, g, c, 0.62, 0.68, 0.22);
   thruster(s, g, c, 0.32, L.nozzle[1], L.nozzle[2], 0.23, 0.46);
@@ -568,7 +629,7 @@ function buildHeavy(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayou
     sec(1.08, 0.6, 0.32, 0.96, 3.2),
     sec(1.2, 0.5, 0.37, 0.88, 3),
   ];
-  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 16][s.lod] });
+  s.loft(hull, { color: c.body, gloss: 0.95, around: [8, 10, 18][s.lod] });
   s.loft(hull.slice(1, 4), { color: c.accent, glow: 0.9, arc: [-0.03, 0.03], lift: 0.012 });
   windscreen(s, [0, 0.845, -0.36], [0.42, 0.17, 0.24]);
   // Fenders.
@@ -635,8 +696,19 @@ function buildHeavy(s: GeoBuilder, g: GeoBuilder, c: KartColors, L: ChassisLayou
   s.rbox(1.36, 0.09, 0.32, 0.04, { color: c.body, gloss: 0.95, at: [0, 1.0, 1.14], rot: [0.22, 0, 0] });
   s.rbox(1.26, 0.065, 0.07, 0.028, { color: c.accent, glow: 1, at: [0, 0.975, 1.3] });
   if (s.lod > 0) s.rbox(0.9, 0.03, 1.8, 0.012, { color: c.accent, glow: 1, at: [0, 0.255, 0.05] });
-  g.halo(1.1, { color: c.accent, glow: 0.3, at: [0, 0.16, 0.05], scale: [1, 0.2, 1.5] });
+  g.halo(1.1, { color: c.accent, glow: 0.16, at: [0, 0.16, 0.05], scale: [1, 0.2, 1.5] });
   badge(s, c, [0, 0.842, -0.8], [0.13, 0, 0], 0.13);
+  rearVent(s, [0, 0.82, 1.205], 0.44, 0.11);
+  if (s.lod === 2) {
+    // Lamps on the roll hoop, bolts on the fenders and the duck tail.
+    s.gem(0.05, { color: LAMP, glow: 1, at: [0.22, 1.37, 0.585], mirror: true });
+    for (const z of [0.45, 0.7, 0.95]) {
+      s.gem(0.024, { color: METAL, gloss: 1, at: [0.72, 0.725, z], mirror: true, shade: false });
+    }
+    for (const x of [0.25, 0.52]) {
+      s.gem(0.024, { color: METAL, gloss: 1, at: [x, 1.075, 1.05], mirror: true, shade: false });
+    }
+  }
   hoverPod(s, g, c, 0.72, -0.66, 0.24);
   hoverPod(s, g, c, 0.72, 0.7, 0.26);
   thruster(s, g, c, 0.36, L.nozzle[1], L.nozzle[2], 0.3, 0.52);

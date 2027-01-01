@@ -344,8 +344,10 @@ export class KartRig {
     const idle = stalled || carried;
     const flameWidth = idle ? 0.4 : 0.8 + 0.25 * speed01;
     const flameLen = idle ? 0.08 : 0.28 + speed01 * 1.05 + k.input.throttle * 0.2;
-    this.joint(Bone.Flame).scale.set(flameWidth, flameWidth, flameLen * flicker);
     this.boost = damp(this.boost, boosting ? 1 : 0, 18, dt);
+    // The ion flame narrows inside the boost flame, or the two together burn out to white.
+    const ion = flameWidth * (1 - 0.55 * this.boost);
+    this.joint(Bone.Flame).scale.set(ion, ion, flameLen * flicker);
     const boostWidth = Math.max(HIDDEN, this.boost * (0.92 + 0.08 * flicker));
     const boostLen = Math.max(HIDDEN, this.boost * (0.85 + Math.max(0, k.boostMul - 1) * 1.6) * flicker);
     this.joint(Bone.Boost).scale.set(boostWidth, boostWidth, boostLen);
