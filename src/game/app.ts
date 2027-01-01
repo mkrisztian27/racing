@@ -31,7 +31,29 @@ export interface RaceSnapshot {
   myKart: number;
   laps: number;
   paused: boolean;
-  karts: { id: number; lap: number; progress: number; rank: number; finished: boolean; x: number; y: number; z: number }[];
+  karts: RaceSnapshotKart[];
+}
+
+export interface RaceSnapshotKart {
+  id: number;
+  /** The player id for a person, 'cpu:N' for a computer driver. */
+  entrant: string;
+  /** 'local' | 'ai' | 'remote' */
+  control: string;
+  /** Cup upgrades this kart carries in this race. */
+  upgrades: string[];
+  lap: number;
+  progress: number;
+  rank: number;
+  finished: boolean;
+  /** m/s along the kart's nose. */
+  speed: number;
+  boosting: boolean;
+  /** The held item (an ItemId; 0 = none). */
+  item: number;
+  x: number;
+  y: number;
+  z: number;
 }
 
 export interface App {
@@ -114,10 +136,16 @@ export function createApp(deps: AppDeps): App {
       paused: runner.paused,
       karts: world.karts.map((k) => ({
         id: k.id,
+        entrant: k.setup.entrant,
+        control: k.control,
+        upgrades: [...k.setup.upgrades],
         lap: k.lap,
         progress: k.progress,
         rank: k.rank,
         finished: k.finished,
+        speed: k.speed,
+        boosting: k.boostT > 0,
+        item: k.item,
         x: k.pos.x,
         y: k.pos.y,
         z: k.pos.z,
@@ -170,6 +198,7 @@ export function createApp(deps: AppDeps): App {
       const state = store.get();
       // A solo race waits for the player; a multiplayer race cannot.
       if (hidden && state.mode === 'solo' && state.screen === 'race' && state.overlay === 'none') actions.setOverlay('pause');
+      if (!hidden) shell.race?.pageShown();
     },
     backgroundTickMs() {
       const s = shell.session;

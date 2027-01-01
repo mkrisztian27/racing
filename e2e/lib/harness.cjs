@@ -146,12 +146,15 @@ async function launchBrowser() {
  * Opens `url` in a fresh browser context (`contextOptions` as for Playwright's `browser.newContext`, for
  * example a device descriptor) and runs `body(page)`. The page must stay clean throughout: a console error,
  * an uncaught error or a failed HTTP response fails the test. Whatever the page reported is attached to any
- * failure, and the context is always closed.
+ * failure, and the context is always closed. `options.initScript` (a function or a string) is run in every
+ * page of the context before the page's own scripts.
  */
-async function withPage(browser, url, contextOptions, body) {
+async function withPage(browser, url, contextOptions, body, { initScript } = {}) {
   const context = await browser.newContext(contextOptions);
   const problems = [];
   try {
+    // Runs in the page before any of the game's own code (see lib/leaks.cjs).
+    if (initScript) await context.addInitScript(initScript);
     const page = await context.newPage();
     page.on('console', (message) => {
       if (message.type() === 'error') problems.push(`console error: ${message.text()}`);

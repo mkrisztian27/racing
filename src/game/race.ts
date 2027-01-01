@@ -9,15 +9,23 @@ import type { NetSession } from '@/core/net';
 import type { IWorld, RaceSetup } from '@/core/sim';
 import type { TrackRuntime } from '@/core/track';
 import type { AudioEngine, CameraMode, GameRenderer, InputManager, UiHandle } from '@/core/view';
-import { COUNTDOWN } from '@/sim/tuning';
+import { COUNTDOWN, DT } from '@/sim/tuning';
 import { buildHudFrame, makeHudFrame, ThreatTracker, type Threat } from './hud';
 import { messagesFor } from './messages';
-import { interpolationAlpha, planSteps, raceTimeAt } from './stepper';
+import { interpolationAlpha, MAX_STEPS_PER_FRAME, planSteps, raceTimeAt } from './stepper';
 
 /** A catch-up burst yields to the browser after this long, and carries on next frame. */
 const CATCH_UP_BUDGET_MS = 24;
 /** After a burst longer than this, its events are old news: no sounds, effects or messages. */
 const STALE_EVENT_STEPS = 90;
+/**
+ * No frame for this long is a gap (the device slept, the browser stalled), not a slow frame. Well above
+ * the slowest frame rate the game is expected to limp along at: a machine drawing one frame a second
+ * must still keep race time, by catching up between the frames it draws.
+ */
+const GAP_MS = 3000;
+/** After a gap the race carries on as if one ordinary frame had passed. */
+const AFTER_GAP_SECONDS = MAX_STEPS_PER_FRAME * DT;
 
 export interface RaceDeps {
   session: NetSession;
@@ -47,6 +55,9 @@ export class RaceRunner {
   readonly hud: HudFrame = makeHudFrame();
 
   private pausedAt: number | null = null;
+  /** Host time of the previous frame() call. */
+  private lastFrameAt: number | null = null;
+  private cameBack = false;
   private attached = false;
   private camera: CameraMode | null = null;
   private handedOver = false;
@@ -121,6 +132,7 @@ export class RaceRunner {
    */
   frame(dt: number, hidden: boolean): FrameResult {
     this.stepsLastFrame = 0;
+    this.waitOutGap();
     if (!this.loaded) return { draw: false, alpha: 0 };
     // Detaching is done here, outside the session's own afterStep() call that reported the end.
     if (this.ended) this.detach();
@@ -165,6 +177,29 @@ export class RaceRunner {
     this.updateCamera();
     this.updateHud();
     return { draw: plan.draw, alpha: interpolationAlpha(target, world.time) };
+  }
+
+  /**
+   * Solo only. A solo race shares its clock with nobody, so time the game did not see (a hidden
+   * page gets no frames; a phone can sleep for minutes) is not caught up: the race carries on from
+   * where the world stands. Without this, coming back after ten minutes away would fast-forward the
+   * race with the player's kart parked. Multiplayer must catch up instead: the clock is everybody's.
+   * (Once the results are in, the world is only a backdrop, and never worth catching up.)
+   */
+  private waitOutGap(): void {
+    const now = this.deps.session.hostNow();
+    const gap = this.cameBack || (this.lastFrameAt !== null && now - this.lastFrameAt >= GAP_MS);
+    this.lastFrameAt = now;
+    this.cameBack = false;
+    if (!gap || (this.deps.session.role !== 'solo' && !this.ended)) return;
+    if (this.goAt === null || this.pausedAt !== null) return;
+    const ahead = raceTimeAt(now, this.goAt) - this.world.time;
+    if (ahead > AFTER_GAP_SECONDS) this.goAt += (ahead - AFTER_GAP_SECONDS) * 1000;
+  }
+
+  /** The page is visible again after being hidden: however short that was, it is a gap. */
+  pageShown(): void {
+    this.cameBack = true;
   }
 
   /**

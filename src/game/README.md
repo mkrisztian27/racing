@@ -19,3 +19,8 @@ The only folder that wires the others together, so it may import from all of the
 | `browser/`                | The page-specific parts: animation-frame and worker-timer loop, wake lock, share, clipboard, the problem card. |
 | `testing/rig.ts`          | Stand-in renderer, audio and input for the tests in `tests/game-app*.test.ts`.                                 |
 | `room.ts`, `tuning.ts`    | The room's rules (lobby, cup, draft) and their numbers.                                                        |
+
+Two rules of the solo game that are easy to break:
+
+- **A solo race waits for its player.** The race clock is the session's clock, but nobody else shares it, so time the game did not see (the page was hidden while the race loaded, the device slept) is not caught up: `RaceRunner.waitOutGap` moves GO later instead. Multiplayer does the opposite and catches up.
+- **Restart keeps the cup.** A solo room cannot rewind a race, so Restart opens a fresh room; in a cup that room is resumed from `rerunState(room)`, with the standings, upgrades and grid the race began with. A cup race that has been scored cannot be restarted.

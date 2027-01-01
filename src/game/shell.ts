@@ -243,6 +243,7 @@ export function createShell(deps: AppDeps): Shell {
       if (!runner) return;
       shell.race = null;
       runner.dispose();
+      shell.ui?.setTrack?.(null);
       audio.update(null, -1, 0);
       shownLineup = ''; // the race scene is still on screen: the next sync puts the menu backdrop back
     },

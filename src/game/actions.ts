@@ -6,11 +6,14 @@ import type { Sessions } from './sessions';
 import { sanitizeSettings } from './settings';
 import { CONNECTING, failed, type Shell } from './shell';
 
+const OVERLAYS: readonly Overlay[] = ['none', 'settings', 'howto', 'pause'];
+
 export function createActions(shell: Shell, sessions: Sessions, diagnostics: () => string): AppActions {
   const { deps, store } = shell;
   const audio = deps.audio;
 
   function setOverlay(overlay: Overlay): void {
+    if (!OVERLAYS.includes(overlay)) return;
     // The pause menu only exists over a race.
     if (overlay === 'pause' && store.get().screen !== 'race') return;
     store.update({ overlay });
@@ -75,6 +78,8 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
       if (!s || s.role === 'guest' || (screen !== 'setup' && screen !== 'lobby')) return;
       audio.unlock();
       shell.sound('start');
+      // Start means go: a card left open over the menu (how to play, settings) must not sit on the race.
+      store.update({ overlay: 'none' });
       s.startRace();
     },
     advance() {
@@ -115,10 +120,9 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
       const s = shell.session;
       const screen = store.get().screen;
       if (s?.role !== 'solo' || (screen !== 'race' && screen !== 'results')) return;
-      // A solo room cannot rewind a running race, so the restart is a fresh room with the same settings.
-      const settings = s.room.settings;
-      shell.dropSession();
-      sessions.startSolo(settings, 'loading').startRace();
+      // A cup race that has been scored stays scored: from its results the only way is on.
+      if (screen === 'results' && s.room.cup) return;
+      sessions.restartSolo();
     },
     quitRace() {
       if (!shell.session) return;
