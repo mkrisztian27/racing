@@ -18,7 +18,7 @@ The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebu
 | Phone    | Slide your left thumb | Goes by itself; **Brake** button           | **Drift** button    | **Item** button    |           | **II** button |
 | Gamepad  | Left stick or D-pad   | `A` or right trigger / `B` or left trigger | `X` or right bumper | `Y` or left bumper |           | `Start`       |
 
-A phone works upright or sideways. Settings has three ways to steer by touch (slide pad, buttons or tilt), steering help, picture quality, music and effects volume, and reduced motion.
+A phone works upright or sideways. Settings has three ways to steer by touch (slide pad, buttons or tilt), auto-accelerate, picture quality, music and effects volume, and reduced motion.
 
 **What is in it**
 
