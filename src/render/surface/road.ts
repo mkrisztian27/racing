@@ -8,6 +8,7 @@
  */
 import { ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { neon } from '../core/palette';
+import { kerbHex } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
 
@@ -94,8 +95,19 @@ void main() {
   float open = 1.0 - smoothstep(0.0, 0.5, roof);
   vec2 uv = vec2(d, s);
 
+#if SURF_THEME == 0
+  // Asphalt poured in bays of 8 m. The two tones are close and melt into each other over a
+  // couple of metres, so wet road never shows a hard step; what marks a bay is its expansion
+  // joint, a dark seam with a worn lighter lip. A shortcut carries neither: its bays would be
+  // out of step with the road it joins.
+  float stripe = 0.5 + (smoothstep(-0.5, 0.5, sin(s * 0.3927)) - 0.5) * 0.14 * (1.0 - ROAD_BRANCH);
+  float toJoint = abs(mod(s + 4.0, 8.0) - 4.0);
+  float jointSeam = line(toJoint, 0.028, ws) * (1.0 - ROAD_BRANCH);
+  float jointLip = line(abs(toJoint - 0.055), 0.016, ws) * (1.0 - ROAD_BRANCH);
+#else
   // the two-tone bands that sell speed
   float stripe = smoothstep(-ws * 0.4, ws * 0.4, sin(s * 0.3927));
+#endif
   vec3 col = mix(uRoad, uRoadAlt, stripe);
   vec3 emit = vec3(0.0);
   float edgeMask = 1.0;
@@ -118,31 +130,34 @@ void main() {
     vec4 big = texture(uNoise, uv * vec2(0.043, 0.017));
     float puddle = smoothstep(0.40, 0.58, big.r) * (1.0 - rough);
     float grain = texture(uNoise, uv * 0.41).b;
-    col *= (0.62 + 0.24 * grain * fine) * mix(1.0, 0.6, puddle);
+    col *= (0.55 + 0.4 * grain * fine) * mix(1.0, 0.6, puddle);
     float wet = 0.32 + 0.68 * puddle;
     // the sky mirrored at grazing angles: the horizon far away, the dark zenith close by
     vec3 sky = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.45, ndv));
-    col = mix(col, sky, fres * wet * open * 0.62);
+    col = mix(col, sky, fres * wet * open * 0.8);
     // the two neon strips smeared down the wet road
     float smear = texture(uNoise, vec2(d * 0.55, s * 0.013)).r;
     float reach = 0.42 - 0.27 * fres;
     // (clamped: with multisampling d can be extrapolated far outside an edge-on triangle)
     vec3 neonL = uGlowL * exp(-max(d + hw + vCtx.x, 0.0) * reach) * vCtx.z;
     vec3 neonR = uGlowR * exp(-max(hw + vCtx.y - d, 0.0) * reach) * vCtx.w;
-    emit += (neonL + neonR) * wet * (0.3 + 1.4 * smear) * (0.10 + 0.52 * fres);
+    // (with a floor high enough that the pink and the cyan still lie on the road under the kart)
+    emit += (neonL + neonR) * wet * (0.3 + 1.4 * smear) * (0.18 + 0.52 * fres);
     // under a roof the ceiling strips are mirrored instead
     float strip = ad - hw * 0.5;
     emit += glowSide * (1.0 - open) * wet * exp(-strip * strip * 1.6) * (0.3 + smear) * 0.45;
+    // raindrop rings (with reduced motion they stand still, each caught at its own moment)
+    float ringK = 0.075;
     #if SURF_TIER >= 2
-      // raindrop rings
-      vec2 rp = uv * 1.9;
-      vec2 rc = floor(rp);
-      vec4 rh = textureLod(uNoise, (rc + 0.5) / float(NOISE_SIZE), 0.0);
-      float rt = fract(rh.b + uTime * 0.8);
-      float rr = length(fract(rp) - 0.5 - (vec2(rh.a, rh.g) - 0.5) * 0.35);
-      float ring = (1.0 - smoothstep(0.0, 0.07, abs(rr - rt * 0.38))) * (1.0 - rt) * step(0.56, rh.r);
-      emit += mix(uSkyHorizon, uLine, 0.5) * ring * fine * open * wet * 0.13;
+      ringK = 0.13;
     #endif
+    vec2 rp = uv * 1.9;
+    vec2 rc = floor(rp);
+    vec4 rh = textureLod(uNoise, (rc + 0.5) / float(NOISE_SIZE), 0.0);
+    float rt = fract(rh.b + uTime * 0.8 * uMotion);
+    float rr = length(fract(rp) - 0.5 - (vec2(rh.a, rh.g) - 0.5) * 0.35);
+    float ring = (1.0 - smoothstep(0.0, 0.07, abs(rr - rt * 0.38))) * (1.0 - rt) * step(0.56, rh.r);
+    emit += mix(uSkyHorizon, uLine, 0.5) * ring * fine * open * wet * ringK;
   #else
     // no texture, no view vector: long wet streaks drawn with two sines, darker where the water
     // lies, and the wall neon run down them
@@ -155,6 +170,8 @@ void main() {
     emit += (neonLowL + neonLowR) * (0.05 + 0.22 * wetLow) * (1.0 - rough);
   #endif
   col = mix(col, uLine * 0.8, lane * 0.5);
+  col *= 1.0 - 0.6 * jointSeam * detail * onRoad;
+  col += uLine * 0.05 * jointLip * detail * onRoad;
 
 #elif SURF_THEME == 1
   // ---- orbital: brushed deck plates ----------------------------------------------------------
@@ -273,14 +290,19 @@ void main() {
   float seq = tail(fract(s / 24.0 - uTime * 1.25));
   col = mix(col, uLine, chevA * detail * (1.0 - rough) * (1.0 - corner) * 0.42);
   // (in a colour of the world's own, and thin enough that the deck shows through)
+  float arrowK = 0.5;
 #if SURF_THEME == 0
   vec3 arrowCol = uKerb;
 #elif SURF_THEME == 1
   vec3 arrowCol = uGlowR;
 #else
-  vec3 arrowCol = mix(uGlowL, uLine, 0.35);
+  // warm cream-amber on the green ground, with a dark outline: lime paint vanished into the moss
+  vec3 arrowCol = vec3(1.0, 0.67, 0.147);
+  arrowK = 0.8;
+  float chevEdge = (band(2.55, 3.05, cch, ws) + band(3.75, 4.25, cch, ws)) * (1.0 - smoothstep(hw * 0.26 + 0.05 - wd, hw * 0.26 + 0.05 + wd, cd));
+  col *= 1.0 - 0.75 * chevEdge * corner * mid * (1.0 - launch);
 #endif
-  col = mix(col, arrowCol * mix(0.6, 0.42 + 0.45 * seq, uMotion), chevB * corner * mid * (1.0 - 0.7 * rough) * (1.0 - launch) * 0.5);
+  col = mix(col, arrowCol * mix(0.6, 0.42 + 0.45 * seq, uMotion), chevB * corner * mid * (1.0 - 0.7 * rough) * (1.0 - launch) * arrowK);
 
   // ---- low gravity: light rising, motes adrift -----------------------------------------------
   vec3 lgCol = mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(s * 0.21));
@@ -351,7 +373,7 @@ export function roadUniforms(ctx: SurfaceContext): Record<string, IUniform> {
     uEdgeL: { value: new Vector3(...neon(pal.glowL, GLOW_GAIN)) },
     uEdgeR: { value: new Vector3(...neon(pal.glowR, GLOW_GAIN)) },
     uBoost: ctx.color(pal.boost),
-    uKerb: ctx.color(pal.kerb),
+    uKerb: ctx.color(kerbHex(pal)),
     uSun: ctx.color(pal.sun),
     uSkyTop: ctx.skyTop,
     uSkyHorizon: ctx.skyHorizon,
@@ -368,7 +390,7 @@ export function createRoadMaterials(ctx: SurfaceContext): RoadMaterials {
     const m = new ShaderMaterial({
       name: branch ? 'surface-road-branch' : 'surface-road',
       uniforms,
-      defines: { ...ctx.defines },
+      defines: { ...ctx.defines, ROAD_BRANCH: branch ? '1.0' : '0.0' },
       vertexShader: ROAD_VERTEX,
       fragmentShader: ROAD_FRAGMENT,
       fog: true,

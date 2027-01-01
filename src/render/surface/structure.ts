@@ -10,7 +10,7 @@
  */
 import { AdditiveBlending, DoubleSide, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type IUniform } from 'three';
 import { linear } from '../core/palette';
-import { STRIP_HALF } from '../track/ribbonGeometry';
+import { STRIP_HALF, kerbHex } from '../track/ribbonGeometry';
 import { GLOW_GAIN, type SurfaceContext } from './context';
 import { GLSL_COMMON } from './glsl';
 
@@ -71,6 +71,8 @@ void main() {
   float detail = (1.0 - smoothstep(0.1, 0.45, max(qw.x, qw.y))) * hasQuad;
   float kind = vQuad.z;
   float isWall = step(0.5, kind) * (1.0 - step(1.5, kind));
+  // (a barrier on the right of the road carries a quarter more: it stands under the other neon)
+  vec3 capGlow = mix(uGlowL, uGlowR, step(1.12, kind));
   float isShell = step(1.5, kind);
   float isCeiling = step(2.5, kind);
   float isShellWall = isShell - isCeiling;
@@ -82,6 +84,10 @@ void main() {
   // every quad is a panel: a dark joint at both ends (faint on the barrier, whose real joints
   // come every few spans, and absent in the shell, which has its own tiles)
   float joint = line(qe.x, 0.018, qw.x);
+#if SURF_THEME == 2
+  // (nothing grown has a panel joint every span)
+  joint *= 1.0 - isWall;
+#endif
   base *= 1.0 - (0.55 - 0.3 * isWall) * joint * detail * (1.0 - isShell);
 
   // ---- barrier: segments with a joint and a coupling between them, a cap under the neon, feet --
@@ -101,6 +107,9 @@ void main() {
   barrier *= 1.0 + 0.5 * footTop * nearK + 0.32 * cap - 0.45 * capShade * (1.0 - cap);
   // (a skirt of shadow where the barrier meets the road)
   barrier *= 0.72 + 0.28 * smoothstep(0.0, 0.14, vv);
+  // metres along the barrier's segment, in spans: what grows on it wanders on from span to span
+  float segM = vQuad.w * 4.0 + q.x;
+  float barrierShade = barrier.g / max(base.g, 0.001);
   base = mix(base, barrier, isWall);
 
   // ---- tunnel shell ---------------------------------------------------------------------------
@@ -118,13 +127,18 @@ void main() {
   // foot and on the ledges, and a broken seam of light running through the wall
   float along = q.x * 0.7853981634;
   float across = mix(hM, vv * span, isCeiling);
+  // (the barrier reads the same noise in its own coordinates)
+  vec2 nc = mix(vec2(segM * 0.23, vv * 0.21), vec2(q.x * 0.25, across * 0.12), isShell);
   #if SURF_TIER >= 1
-    vec4 rn = texture(uNoise, vec2(q.x * 0.25, across * 0.12));
+    vec4 rn = texture(uNoise, nc);
+    float bed = across + 0.7 * (rn.r - 0.5) + 0.3 * sin(along) + 0.12 * sin(along * 3.0 + 1.3);
+    float strata = 0.5 + 0.5 * sin(bed * 4.4);
   #else
-    vec4 rn = vec4(0.5 + 0.4 * sin(along * 3.0 + across * 1.9), 0.5, 0.5 + 0.4 * sin(along * 5.0 - across * 4.0), 0.5 + 0.4 * sin(along * 2.0 + across * 2.7));
+    // no texture: level beds, twice as fine and barely bent, so the rock is banded and never marbled
+    vec4 rn = vec4(0.5 + 0.3 * sin(along * 2.0 + nc.y * 9.0), 0.5, 0.5 + 0.45 * sin(along * 5.0 - nc.y * 31.0), 0.5 + 0.4 * sin(along * 3.0 + nc.y * 17.0));
+    float bed = across + 0.1 * sin(along) + 0.04 * sin(along * 3.0 + 1.3);
+    float strata = 0.5 + 0.5 * sin(bed * 8.8);
   #endif
-  float bed = across + 0.7 * (rn.r - 0.5) + 0.3 * sin(along) + 0.12 * sin(along * 3.0 + 1.3);
-  float strata = 0.5 + 0.5 * sin(bed * 4.4);
   float ledge = smoothstep(0.72, 0.96, fract(bed * 0.7));
   vec3 rock = vCol * (0.55 + 0.6 * strata * strata) * (1.0 - 0.5 * ledge) * (0.75 + 0.5 * rn.a);
   vec3 roof = vCol * (0.45 + 0.8 * rn.a) * (0.8 + 0.3 * rn.r);
@@ -139,8 +153,18 @@ void main() {
   float broken = smoothstep(0.22, 0.42, rn.a);
   vec3 seamCol = mix(sideGlow, mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(along)), isCeiling);
   emit += seamCol * (line(seamD, 0.035, hW) * 0.8 * broken + exp(-seamD * 2.4) * 0.13) * breathe * isShell * hasQuad;
+  // uneven patches of moss that gives its own light, a few metres across, mostly high up where
+  // the rock is dark
+  float glowPatch = smoothstep(0.6, 0.74, rn.b) * smoothstep(0.4, 0.62, rn.a) * smoothstep(0.2, 0.7, mix(vv, 1.0, isCeiling));
+  emit += mix(seamCol, uMoss * 4.0, 0.45) * glowPatch * (0.16 + 0.2 * rn.r) * breathe * isShell * hasQuad;
+  // the barrier is grown, not built: bark and stone, moss along its top under the light
+  vec3 bark = mix(vec3(0.02, 0.046, 0.068), vec3(0.036, 0.105, 0.07), rn.a) * (0.75 + 0.5 * rn.r) * barrierShade;
+  float mossTop = smoothstep(0.66, 0.84, vv + 0.3 * (rn.r - 0.5)) * smoothstep(0.3, 0.55, rn.b);
+  bark = mix(bark, uMoss * (0.5 + 0.9 * rn.b), mossTop * 0.8);
+  base = mix(base, bark, isWall);
   base = mix(base, rock, isShell);
-  ao *= mix(1.0, (0.5 + 0.5 * smoothstep(0.0, 1.6, mix(span - hM, toWall, isCeiling))) * (0.8 + 0.2 * smoothstep(0.0, 0.5, mix(hM, 1.0, isCeiling))), isShell);
+  // the rock darkens to a quarter on its way up, so wall and roof meet in the dark
+  ao *= mix(1.0, mix(1.0, 0.25, smoothstep(0.2, 1.0, mix(vv, 1.0, isCeiling))) * (0.8 + 0.2 * smoothstep(0.0, 0.5, mix(hM, 1.0, isCeiling))), isShell);
 #else
   // a built tunnel: tiled walls over a dark skirting, a band of light in the wall at kart height,
   // and a lid whose light strips sit in recesses
@@ -177,17 +201,27 @@ void main() {
 
 #if SURF_TIER >= 1
   // an inset plate with a lighter frame on the barrier
-  float plate = smoothstep(0.05, 0.05 + qw.x, qe.x) * smoothstep(0.24, 0.24 + qw.y, vv) * (1.0 - smoothstep(0.74, 0.74 + qw.y, vv));
-  base *= mix(1.0, 0.8 + 0.2 * (1.0 - plate) + 0.08 * plate * vv, detail * isWall);
-  // the neon cap lights the top of the barrier
-  emit += glow * isWall * vv * vv * 0.22 * hasQuad;
-  // a light slit along it
-  float slit = line(abs(vv - 0.5), 0.03, qw.y) * isWall;
-  float flow = 0.5;
-  #if SURF_TIER >= 2
-    flow = 0.3 + 1.0 * tail(fract(q.x - uTime * 1.5)) * mix(0.4, 1.0, uMotion);
+  #if SURF_THEME == 2
+    // the light above soaks into the top of the barrier, and a vein of it wanders along the
+    // face, pulsing slowly
+    emit += capGlow * isWall * vv * vv * 0.16 * hasQuad;
+    float veinAt = 0.5 + 0.1 * sin(TAU * segM * 0.5) + 0.045 * sin(TAU * segM * 1.5 + 1.0);
+    float vein = line(abs(vv - veinAt), 0.024, qw.y) * isWall;
+    float pulse = mix(0.8, 0.6 + 0.4 * sin(TAU * (uTime * 0.15 - segM * 0.25)), uMotion);
+    emit += capGlow * vein * 0.35 * pulse * detail * (1.0 - coupling);
+  #else
+    float plate = smoothstep(0.05, 0.05 + qw.x, qe.x) * smoothstep(0.24, 0.24 + qw.y, vv) * (1.0 - smoothstep(0.74, 0.74 + qw.y, vv));
+    base *= mix(1.0, 0.8 + 0.2 * (1.0 - plate) + 0.08 * plate * vv, detail * isWall);
+    // the neon cap lights the top of the barrier
+    emit += glow * isWall * vv * vv * 0.22 * hasQuad;
+    // a light slit along it
+    float slit = line(abs(vv - 0.5), 0.03, qw.y) * isWall;
+    float flow = 0.5;
+    #if SURF_TIER >= 2
+      flow = 0.3 + 1.0 * tail(fract(q.x - uTime * 1.5)) * mix(0.4, 1.0, uMotion);
+    #endif
+    emit += glow * slit * flow * detail * smoothstep(0.04, 0.10, qe.x) * (1.0 - coupling);
   #endif
-  emit += glow * slit * flow * detail * smoothstep(0.04, 0.10, qe.x) * (1.0 - coupling);
   // a sheen at grazing angles so pillars and gantries read as solid, polished things
   float sheen = 1.0 - abs(dot(N, normalize(-vViewPos)));
   emit += uHemiSky * sheen * sheen * sheen * 0.10 * (1.0 - isShell);
@@ -232,6 +266,17 @@ void main() {
   float segE = (0.5 - abs(vQuad.w + q.x * 0.25 - 0.5)) * 8.0;
   float coupling = (1.0 - smoothstep(0.17, 0.17 + sw, segE)) * (1.0 - smoothstep(0.08, 0.3, sw));
   c *= 1.0 - 0.9 * coupling * onBarrier;
+  // Close to, the cap is a light fitting and not a band of colour: each of its three faces is a
+  // lit lens between dark bezels, brightest down its middle. Far away it is one ribbon again.
+  float wy = fwidth(q.y);
+  float close = (1.0 - smoothstep(0.015, 0.09, wy)) * onBarrier;
+  float lens = 1.0 - abs(q.y * 2.0 - 1.0);
+  float bezel = 1.0 - smoothstep(0.1, 0.1 + wy * 2.0, lens);
+  c *= mix(1.0, (0.5 + 0.5 * smoothstep(0.2, 0.75, lens)) * (1.0 - 0.8 * bezel), close);
+#if SURF_THEME == 2
+  // grown light: it swells and thins along the barrier (three swells to a segment)
+  c *= 1.0 - 0.2 * onBarrier * (0.5 + 0.5 * sin(TAU * (vQuad.w * 4.0 + q.x) * 0.75));
+#endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -339,7 +384,7 @@ export function createStructureMaterials(ctx: SurfaceContext): StructureMaterial
   const neon = withQuadDefault(
     new ShaderMaterial({
       name: 'surface-neon',
-      uniforms: { ...fog(), uKerb: lin(pal.kerb, GLOW_GAIN), uTime: ctx.time, uMotion: ctx.motion },
+      uniforms: { ...fog(), uKerb: lin(kerbHex(pal), GLOW_GAIN), uTime: ctx.time, uMotion: ctx.motion },
       defines,
       vertexShader: STRUCT_VERTEX,
       fragmentShader: NEON_FRAGMENT,
