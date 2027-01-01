@@ -94,7 +94,10 @@ async function lobbyJourney(browser, url, size, faults) {
       assert.match(await host.textContent('.nd-toast'), /by hand/);
     } else {
       await host.waitForSelector('.nd-lobby button:has-text("Link copied!")');
-      assert.equal(await host.evaluate(() => navigator.clipboard.readText()).catch(() => opened.shareUrl), opened.shareUrl);
+      assert.equal(
+        await host.evaluate(() => navigator.clipboard.readText()).catch(() => opened.shareUrl),
+        opened.shareUrl,
+      );
     }
     await L.shot(host, size, 'friends-03-shared');
     // The how-to card waits until the link has gone out, then shows once, with this device's controls.
@@ -152,13 +155,27 @@ async function lobbyJourney(browser, url, size, faults) {
         })),
       );
       assert.equal(seats.length, 2, `${who} sees two racers`);
-      assert.ok(seats.every((seat) => seat.face && seat.name.length > 0), `${who}: every racer has a name and a face`);
+      assert.ok(
+        seats.every((seat) => seat.face && seat.name.length > 0),
+        `${who}: every racer has a name and a face`,
+      );
       assert.notEqual(seats[0].colour, seats[1].colour, `${who}: seat colours differ`);
-      assert.deepEqual(seats.map((seat) => seat.host), [true, false], `${who}: the first seat is marked as host`);
-      assert.deepEqual(seats.map((seat) => seat.me), who === 'host' ? [true, false] : [false, true]);
+      assert.deepEqual(
+        seats.map((seat) => seat.host),
+        [true, false],
+        `${who}: the first seat is marked as host`,
+      );
+      assert.deepEqual(
+        seats.map((seat) => seat.me),
+        who === 'host' ? [true, false] : [false, true],
+      );
     }
     if (size !== 'laptop') {
-      assert.equal((await L.readState(host)).room.players[1].name, 'Half typed', 'the name typed on the join card is used');
+      assert.equal(
+        (await L.readState(host)).room.players[1].name,
+        'Half typed',
+        'the name typed on the join card is used',
+      );
     }
 
     // The host sets up the race; the guest sees every change at once and can change nothing.
@@ -167,7 +184,11 @@ async function lobbyJourney(browser, url, size, faults) {
       0,
       'a guest cannot change the race',
     );
-    assert.equal(await guest.locator('.nd-lobby button:has-text("Start"):visible').count(), 0, 'a guest has no Start');
+    assert.equal(
+      await guest.locator('.nd-lobby button:has-text("Start"):visible').count(),
+      0,
+      'a guest has no Start',
+    );
     const changes = [
       ['.nd-lobby .nd-track:has-text("Halo Station")', (s) => s.track === 'orbital'],
       [option('Hyper'), (s) => s.speed === 'hyper'],
@@ -178,12 +199,21 @@ async function lobbyJourney(browser, url, size, faults) {
     ];
     for (const [selector, holds] of changes) {
       await L.press(host, selector);
-      await until(async () => holds((await L.readState(guest)).room.settings), `the guest never got the change made with ${selector}`);
-      await until(async () => (await checked(guest, selector)) === 'true', `the guest's lobby does not show ${selector} as chosen`);
+      await until(
+        async () => holds((await L.readState(guest)).room.settings),
+        `the guest never got the change made with ${selector}`,
+      );
+      await until(
+        async () => (await checked(guest, selector)) === 'true',
+        `the guest's lobby does not show ${selector} as chosen`,
+      );
       await L.press(host, option('Single race')); // a cup locks the track cards: back to a single race
     }
     await L.press(host, '.nd-lobby .nd-track:has-text("Halo Station")');
-    await until(async () => (await checked(guest, '.nd-lobby .nd-track:has-text("Halo Station")')) === 'true', 'track');
+    await until(
+      async () => (await checked(guest, '.nd-lobby .nd-track:has-text("Halo Station")')) === 'true',
+      'track',
+    );
     assert.equal(await checked(guest, '.nd-lobby .nd-track:has-text("Halo Station")'), 'true');
     await L.look(host, size, 'friends-07-lobby-host', faults);
     await L.look(guest, size, 'friends-08-lobby-guest', faults);
@@ -229,7 +259,10 @@ async function troubleJourney(browser, url, size, faults) {
     await lost.waitForSelector('.nd-join[data-stage="failed"]');
     assert.match(await lost.textContent('.nd-join__status'), /could not be found/);
     for (const label of ['Try again', 'Race solo', 'Home']) {
-      assert.ok(await lost.locator(`.nd-join button:has-text("${label}")`).isVisible(), `"${label}" is offered`);
+      assert.ok(
+        await lost.locator(`.nd-join button:has-text("${label}")`).isVisible(),
+        `"${label}" is offered`,
+      );
     }
     await L.look(lost, size, 'friends-20-dead-link', faults);
     await L.press(lost, 'text=Try again');
@@ -286,7 +319,15 @@ async function fullRoom(browser, url, size, faults) {
   try {
     const { host, code } = await openRoom(context, url, {}, problems);
     await host.evaluate(() => window.__nd.actions.setSettings({ seenHowTo: true }));
-    const names = ['Wolfgang Mmmmmmmm', 'مرحبا بالعالم', '🚀🌟🛸 Zoom 🌈', '   ', '<b>Tag</b> & co', 'Ǫ̴̛̀wwwwwwwwwwwww', 'Ok'];
+    const names = [
+      'Wolfgang Mmmmmmmm',
+      'مرحبا بالعالم',
+      '🚀🌟🛸 Zoom 🌈',
+      '   ',
+      '<b>Tag</b> & co',
+      'Ǫ̴̛̀wwwwwwwwwwwww',
+      'Ok',
+    ];
     for (const [index, name] of names.entries()) {
       const guest = await L.openGame(context, url, { r: code }, 'join', `guest ${index}`, problems);
       await guest.fill('.nd-join .nd-input', name);
@@ -298,7 +339,10 @@ async function fullRoom(browser, url, size, faults) {
       [...document.querySelectorAll('.nd-seat[data-kind="human"] .nd-seat__name')].map((n) => n.textContent),
     );
     assert.equal(shown.length, 8);
-    assert.ok(shown.every((name) => name.trim().length > 0), `a racer has no visible name: ${JSON.stringify(shown)}`);
+    assert.ok(
+      shown.every((name) => name.trim().length > 0),
+      `a racer has no visible name: ${JSON.stringify(shown)}`,
+    );
     assert.equal(await host.locator('.nd-seat b, .nd-seat i').count(), 0, 'a name is never parsed as markup');
     await L.look(host, size, 'friends-30-lobby-eight', faults);
 
@@ -331,17 +375,25 @@ async function raceJourney(browser, url, size, faults) {
     assert.match(await late.textContent('.nd-lobby__waiting'), /race is on/i);
     await L.look(late, size, 'friends-40-arrived-mid-race', faults);
 
-    await Promise.all([L.waitForScreen(host, 'results', 420_000), L.waitForScreen(guest, 'results', 420_000)]);
+    await Promise.all([
+      L.waitForScreen(host, 'results', 420_000),
+      L.waitForScreen(guest, 'results', 420_000),
+    ]);
     for (const [who, page] of [
       ['host', host],
       ['guest', guest],
     ]) {
       const rows = await page.evaluate(() =>
-        [...document.querySelectorAll('.nd-result')].map((row) => row.textContent.replace(/\s+/g, ' ').trim()),
+        [...document.querySelectorAll('.nd-result')].map((row) =>
+          row.textContent.replace(/\s+/g, ' ').trim(),
+        ),
       );
       assert.equal(rows.length, 3, `${who}: two racers and a computer driver: ${JSON.stringify(rows)}`);
       assert.match(rows[0], /^1st/);
-      assert.ok(rows.every((row) => /\d:\d\d\.\d/.test(row) || /Did not finish/.test(row)), `${who}: every row has a time`);
+      assert.ok(
+        rows.every((row) => /\d:\d\d\.\d/.test(row) || /Did not finish/.test(row)),
+        `${who}: every row has a time`,
+      );
       assert.equal(await page.locator('.nd-result--me').count(), 1, `${who}: my own row is marked`);
     }
     assert.ok(await guest.locator('.nd-results .nd-waiting').isVisible(), 'the guest waits for the host');
@@ -351,7 +403,9 @@ async function raceJourney(browser, url, size, faults) {
 
     await L.press(host, '.nd-results button:has-text("Back to lobby")');
     await Promise.all([L.waitForScreen(host, 'lobby'), L.waitForScreen(guest, 'lobby')]);
-    await late.waitForFunction(() => /Waiting for the host/.test(document.querySelector('.nd-lobby__waiting').textContent));
+    await late.waitForFunction(() =>
+      /Waiting for the host/.test(document.querySelector('.nd-lobby__waiting').textContent),
+    );
     assert.equal((await L.readState(host)).room.players.length, 3);
     assert.deepEqual(problems, [], `${size}: the pages reported problems`);
   } finally {

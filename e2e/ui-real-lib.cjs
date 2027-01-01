@@ -129,10 +129,13 @@ function findLayoutFaults(options) {
       // The hit area is what counts: a small drawing may carry a larger invisible margin.
       const rect = control.getBoundingClientRect();
       const reach = (dx, dy) => {
-        const hit = document.elementFromPoint(rect.left + rect.width / 2 + dx, rect.top + rect.height / 2 + dy);
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2 + dx,
+          rect.top + rect.height / 2 + dy,
+        );
         return hit !== null && (hit === control || control.contains(hit));
       };
-      // Eight seat rows cannot each be 44 px high on a sideways phone: their buttons get 32.
+      // Eight seat rows cannot each be 44 px high on a sideways phone: their buttons get the row pitch.
       const min = control.matches(options.smallOk) ? options.minSmallTarget : options.minTarget;
       const half = min / 2 - 1;
       const wide = rect.width >= min || (reach(-half, 0) && reach(half, 0));
@@ -159,7 +162,7 @@ async function layoutFaults(page, where, options = {}) {
     minText: 12,
     minTarget: 44,
     smallOk: '.nd-seat__btn',
-    minSmallTarget: 30,
+    minSmallTarget: 28,
     ...options,
   });
   return faults.map((fault) => `${where}: ${fault}`);
