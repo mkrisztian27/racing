@@ -16,7 +16,7 @@ import {
 } from '@/core/net';
 import { generationSuffix, normalizeRoomCode, randomRoomCode } from './codes';
 import { PeerLink } from './peer-link';
-import { CONNECT_TIMEOUT_MS, PeerHostPort } from './peer-room';
+import { PeerHostPort } from './peer-room';
 import { wireFor } from './peer-wire';
 
 export interface PeerTransportOptions {
@@ -36,6 +36,16 @@ const BROKER_OPEN_TIMEOUT_MS = 10_000;
 /** Long enough for the file on a weak phone connection, short enough that "Opening a room…" ends. */
 const LOAD_TIMEOUT_MS = 10_000;
 
+/**
+ * join() has come to an answer by now, whatever stage it is in. A little less than the session gives a
+ * try (welcomeTimeoutMs), because only this side knows what was missing: the service, the host or a path.
+ */
+export const JOIN_LIMIT_MS = 7500;
+/** A host that is awake answers within this long; an answer older than this should have led to a connection. */
+const ANSWER_MS = 2500;
+/** No stage of a join is given less than this. */
+const LEAST_STAGE_MS = 500;
+
 let peerJs: Promise<typeof import('peerjs')> | null = null;
 
 /** The browser itself says there is no network (it is never wrong about that, only about the opposite). */
@@ -44,7 +54,7 @@ function deviceOffline(): boolean {
 }
 
 /** PeerJS is loaded on first use, so someone who only plays alone never downloads it. */
-async function loadPeerJs(): Promise<PeerClass> {
+async function loadPeerJs(limitMs = LOAD_TIMEOUT_MS): Promise<PeerClass> {
   const loading = (peerJs ??= import('peerjs'));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooSlow = new Promise<never>((_, reject) => {
@@ -56,7 +66,7 @@ async function loadPeerJs(): Promise<PeerClass> {
             'The multiplayer code took too long to load.',
           ),
         ),
-      LOAD_TIMEOUT_MS,
+      limitMs,
     );
   });
   try {
@@ -150,12 +160,14 @@ class PeerTransport implements Transport {
   async join(roomCode: string, generation?: number): Promise<Link> {
     const code = normalizeRoomCode(roomCode);
     if (!code) throw new TransportError('room-not-found', 'That is not a room code.');
-    const PeerCtor = await loadPeerJs();
-    const peer = await this.openPeer(PeerCtor, null);
+    const until = Date.now() + JOIN_LIMIT_MS;
+    const left = (): number => Math.min(JOIN_LIMIT_MS, Math.max(LEAST_STAGE_MS, until - Date.now()));
+    const PeerCtor = await loadPeerJs(left());
+    const peer = await this.openPeer(PeerCtor, null, left());
     if (peer === 'taken')
       throw new TransportError('signaling', 'The matchmaking service refused the connection.');
     try {
-      const conn = await this.connect(peer, this.net.roomIdPrefix + code + generationSuffix(generation));
+      const conn = await this.connect(peer, this.net.roomIdPrefix + code + generationSuffix(generation), left());
       const link: PeerLink = new PeerLink(conn.connectionId, wireFor(conn), {
         fastChannel: this.fastChannel,
         // One broker registration per join: nothing else uses it once the link is gone.
@@ -173,7 +185,11 @@ class PeerTransport implements Transport {
   }
 
   /** Registers with the broker. Resolves to 'taken' when the wanted id belongs to someone else. */
-  private openPeer(PeerCtor: PeerClass, id: string | null): Promise<Peer | 'taken'> {
+  private openPeer(
+    PeerCtor: PeerClass,
+    id: string | null,
+    limitMs = BROKER_OPEN_TIMEOUT_MS,
+  ): Promise<Peer | 'taken'> {
     this.listenForPageHide();
     return new Promise((resolve, reject) => {
       let peer: Peer;
@@ -204,7 +220,7 @@ class PeerTransport implements Transport {
             this.destroy(peer);
             reject(new TransportError('signaling', 'The matchmaking service did not answer.'));
           }),
-        BROKER_OPEN_TIMEOUT_MS,
+        limitMs,
       );
       peer.on('open', onOpen);
       peer.on('error', onError);
@@ -212,7 +228,7 @@ class PeerTransport implements Transport {
   }
 
   /** Opens the reliable connection to a room. */
-  private connect(peer: Peer, hostId: string): Promise<DataConnection> {
+  private connect(peer: Peer, hostId: string, limitMs: number): Promise<DataConnection> {
     return new Promise((resolve, reject) => {
       const conn = peer.connect(hostId, { reliable: true, serialization: 'raw' }) as
         DataConnection | undefined;
@@ -223,8 +239,24 @@ class PeerTransport implements Transport {
       const pc = conn.peerConnection as RTCPeerConnection | null;
       const unreachable = (): TransportError =>
         new TransportError('unreachable', 'A direct connection to the room could not be made.');
+      const startedAt = Date.now();
+      /** When the host's answer arrived: from then on it is the networks that have to find a path. */
+      let answeredAt = 0;
+      const onSignal = (): void => {
+        if (!answeredAt && pc?.remoteDescription) answeredAt = Date.now();
+      };
+      /** Time is up: who is to blame? */
+      const verdict = (): TransportError => {
+        const t = Date.now();
+        if (answeredAt && t - answeredAt >= ANSWER_MS) return unreachable();
+        // The introduction itself took nearly all the time: that says nothing about the host.
+        if (!answeredAt && t - startedAt < ANSWER_MS)
+          return new TransportError('signaling', 'The matchmaking service was too slow.');
+        return new TransportError('timeout', 'The host did not answer.');
+      };
       const settle = (finish: () => void): void => {
         clearTimeout(timer);
+        pc?.removeEventListener('signalingstatechange', onSignal);
         peer.off('error', onPeerError);
         conn.off('open', onOpen);
         conn.off('error', onConnEnd);
@@ -239,12 +271,13 @@ class PeerTransport implements Transport {
       const onState = (): void => {
         if (pc?.connectionState === 'failed') settle(() => reject(unreachable()));
       };
-      const timer = setTimeout(() => settle(() => reject(unreachable())), CONNECT_TIMEOUT_MS);
+      const timer = setTimeout(() => settle(() => reject(verdict())), limitMs);
       peer.on('error', onPeerError);
       conn.on('open', onOpen);
       conn.on('error', onConnEnd);
       conn.on('close', onConnEnd);
       pc?.addEventListener('connectionstatechange', onState);
+      pc?.addEventListener('signalingstatechange', onSignal);
     });
   }
 

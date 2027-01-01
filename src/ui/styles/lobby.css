@@ -55,7 +55,7 @@
 }
 /* Upright phones have no room for both lines: the link is worth more than the hint. */
 @media (max-width: 479px), (min-height: 481px) and (max-width: 559px), (min-height: 700px) and (max-width: 899px) {
-  .nd-lobby--link .nd-lobby__invite > .nd-lobby__hint {
+  .nd-lobby--link .nd-lobby__invite > .nd-lobby__hint:not(.nd-lobby__hint--alone) {
     display: none;
   }
 }
@@ -287,7 +287,7 @@
   .nd-lobby .nd-track {
     min-height: 48px;
   }
-  .nd-lobby__invite > .nd-lobby__hint {
+  .nd-lobby__invite > .nd-lobby__hint:not(.nd-lobby__hint--alone) {
     display: none;
   }
   .nd-lobby__link {
@@ -402,6 +402,11 @@
 }
 /* The smallest phones held sideways (568x320): the race settings need the width more than the names do. */
 @media (max-height: 480px) and (min-width: 480px) and (max-width: 640px) {
+  /* Five short lines in the narrowest column: it has to end above the start button. */
+  .nd-lobby__invite > .nd-lobby__hint--alone {
+    font-size: 11px;
+    line-height: 1.1;
+  }
   .nd-lobby__panel {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.62fr);
     column-gap: var(--gap);

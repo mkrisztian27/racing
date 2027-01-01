@@ -53,7 +53,8 @@ function truthy(value: string | null): boolean {
 
 export function parseFlags(search: string): Flags {
   const q = new URLSearchParams(search);
-  const rawRoom = (q.get('r') ?? '').trim().toUpperCase();
+  // Chat apps and people add to a link: a full stop, a bracket, a character that cannot be seen.
+  const rawRoom = (q.get('r') ?? '').replace(/[^a-z0-9]/gi, '').toUpperCase();
   return {
     room: /^[A-Z0-9]{4,8}$/.test(rawRoom) ? rawRoom : null,
     solo: oneOf(q.get('solo'), TRACK_IDS),

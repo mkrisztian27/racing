@@ -14,7 +14,7 @@ import type { RemoteProbe } from './session/remote';
 import { defaultTokenStore, type TokenStore } from './session/token';
 import { createLocalTransport, createPeerTransport } from './transport';
 
-export { JoinRejected } from './session/guest';
+export { cancelJoins, JoinRejected } from './session/guest';
 export type { TakeOver } from './session/handover';
 export type { RemoteProbe } from './session/remote';
 
@@ -47,6 +47,8 @@ export interface SessionOptions {
   alsoTry?: number[];
   /** Guests: runs `fn` after `ms`, returns how to call it off (tests). Defaults to setTimeout. */
   timer?: (fn: () => void, ms: number) => () => void;
+  /** Told of errors thrown while a message was handled. Defaults to the browser's log. */
+  onProblem?: (text: string) => void;
   /** Told what the replication does with the snapshots it receives (tests). */
   probe?: RemoteProbe;
   /**
@@ -100,7 +102,7 @@ export async function createHostSession(
 /**
  * Joins a room by code. Resolves once the host has welcomed this device; rejects with a
  * TransportError (could not connect) or a JoinRejected (room full, wrong version, kicked).
- * A room that is not there yet is tried again every 2 s for 20 s first (see `onStatus`).
+ * A room that is not there yet is tried again every 2 s for two minutes first (see `onStatus`).
  */
 export function createGuestSession(
   transport: Transport,

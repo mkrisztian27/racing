@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { TransportError, type NetSession, type NetStatus, type Transport } from '@/core/net';
-import { createGuestSession, createHostSession, type SessionOptions } from '@/net';
+import {
+  TransportError,
+  type NetSession,
+  type NetStatus,
+  type Transport,
+  type TransportErrorKind,
+} from '@/core/net';
+import { cancelJoins, createGuestSession, createHostSession, type SessionOptions } from '@/net';
 import { createMemoryHub, type MemoryHub } from '@/net/transport/memory';
 import { NET } from '@/net/tuning';
 import { createTestAuthority } from './helpers/net';
@@ -73,9 +79,9 @@ function knock(options: SessionOptions = {}): {
 }
 
 describe('joining a room that is not there yet', () => {
-  it('waits the 20 s of the design, knocking every 2 s', () => {
+  it('waits two minutes for a host who is in the chat app, knocking every 2 s', () => {
     expect(NET.joinRetryMs).toBe(2000);
-    expect(NET.joinPatienceMs).toBe(20000);
+    expect(NET.joinPatienceMs).toBe(120000);
   });
 
   it('keeps knocking, says it is waiting for the host, and gets in when the host arrives', async () => {
@@ -102,8 +108,8 @@ describe('joining a room that is not there yet', () => {
     expect(guest.attempts()).toBe(4);
   });
 
-  it('gives up after 20 s, with the reason', async () => {
-    const guest = knock();
+  it('gives up when its time is over, with the reason', async () => {
+    const guest = knock({ joinPatienceMs: 20000 });
     await guest.pass(19900);
     expect(guest.outcome()).toBeNull();
     expect(guest.attempts()).toBe(10);
@@ -116,6 +122,139 @@ describe('joining a room that is not there yet', () => {
     expect(guest.statuses.at(-1)).toMatchObject({ state: 'failed', waitingForHost: false });
     await guest.pass(10000);
     expect(guest.attempts()).toBe(11);
+  });
+
+  it('gets in by itself when a host whose page was asleep for 90 s is back, and says what it waits for', async () => {
+    const guest = knock();
+    await guest.pass(5000);
+    // A friend who is a few seconds early needs no explanation.
+    expect(guest.statuses.at(-1)).toMatchObject({ waitingForHost: true, waitingWhy: null });
+    await guest.pass(85000);
+    expect(guest.outcome()).toBeNull();
+    expect(guest.statuses.at(-1)).toMatchObject({ state: 'connecting', waitingForHost: true, waitingWhy: 'absent' });
+    await guest.openRoom();
+    await guest.pass(2500);
+    const session = guest.outcome() as NetSession;
+    expect(session.status).toMatchObject({ state: 'online', waitingForHost: false, waitingWhy: null });
+  });
+
+  it('says that the host is asleep when the room is there and does not react', async () => {
+    const guest = knock();
+    const hostDevice = guest.hub.transport();
+    await hostDevice.host(CODE);
+    hostDevice.vanish();
+    await guest.pass(10500);
+    expect(guest.statuses.at(-1)).toMatchObject({ waitingForHost: true, waitingWhy: 'asleep' });
+  });
+
+  /** A device whose every knock ends after `ms` the way `say` has it. */
+  function refused(say: (t: number) => TransportErrorKind, ms: number, options: SessionOptions = {}) {
+    const hub = createMemoryHub({ seed: 3 });
+    const statuses: NetStatus[] = [];
+    const seen = { error: null as unknown, at: 0, probes: 0 };
+    let sleptFor = 0;
+    const now = (): number => hub.now() + sleptFor;
+    createGuestSession(
+      {
+        host: () => Promise.reject(new Error('not used')),
+        join: (_code, generation) =>
+          new Promise((_resolve, reject) => {
+            if (generation) seen.probes++;
+            hub.after(ms, () => reject(new TransportError(say(now()), 'x')));
+          }),
+      },
+      CODE,
+      { name: 'Ann', pilot: 'nova' },
+      {
+        now,
+        timer: (fn, wait) => hub.after(wait, fn),
+        storage: null,
+        onStatus: (status) => statuses.push({ ...status }),
+        ...options,
+      },
+    ).catch((error: unknown) => {
+      seen.error = error;
+      seen.at = now();
+    });
+    const pass = async (time: number): Promise<void> => {
+      for (let t = 0; t < time; t += 50) {
+        hub.advance(50);
+        for (let i = 0; i < 6; i++) await Promise.resolve();
+      }
+    };
+    return { statuses, seen, pass, sleep: (time: number) => void (sleptFor += time) };
+  }
+
+  it('does not make a player wait two minutes for a network that cannot work', async () => {
+    for (const [kind, why] of [
+      ['unreachable', 'network'],
+      ['signaling', 'service'],
+    ] as const) {
+      const guest = refused(() => kind, 3000);
+      await guest.pass(12000);
+      expect(guest.statuses.at(-1)).toMatchObject({ waitingForHost: true, waitingWhy: why });
+      expect(guest.seen.error).toBeNull();
+      await guest.pass(13000);
+      expect((guest.seen.error as TransportError).kind).toBe(kind);
+    }
+  });
+
+  it('tells a device without a network at once', async () => {
+    const guest = refused(() => 'offline', 100);
+    await guest.pass(3000);
+    expect((guest.seen.error as TransportError).kind).toBe('offline');
+    expect(guest.statuses.some((s) => s.waitingForHost)).toBe(false);
+  });
+
+  it('gives the host and the network their own time: a long wait does not use up the tries after it', async () => {
+    const guest = refused((t) => (t < 60000 ? 'room-not-found' : 'unreachable'), 1000);
+    await guest.pass(70000);
+    expect(guest.seen.error).toBeNull();
+    await guest.pass(15000);
+    expect((guest.seen.error as TransportError).kind).toBe('unreachable');
+  });
+
+  it('does not count the time in which this device was asleep itself', async () => {
+    const guest = refused(() => 'room-not-found', 100);
+    await guest.pass(10000);
+    guest.sleep(300000); // in the chat app, asking the host to come back
+    await guest.pass(60000);
+    expect(guest.seen.error).toBeNull();
+    await guest.pass(55000);
+    expect((guest.seen.error as TransportError).kind).toBe('room-not-found');
+  });
+
+  it('looks at the other addresses of the room less often as time goes on', async () => {
+    const guest = refused(() => 'room-not-found', 1000);
+    await guest.pass(60000);
+    const perMinute = guest.seen.probes / NET.probeSpan;
+    expect(perMinute).toBeGreaterThanOrEqual(5);
+    expect(perMinute).toBeLessThanOrEqual(10);
+  });
+
+  it('does not wait for a room that cannot exist', async () => {
+    let error: unknown = null;
+    createGuestSession(
+      { host: () => Promise.reject(new Error('no')), join: () => Promise.reject(new TransportError('room-not-found', 'x')) },
+      'ZZZZZ',
+      { name: 'Ann', pilot: 'nova' },
+      { storage: null, alsoTry: [] },
+    ).catch((e: unknown) => (error = e));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((error as TransportError).kind).toBe('room-not-found');
+  });
+
+  it('stops knocking when the player gives up', async () => {
+    const guest = knock();
+    await guest.pass(5000);
+    const before = guest.attempts();
+    cancelJoins();
+    const host = await guest.openRoom();
+    await guest.pass(30000);
+    expect(guest.attempts()).toBe(before);
+    expect(guest.outcome()).toBeInstanceOf(TransportError);
+    expect(host.room.players).toHaveLength(1);
+    cancelJoins(); // nothing left to stop
   });
 
   it('takes the window it is given', async () => {
@@ -138,7 +277,7 @@ describe('joining a room that is not there yet', () => {
   });
 
   it('does not wait for ever for a room that is registered but never answers', async () => {
-    const guest = knock();
+    const guest = knock({ joinPatienceMs: 20000 });
     const hostDevice = guest.hub.transport();
     await hostDevice.host(CODE);
     hostDevice.vanish(); // the host's tab died: the room still looks open, and says nothing
@@ -175,6 +314,7 @@ describe('joining a room that is not there yet', () => {
         now: hub.now,
         timer: (fn, ms) => hub.after(ms, fn),
         storage: null,
+        joinPatienceMs: 20000,
       },
     ).catch((error: unknown) => (outcome = error));
     for (let t = 0; t < 21900; t += 10) {

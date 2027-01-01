@@ -48,12 +48,12 @@ describe('screenForRoom', () => {
 
 describe('wording', () => {
   it('turns connection failures into one friendly sentence', () => {
-    expect(CONNECT_FAILED).toBe('Could not connect - try again.');
+    expect(CONNECT_FAILED).toMatch(/meeting service/);
     expect(connectErrorMessage(new TransportError('signaling', 'ws closed 1006'))).toBe(CONNECT_FAILED);
-    expect(connectErrorMessage(new Error('boom'))).toBe(CONNECT_FAILED);
-    expect(connectErrorMessage(undefined)).toBe(CONNECT_FAILED);
+    expect(connectErrorMessage(new Error('boom'))).toBe('Could not connect - try again.');
+    expect(connectErrorMessage(undefined)).toBe('Could not connect - try again.');
     expect(connectErrorMessage(new TransportError('room-not-found', 'x'))).toMatch(/could not be found/);
-    expect(connectErrorMessage(new TransportError('unreachable', 'x'))).toMatch(/network/);
+    expect(connectErrorMessage(new TransportError('unreachable', 'x'))).toMatch(/networks cannot connect directly/);
     expect(connectErrorMessage(new TransportError('timeout', 'x'))).toMatch(/did not answer/);
     expect(connectErrorMessage(new TransportError('load-failed', 'x'))).toBe(
       'The game was updated. Reload the page to play with friends.',
@@ -92,8 +92,17 @@ describe('room codes and links', () => {
   it('accepts what a link can carry and nothing else', () => {
     expect(normalizeRoomCode(' abq7k ')).toBe('ABQ7K');
     expect(normalizeRoomCode('ab')).toBeNull();
-    expect(normalizeRoomCode('ABC-DEF')).toBeNull();
-    expect(normalizeRoomCode('<script>')).toBeNull();
+    expect(normalizeRoomCode('ABCDEFGHJ')).toBeNull();
+    expect(normalizeRoomCode('<b>')).toBeNull();
+  });
+
+  it('forgives what a chat app or a person adds to a link', () => {
+    for (const raw of ['ABQ7K.', 'ABQ7K)', '"abq7k"', 'ABQ7K\u200b', '\u2060ABQ7K!', 'ABQ7K\u2026']) {
+      expect(normalizeRoomCode(raw), JSON.stringify(raw)).toBe('ABQ7K');
+      expect(parseFlags(`?r=${encodeURIComponent(raw)}`).room, JSON.stringify(raw)).toBe('ABQ7K');
+    }
+    expect(parseFlags('?r=').room).toBeNull();
+    expect(parseFlags('?r=...').room).toBeNull();
   });
 
   it('builds a link the game itself can read back', () => {

@@ -27,6 +27,7 @@ import type { KartControl, PilotId } from '@/core/types';
 import { TICK_RATE } from '@/sim/tuning';
 import { decodeSnapshots, encodeSnapshots, eventOwner, parseGuestMsg, type KartSnapshot } from '../protocol';
 import { NET } from '../tuning';
+import { problemReporter } from './problems';
 import { RemoteKarts, type RemoteProbe } from './remote';
 import { defaultTokenStore, isProof, loadToken, playerIdFor, proofFor, type TokenStore } from './token';
 
@@ -55,6 +56,8 @@ export interface RoomSessionOptions {
    * for a while, or every guest vanished without saying goodbye.
    */
   onDoubt?: () => void;
+  /** Told of errors thrown while a message was handled. Defaults to the browser's log. */
+  onProblem?: (text: string) => void;
 }
 
 /** A host session, and what only the code that re-forms rooms needs from it. */
@@ -101,6 +104,9 @@ const HOST_ID = 'p0';
 const DEFAULT_NAME = 'Racer';
 const SNAPSHOT_EVERY = Math.max(1, Math.round(TICK_RATE / NET.snapshotHz));
 
+/** Said on a host's page that was left and is shown again. */
+export const PAGE_LEFT_TEXT = 'Your room closed when you left the page. Tap "Race with friends" to open a new one.';
+
 export function createRoomSession(
   role: 'solo' | 'host',
   port: HostPort | null,
@@ -116,6 +122,7 @@ export function createRoomSession(
     hostSilent: false,
     rttMs: 0,
   };
+  const problem = problemReporter(options.onProblem);
   const guests: Guest[] = [];
   /** Links that have connected but not said hello yet, with the time they opened. */
   const strangers = new Map<Link, number>();
@@ -254,8 +261,9 @@ export function createRoomSession(
     link.onMessage = (_channel, data) => {
       try {
         onGuestData(g, data);
-      } catch {
+      } catch (error) {
         // A message that trips a bug must not take the room down.
+        problem('handling a message from a guest', error);
       }
     };
     link.onClose = (reason) => {
@@ -371,7 +379,8 @@ export function createRoomSession(
       if (msg?.t !== 'hello') return;
       try {
         onHello(link, msg.name, msg.pilot, msg.token, msg.v, msg.seat);
-      } catch {
+      } catch (error) {
+        problem('letting a guest in', error);
         // Same as above: never let one connection break the room.
       }
     };
@@ -592,11 +601,23 @@ export function createRoomSession(
   // A page that is going away says so, which lets guests react at once instead of after 4 s.
   const onPageHide = (): void => shutDown();
   const page = globalThis as {
-    addEventListener?: (type: string, fn: () => void) => void;
-    removeEventListener?: (type: string, fn: () => void) => void;
+    addEventListener?: (type: string, fn: (event?: { persisted?: boolean }) => void) => void;
+    removeEventListener?: (type: string, fn: (event?: { persisted?: boolean }) => void) => void;
   };
   const removePageHide = (): void => page.removeEventListener?.('pagehide', onPageHide);
   if (port) page.addEventListener?.('pagehide', onPageHide);
+
+  /**
+   * The browser kept the page after all and shows it again (Back, then Forward). The room ended when the
+   * page went away, and its guests have moved on: say so instead of showing a lobby nobody can reach.
+   */
+  const onPageShow = (event?: { persisted?: boolean }): void => {
+    if (!event?.persisted || !closed) return;
+    page.removeEventListener?.('pageshow', onPageShow);
+    status.state = 'offline';
+    session.handlers.closed?.('host-left', PAGE_LEFT_TEXT);
+  };
+  if (port) page.addEventListener?.('pageshow', onPageShow);
 
   // ---- the session ------------------------------------------------------------------------------
 
@@ -619,6 +640,7 @@ export function createRoomSession(
     leave() {
       if (closed) return;
       shutDown();
+      page.removeEventListener?.('pageshow', onPageShow);
       status.state = 'offline';
       session.handlers.closed?.('left', '');
     },
@@ -670,8 +692,9 @@ export function createRoomSession(
         for (const ev of events) {
           try {
             world.applyRemoteEvent(ev);
-          } catch {
+          } catch (error) {
             // An event the simulation cannot digest is skipped.
+            problem('applying an event from a guest', error);
           }
         }
       }

@@ -32,15 +32,18 @@ export const NET: {
   /** null = the public PeerJS cloud (0.peerjs.com, port 443, secure). */
   broker: BrokerConfig | null;
   /**
-   * STUN and TURN servers. null = the PeerJS defaults (a public Google STUN server and the PeerJS TURN
-   * relays). To add a relay of your own, list every server here, for example
-   *   [{ urls: 'stun:stun.l.google.com:19302' },
-   *    { urls: 'turn:relay.example.org:3478', username: 'nebula', credential: '...' }]
+   * STUN and TURN servers. Two public STUN servers of different companies tell a device its own public
+   * address, which is enough for most pairs of networks. There is NO relay (TURN): the ones PeerJS names by
+   * default no longer exist (their host names have no address), so they are left out. Two players whose
+   * networks allow no direct path (often: both on mobile data, or a guest Wi-Fi that keeps its devices
+   * apart) cannot play together until a relay is added to this list, for example
+   *   { urls: 'turn:relay.example.org:3478', username: 'nebula', credential: '...' }
+   * null = the PeerJS defaults.
    * A TURN password in this file is public: use short-lived credentials for a paid relay.
    */
   iceServers: RTCIceServer[] | null;
 } = {
   roomIdPrefix: 'nebula-dash-1-',
   broker: null,
-  iceServers: null,
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }],
 };

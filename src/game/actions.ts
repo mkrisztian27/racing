@@ -1,6 +1,7 @@
 /** Everything the UI can ask for (AppActions). Each call is safe in any state. */
 import type { AppActions, Overlay, Settings } from '@/core/app';
 import { GAME_TITLE } from '@/config';
+import { cancelJoins } from '@/net';
 import { normalizeRoomCode } from './flow';
 import type { Sessions } from './sessions';
 import { sanitizeSettings } from './settings';
@@ -35,6 +36,7 @@ export function createActions(shell: Shell, sessions: Sessions, diagnostics: () 
   const actions: AppActions = {
     goHome() {
       sessions.leaveAll();
+      cancelJoins();
       shell.sound('back');
     },
     openSolo() {
