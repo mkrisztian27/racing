@@ -62,7 +62,11 @@ describe('what each shortcut is worth', () => {
 
   it('the maintenance tube saves the most and has doors', () => {
     const [tube] = shortcuts(orbital, TOP_SPEED.race);
-    expect(tube!.gain).toBeGreaterThan(2);
+    // (with the rough trench through its roofed part the drivers' estimate is 1.2 s plain and
+    // 2.7 s on a boost; it was 2.7 s either way before the trench)
+    expect(tube!.gain).toBeGreaterThan(1);
+    expect(tube!.gainBoosted).toBeGreaterThan(2);
+    expect(tube!.roughFrom).toBeGreaterThan(0);
     expect(tube!.gates).toBeGreaterThanOrEqual(0);
     expect(gateGroups(orbital)[tube!.gates]!.gates).toHaveLength(2);
   });

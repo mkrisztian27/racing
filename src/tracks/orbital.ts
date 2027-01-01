@@ -4,8 +4,8 @@
  * The route runs clockwise seen from above (metres, y up, north = -Z, east = +X):
  *   hangar straight (north) → airlock → turn 1 → glass tube S-curves (east) → turn 2 →
  *   THE RING: one full turn round the inside of the habitat ring, a helix that comes back down to
- *   the deck 28 m further east → low-gravity jump over the hull gap (south) → open-edged sweep
- *   along the outer hull → cargo bay with drones, where the maintenance tube cuts off the hairpin
+ *   the deck 28 m further east → low-gravity jump over the hull gap (south) → sweep along the
+ *   outer hull, open to space on its inside → cargo bay with drones, where the maintenance tube cuts off the hairpin
  *   loop → last turn into the hangar.
  * Everything except the ring, the glass-tube hump and the jump ramp lies on the deck plane y = 0.
  */
@@ -111,7 +111,7 @@ const mainPoints: ControlPoint[] = [
   { p: [136, 0.4, 48.4] },
   { p: [136, 0, 63.4] },
   { p: [136, 0, 81], w: 7.5, tag: 'hull' },
-  // Outer hull: an open-edged sweep to the west
+  // Outer hull: a sweep to the west, open on the inside, railed on the outside
   { p: [132.8, 0, 97.1], bank: 5 },
   { p: [123.7, 0, 110.7], bank: 5, tag: 'hullMid' },
   { p: [110.1, 0, 119.8], bank: 5 },
@@ -142,7 +142,10 @@ const mainPoints: ControlPoint[] = [
 /**
  * The shortcut. It goes straight on where the cargo-bay road turns into its hairpin loop, dips
  * under the deck and comes back up where the loop ends: about 70 m shorter, but half as wide, with
- * no item boxes, and with a double door in the middle that is shut for most of each cycle.
+ * no item boxes, a rough service trench all the way through the roofed part (nobody carries speed
+ * through it without a boost) and a double door in the middle that is shut for most of each cycle.
+ * Measured on the real driving model: 3.1 to 3.8 s saved through an open door, and from 2.9 s
+ * saved to 1.7 s lost (0.5 to 1.1 s saved on average) when the door has to be waited for.
  */
 const maintenanceTube: BranchDef = {
   id: 'tube',
@@ -159,11 +162,14 @@ const maintenanceTube: BranchDef = {
     { p: [-18, 0, 123], tag: 'tubeExit' },
     { p: [-36, 0, 123] },
   ],
-  surfaces: [{ from: { tag: 'tubeMouth', m: 14 }, to: { tag: 'tubeExit', m: -14 }, kind: 'tunnel' }],
+  surfaces: [
+    { from: { tag: 'tubeMouth', m: 14 }, to: { tag: 'tubeExit', m: -14 }, kind: 'tunnel' },
+    { from: { tag: 'tubeMouth', m: 14 }, to: { tag: 'tubeExit', m: -14 }, kind: 'rough' },
+  ],
 };
 
-/** One cycle of the tube door, seconds. */
-const TUBE_DOOR_PERIOD = 7;
+/** One cycle of the tube door, seconds: each half is open for 1.26 s, and it is shut for 3.24 s in between. */
+const TUBE_DOOR_PERIOD = 9;
 
 const features: FeatureDef[] = [
   // Airlock: the left and right doors close in turn, so one lane is always open.
@@ -199,21 +205,23 @@ const features: FeatureDef[] = [
     look: 'cargo-drone',
   },
   { type: 'itemRow', at: { tag: 'hairpin' } },
-  // The tube door is two gates 3 m apart, 0.3 of a cycle out of step: together they leave the
-  // left half open for a fifth of the cycle, the right half for another fifth, and nothing between.
+  // The tube door is two gates on one spot, 0.36 of a cycle out of step: together they leave the
+  // left half open for a seventh of the cycle, the right half for another seventh, and nothing in
+  // between. (They used to stand 3 m apart, and a slow kart let in by the first while the second
+  // was shut was wedged in the pocket between them.)
   {
     type: 'gate',
     ribbon: 'tube',
-    at: { tag: 'tubeDoor', m: -1.5 },
+    at: { tag: 'tubeDoor' },
     period: TUBE_DOOR_PERIOD,
     look: 'tube-door',
   },
   {
     type: 'gate',
     ribbon: 'tube',
-    at: { tag: 'tubeDoor', m: 1.5 },
+    at: { tag: 'tubeDoor' },
     period: TUBE_DOOR_PERIOD,
-    phase: 0.3,
+    phase: 0.36,
     look: 'tube-door',
   },
 ];
@@ -254,8 +262,10 @@ export const orbital: TrackDef = {
   laps: 3,
   main: {
     points: mainPoints,
-    // the walls end where the sweep begins, 16 m after the longest flight off the jump can land
-    edges: [{ from: { tag: 'hull', m: 16 }, to: { tag: 'cargo', m: -4 }, side: 'LR', edge: 'open' }],
+    // The inside of the sweep is open to space from 16 m after the longest flight off the jump can
+    // land. The outside keeps a rail all the way round: the fastest karts (hyper class on a turbo,
+    // 44 to 46 m/s) land in time but cannot hold the sweep, and used to slide off its outside.
+    edges: [{ from: { tag: 'hull', m: 16 }, to: { tag: 'cargo', m: -4 }, side: 'R', edge: 'open' }],
     surfaces: [
       { from: { tag: 'airlock', m: -10 }, to: { tag: 'airlock', m: 10 }, kind: 'tunnel' },
       { from: { tag: 'glassIn' }, to: { tag: 'glassOut' }, kind: 'glass' },

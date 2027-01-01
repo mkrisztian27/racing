@@ -10,6 +10,7 @@ import {
   cpuWorld,
   noviceDriver,
   PILOT_BY_WEIGHT,
+  routeDriver,
   soloRun,
   timeRoute,
   TRACK_IDS,
@@ -82,23 +83,31 @@ describe('shortcuts against the main road', () => {
     expect(main.time - alley.time).toBeLessThan(1.8);
   });
 
-  // The target is 2 to 3 s through an open door and a net loss at a shut one. As laid out the tube
-  // is worth more than that (about 4.9 s open, 0.8 to 3.5 s when the door has to be waited for);
-  // this pins what is true today so a change shows up: the door always costs something, never traps.
+  // The target is 2 to 3 s through an open door and a net loss at a shut one. With the rough
+  // trench through the roofed part and the slower door it is 3.1 to 3.8 s open (it was 4.9) and
+  // about 0.8 s on average when the door has to be waited for (it was 2.2); this pins that.
   it('Halo Station tube: quickest through an open door, held up by a shut one, never trapped', () => {
-    const main = timeRoute('orbital', 0).time;
-    const saved: number[] = [];
-    for (let delay = 0; delay < 7; delay += 0.5) {
-      const tube = timeRoute('orbital', 1, { delay });
-      expect(tube.usedBranch).toBe(true);
-      expect(tube.falls, `delay ${delay}`).toBe(0);
-      saved.push(main - tube.time);
+    const period = 9;
+    for (const speed of ['cruise', 'race', 'hyper'] as const) {
+      const main = timeRoute('orbital', 0, { speed }).time;
+      const saved: number[] = [];
+      for (let delay = 0; delay < period; delay += 0.5) {
+        const tube = timeRoute('orbital', 1, { delay, speed });
+        expect(tube.usedBranch).toBe(true);
+        expect(tube.falls, `${speed} delay ${delay}`).toBe(0);
+        saved.push(main - tube.time);
+      }
+      const best = Math.max(...saved);
+      expect(best, speed).toBeGreaterThan(2);
+      expect(best, speed).toBeLessThan(4);
+      // a door that has to be waited for costs at least a second against a clean pass, more often than not
+      const held = saved.filter((s) => s < best - 1);
+      expect(held.length, speed).toBeGreaterThanOrEqual(saved.length / 2);
+      expect(held.reduce((a, b) => a + b, 0) / held.length, speed).toBeLessThan(1.2);
+      // and at the worst moment the tube loses to the main road
+      expect(Math.min(...saved), speed).toBeLessThan(0);
+      expect(Math.min(...saved), speed).toBeGreaterThan(-3);
     }
-    const best = Math.max(...saved);
-    expect(best).toBeGreaterThan(2);
-    expect(best).toBeLessThan(6);
-    // a shut door costs at least 1.5 s against a clean pass, at most phases of its cycle
-    expect(saved.filter((s) => s < best - 1.5).length).toBeGreaterThanOrEqual(7);
   });
 
   it('Glowmoss cave: a wash without a boost, well over a second with one', () => {
@@ -142,3 +151,55 @@ describe('difficulty ramp for a first-time player', () => {
     expect(easy.falls).toBeLessThanOrEqual(Math.min(medium.falls, hard.falls));
   });
 });
+
+describe('lap progress across a shortcut junction', () => {
+  // progress used to jump forward in one tick where a kart changed road: +24 m entering the Halo
+  // Station tube, +10 m entering the Glowmoss cave, +8 m leaving the Neon Heights alley
+  it.each(TRACK_IDS)('%s: runs on smoothly, never in a step, never backwards, and ends up exact', (id) => {
+    const track = trackOf(id);
+    const br = track.ribbons[1]!;
+    const L = track.length;
+    for (const lane of [-3, 0, 3]) {
+      const world = makeWorld(track, { karts: 1 });
+      skipCountdown(world);
+      const k = placeKart(world, 0, { s: (br.mainFrom - 50 + L) % L, d: lane, speed: 25 });
+      const drive = routeDriver(1);
+      const out = input();
+      let used = false;
+      let biggest = 0;
+      let smallest = 0;
+      world.step();
+      let prev = k.progress;
+      const progress0 = k.progress;
+      const s0 = track.mainS(k.at.ribbon, k.at.s);
+      const frame = makeFrame();
+      for (let i = 0; i < seconds(30); i++) {
+        drive(world, 0, out);
+        world.setInput(0, out);
+        world.step();
+        world.drainEvents();
+        if (k.respawnT > 0) break;
+        if (k.at.ribbon === 1) used = true;
+        const step = k.progress - prev;
+        prev = k.progress;
+        biggest = Math.max(biggest, step - Math.abs(k.speed) / 60);
+        // (a kart thrown back by a door or a wall really does go backwards: that is not a step)
+        track.frameAt(k.at.ribbon, k.at.s, frame);
+        const along = k.vel.x * frame.t.x + k.vel.y * frame.t.y + k.vel.z * frame.t.z;
+        if (along > 1) smallest = Math.min(smallest, step);
+        if (used && k.at.ribbon === 0 && k.at.s > br.mainTo + 30 && k.at.s < br.mainTo + 60) break;
+      }
+      expect(used, `lane ${lane}`).toBe(true);
+      expect(k.at.ribbon, `lane ${lane}`).toBe(0);
+      // no more in a tick than the kart drove, plus the little the junction owes it
+      expect(biggest, `lane ${lane}`).toBeLessThan(1);
+      expect(smallest, `lane ${lane}`).toBeGreaterThan(-0.05);
+      // back on the main road the progress gained is the lap distance covered, to the centimetre
+      let off = (k.progress - progress0 - (k.at.s - s0)) % L;
+      if (off > L / 2) off -= L;
+      if (off < -L / 2) off += L;
+      expect(Math.abs(off), `lane ${lane}`).toBeLessThan(0.05);
+    }
+  });
+});
+
