@@ -153,7 +153,9 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
   class MemoryLink implements Link {
     readonly id: string;
     open = true;
-    onMessage: ((channel: Channel, data: WireData) => void) | null = null;
+    private messageHandler: ((channel: Channel, data: WireData) => void) | null = null;
+    /** What arrived before anybody listened: kept, like the real links keep it. */
+    private waiting: [Channel, WireData][] = [];
     onClose: ((reason: string) => void) | null = null;
     peer!: MemoryLink;
     /** Nothing arrives at this end any more, and the other end does not hear it close. */
@@ -169,6 +171,21 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       device.links.push(this);
     }
 
+    get onMessage(): ((channel: Channel, data: WireData) => void) | null {
+      return this.messageHandler;
+    }
+
+    set onMessage(handler: ((channel: Channel, data: WireData) => void) | null) {
+      this.messageHandler = handler;
+      if (!handler) return;
+      for (const [channel, data] of this.waiting.splice(0)) handler(channel, data);
+    }
+
+    private deliver(channel: Channel, data: WireData): void {
+      if (this.messageHandler) this.messageHandler(channel, data);
+      else this.waiting.push([channel, data]);
+    }
+
     send(channel: Channel, data: WireData): void {
       const peer = this.peer;
       if (!this.open || !peer.open || this.device.vanished || peer.device.vanished) return;
@@ -182,7 +199,7 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
       const payload = copyData(data);
       schedule(at, () => {
         if (peer.open && !peer.deaf && !peer.device.vanished && !this.device.vanished) {
-          peer.onMessage?.(channel, payload);
+          peer.deliver(channel, payload);
         }
       });
     }
@@ -244,9 +261,18 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
         }
         const links: MemoryLink[] = [];
         let closed = false;
+        /** Guests who knocked before anybody listened: kept, like the real transports keep them. */
+        const waiting: MemoryLink[] = [];
+        let onGuest: HostPort['onGuest'] = null;
         const port: HostPort = {
           roomCode: code,
-          onGuest: null,
+          get onGuest() {
+            return onGuest;
+          },
+          set onGuest(handler) {
+            onGuest = handler;
+            if (handler) for (const link of waiting.splice(0)) handler(link);
+          },
           onError: null,
           close() {
             if (closed) return;
@@ -259,7 +285,8 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
           device,
           accept(link) {
             links.push(link);
-            port.onGuest?.(link);
+            if (onGuest) onGuest(link);
+            else waiting.push(link);
           },
         });
         return Promise.resolve(port);

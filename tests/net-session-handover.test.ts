@@ -4,7 +4,7 @@
  * with the game's real room rules.
  */
 import { describe, expect, it } from 'vitest';
-import type { HostPort, Link, LobbyState, Transport } from '@/core/net';
+import { TransportError, type HostPort, type Link, type LobbyState, type Transport } from '@/core/net';
 import { createRoomAuthority, handoverState } from '@/game/room';
 import { createGuestSession, type SessionOptions, type TakeOver } from '@/net';
 import { proofFor, sha256Hex } from '@/net/session/token';
@@ -155,9 +155,10 @@ describe('the host dies without a word', () => {
     const t0 = rig.hub.now();
     const done = await rig.runUntil(() => ann.session.role === 'host' && hostOf(bo.session.room) === 'Ann', 16000);
     expect(done).toBe(true);
-    // 4 s of silence, 6 s of trying to get back to the same host, then the room re-forms.
+    // 4 s of silence, 6 s of trying to get back to the same host, one last look for it (at most
+    // 4 s), then the room re-forms.
     expect(rig.hub.now() - t0).toBeGreaterThan(9500);
-    expect(rig.hub.now() - t0).toBeLessThan(13000);
+    expect(rig.hub.now() - t0).toBeLessThan(15500);
     await rig.run(500);
     together([ann, bo], ann);
 
@@ -188,7 +189,7 @@ describe('the host dies without a word', () => {
       d.frozen = true;
       d.transport.vanish();
     }
-    const done = await rig.runUntil(() => bo.session.role === 'host' && hostOf(cy.session.room) === 'Bo', 20000);
+    const done = await rig.runUntil(() => bo.session.role === 'host' && hostOf(cy.session.room) === 'Bo', 24000);
     expect(done).toBe(true);
     await rig.run(500);
     together([bo, cy], bo);
@@ -232,7 +233,7 @@ describe('the host dies without a word', () => {
     const code = rig.host.session.room.roomCode;
     rig.host.frozen = true;
     rig.host.transport.vanish();
-    await rig.runUntil(() => ann.session.role === 'host' && hostOf(bo.session.room) === 'Ann', 12000);
+    await rig.runUntil(() => ann.session.role === 'host' && hostOf(bo.session.room) === 'Ann', 16000);
     await rig.run(3000);
     together([ann, bo], ann);
 
@@ -271,6 +272,46 @@ describe('the host dies without a word', () => {
     together([ann, bo], ann);
     expect(bo.session.myPlayerId).toBe(id);
   }, 30000);
+});
+
+describe('a guest loses its own network for a while', () => {
+  /** From now on every request of this device takes about a second, and is refused while it is `off`. */
+  function slowNetwork(rig: Rig, d: Device): { off: boolean } {
+    const net = { off: false };
+    const { join: knock, host: open } = d.transport;
+    const ask = <T>(request: () => Promise<T>): Promise<T> =>
+      new Promise((resolve, reject) => {
+        rig.hub.after(1000, () => {
+          if (net.off) reject(new TransportError('signaling', 'no network'));
+          else request().then(resolve, reject);
+        });
+      });
+    d.transport.join = (code, generation) => ask(() => knock(code, generation));
+    d.transport.host = (code, generation) => ask(() => open(code, generation));
+    return net;
+  }
+
+  it.each(['first in line', 'second in line'])('and comes back to the same room, however long it took (%s)', async (place) => {
+    const astray: string[] = [];
+    for (let ms = 10000; ms <= 20000; ms += 500) {
+      const rig = await room();
+      const first = await join(rig, 'One');
+      const second = await join(rig, 'Two');
+      const [ann, bo] = place === 'first in line' ? [first, second] : [second, first];
+      const net = slowNetwork(rig, ann);
+      ann.transport.deafen(); // what it had is dead...
+      ann.transport.vanish();
+      net.off = true; // ...and it gets nothing new
+      await rig.run(ms);
+      ann.transport.wake();
+      net.off = false;
+      await rig.run(12000);
+      if (ann.session.role !== 'guest' || hostOf(ann.session.room) !== 'Hosty' || ann.closed) astray.push(`${ms} ms`);
+      expect(rig.host.session.role).toBe('host');
+      expect(bo.session.room.generation).toBe(0);
+    }
+    expect(astray).toEqual([]);
+  }, 60000);
 });
 
 const NET_ALIAS_WAIT = 5000;
@@ -374,7 +415,7 @@ describe('the host leaves during a cup', () => {
     await rig.runUntil(() => ann.setup?.raceId === 2 && bo.setup?.raceId === 2, 5000);
   }, 90000);
 
-  it('in the middle of race 2: everyone is back in the lobby within 13 s, and the cup keeps race 1', async () => {
+  it('in the middle of race 2: everyone is back in the lobby within 15 s, and the cup keeps race 1', async () => {
     const rig = await room({ cup: true });
     const ann = await join(rig, 'Ann');
     const bo = await join(rig, 'Bo');
@@ -394,10 +435,10 @@ describe('the host leaves during a cup', () => {
     const t0 = rig.hub.now();
     const done = await rig.runUntil(
       () => ann.session.role === 'host' && [ann, bo].every((d) => d.session.room.phase === 'lobby' && hostOf(d.session.room) === 'Ann'),
-      15000,
+      17000,
     );
     expect(done).toBe(true);
-    expect(rig.hub.now() - t0).toBeLessThan(13000);
+    expect(rig.hub.now() - t0).toBeLessThan(15500);
     await rig.run(300);
     together([ann, bo], ann);
     for (const d of [ann, bo]) {
