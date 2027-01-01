@@ -623,11 +623,10 @@ class Track implements TrackRuntime {
     if (side === null && !atEnd) return out;
     const cand = this.tp;
     for (const link of rb.links) {
-      const inside =
-        link.from <= link.to
-          ? out.s >= link.from - 1 && out.s <= link.to + 1
-          : out.s >= link.from - 1 || out.s <= link.to + 1;
-      if (!inside) continue;
+      const half = (link.to - link.from) / 2 + 1;
+      const mid = (link.from + link.to) / 2;
+      const off = rb.closed ? wrapDelta(out.s - mid, rb.length) : out.s - mid;
+      if (off < -half || off > half) continue;
       if (!atEnd && link.side !== side) continue;
       this.locate(link.other, link.otherS, pos, cand, 30);
       const G = this.frameAt(cand.ribbon, cand.s, this.fB);
@@ -755,10 +754,13 @@ function linkBranchEnd(track: Track, branch: RibbonRuntime, atStart: boolean): v
     openMin = relMin;
     openMax = relMax;
   }
+  // The link spans the whole stretch where the two roads run together, not just the opening, so
+  // tools can tell an intended junction from an accidental overlap. `from` <= `to` always; on a
+  // junction that straddles the start of the lap they run below 0 or beyond the lap length.
   main.links.push({
     side,
-    from: wrap(hint + openMin - 3, L),
-    to: wrap(hint + openMax + 3, L),
+    from: hint + Math.min(relMin, openMin) - 3,
+    to: hint + Math.max(relMax, openMax) + 3,
     other: branch.index,
     otherS: branchHint,
   });
