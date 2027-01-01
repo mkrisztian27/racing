@@ -15,7 +15,7 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Vec3 } from '@/core/math';
 import { makeFrame, type TrackRuntime } from '@/core/track';
 
@@ -191,6 +191,8 @@ export interface Paint {
   fx?: number | ((t: number) => number);
   /** 0..1: darkens the bottom of the piece, as if the ground shaded it. */
   ao?: number;
+  /** Keep the geometry's own (smooth) normals: round hides and skins instead of visible facets. */
+  smooth?: boolean;
 }
 
 const LIGHT = new Vector3(0.35, 0.8, -0.45).normalize();
@@ -218,7 +220,8 @@ export function painted(geo: BufferGeometry, paint: Paint, m?: Matrix4): BufferG
   const t = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) t[i] = (pos.getY(i) - lo) / span;
   if (m) g.applyMatrix4(m);
-  g.computeVertexNormals();
+  if (!paint.smooth || !g.getAttribute('normal')) g.computeVertexNormals();
+  else g.normalizeNormals();
   const normal = g.getAttribute('normal');
   const colors = new Float32Array(pos.count * 3);
   const fx = new Float32Array(pos.count * 2);
@@ -251,6 +254,15 @@ export function painted(geo: BufferGeometry, paint: Paint, m?: Matrix4): BufferG
   }
   g.setAttribute('color', new BufferAttribute(colors, 3));
   return g;
+}
+
+/** A faceted piece (a tube, a grid) with its vertices welded and smooth normals; pair with `smooth`. Consumes `geo`. */
+export function smoothed(geo: BufferGeometry): BufferGeometry {
+  geo.deleteAttribute('normal');
+  const welded = mergeVertices(geo, 1e-3);
+  if (welded !== geo) geo.dispose();
+  welded.computeVertexNormals();
+  return welded;
 }
 
 /** Collects painted pieces and merges them into one mesh: one draw call per material. */

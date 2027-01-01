@@ -257,9 +257,6 @@ void main() {
     col += uMoss * veins * flatness * tide * 0.55;
   }
   #ifndef LOW
-  // seams of crystal in the rock: thin beds that glow, and breathe slowly
-  float seam = smoothstep(0.985, 1.0, sin(vWp.y * 0.85 + vnoise(vWp.xz * 0.05) * 6.0));
-  col += vec3(0.6, 0.25, 0.85) * seam * steep * (0.4 + 0.25 * sin(uTime * W(0.8) + vWp.x * 0.05));
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   col += uHaze * rim * 0.3;
   // wet rock close to the water line catches the sky
@@ -320,7 +317,7 @@ void main() {
   vec3 col = mix(vec3(0.05, 0.3, 0.38), vec3(0.4, 0.72, 0.74), k);
   float h = vCol.r;
   // foam: the lip where it breaks over the edge and the foot where it lands
-  float foam = smoothstep(0.86, 1.0, h + 0.1 * streak) + smoothstep(0.2, 0.0, h - 0.12 * streak);
+  float foam = 0.45 * smoothstep(0.86, 1.0, h + 0.1 * streak) + smoothstep(0.2, 0.0, h - 0.12 * streak);
   col = mix(col, vec3(0.92, 1.04, 1.0), clamp(foam, 0.0, 1.0));
   float alpha = (0.5 + 0.5 * k + foam) * vCol.g;
   col = mix(col, uHaze, vHaze);

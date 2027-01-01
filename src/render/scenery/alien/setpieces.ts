@@ -9,9 +9,11 @@ import {
   ConeGeometry,
   CylinderGeometry,
   IcosahedronGeometry,
+  LatheGeometry,
   Matrix4,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
 } from 'three';
 import type { Rng } from '@/core/rng';
 import { EDGE_OPEN, type RibbonRuntime } from '@/core/track';
@@ -127,15 +129,16 @@ export function giantCanopy(
 }
 
 /** Mineral terraces and a side vent beside the road: the ground around a geyser. Returns where steam rises. */
-export function geyserSide(b: Batches, p: Place, rng: Rng): Place {
+export function geyserSide(b: Batches, p: Place, rng: Rng, segments = 12): Place {
   // terraces: stacked pans, each a little smaller, rimmed with glowing water
   for (let k = 0; k < 3; k++) {
     const q = offsetPlace(p, rng.range(-3.5, 3.5), -0.9, rng.range(-4, 4));
     const r0 = rng.range(2.2, 3.6);
     for (let j = 0; j < 3; j++) {
       const r = r0 * (1 - j * 0.27);
+      // a pan: sloping side and a flat rim; its floor is the water
       b.lit.add(
-        new CylinderGeometry(r, r * 1.12, 0.6, 12),
+        new LatheGeometry([new Vector2(r * 1.12, -0.3), new Vector2(r, 0.3), new Vector2(r * 0.78, 0.3)], segments),
         { c: 0x6a7f96, c2: C.mineral, ao: 0.3 },
         xf(q, j * 0.5, j * 0.55, j * 0.3),
       );

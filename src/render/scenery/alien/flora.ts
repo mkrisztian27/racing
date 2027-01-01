@@ -177,7 +177,7 @@ export function buildFlora(o: FloraOptions): Flora {
   const shrooms = MUSHROOM_SHAPES.map(() => bucket());
   const plant = (spot: RoadsidePlace, boost: number): void => {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].mushrooms * density * boost)) return;
+    if (!rng.chance(ZONES[zone].mushrooms * density * boost * [0.85, 0.85, 0.84][detail]!)) return;
     const k = rng.weighted([5, 3, 3]);
     const shape = MUSHROOM_SHAPES[k]!;
     // giants stand back from the road; near it the forest is human-sized
@@ -254,7 +254,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].crystals * density * (detail === 0 ? 0.45 : 1))) continue;
+    if (!rng.chance(ZONES[zone].crystals * density * (detail === 0 ? 0.4 : 0.95))) continue;
     const inside = insideOf(spot);
     // side shards lean out of the cluster: keep even their tips well short of the road
     const big = Math.min(
@@ -299,7 +299,7 @@ export function buildFlora(o: FloraOptions): Flora {
     filter: open,
   })) {
     const zone = zoneOf(spot);
-    if (!rng.chance(ZONES[zone].ferns * density * [0.6, 0.62, 0.55][detail]!)) continue;
+    if (!rng.chance(ZONES[zone].ferns * density * [0.6, 0.5, 0.42][detail]!)) continue;
     // fronds spread about 1.8 m per unit of size: they stop short of the wall
     const s = Math.min(rng.range(0.7, 1.5), (spot.offset - 1.3) / 1.8);
     if (s < 0.5 || !fits(spot, ground(spot), 3, 1.8 * s + 1.2)) continue;
@@ -318,7 +318,7 @@ export function buildFlora(o: FloraOptions): Flora {
 
   // ---- tentacle plants (they sway, so only a few) --------------------------------------------
   const tentacles = bucket();
-  const maxTentacles = Math.round(36 * density);
+  const maxTentacles = Math.round(30 * density);
   for (const spot of scatterAlongRoad(track, rng, {
     spacing: 16,
     minOffset: 3.5,
@@ -370,7 +370,7 @@ export function buildFlora(o: FloraOptions): Flora {
 
   // ---- ground cover: tufts of glowing grass right up to the wall, so the ground is never bare ----
   const tufts = bucket();
-  const maxTufts = [190, 400, 600][detail]!;
+  const maxTufts = [170, 330, 500][detail]!;
   for (const spot of scatterAlongRoad(track, rng, {
     spacing: detail === 0 ? 5.6 : detail === 1 ? 4.2 : 2.7,
     minOffset: 0.9,
@@ -472,7 +472,7 @@ export function buildFlora(o: FloraOptions): Flora {
   })) {
     const zone = zoneOf(spot);
     if (zone === 'bridge' || zone === 'canyon' || zone === 'geysers' || insideOf(spot) > 0.3) continue;
-    const herd = detail === 2 ? 4 + rng.int(2) : detail === 1 ? 3 : 2;
+    const herd = detail === 2 ? 3 + rng.int(2) : 2;
     for (let j = 0; j < herd; j++) {
       const a = rng.range(0, 6.28);
       const d = rng.range(0, 4.5);
@@ -571,7 +571,8 @@ export function buildFlora(o: FloraOptions): Flora {
     put(fernGeometry(detail), kit.glow, ferns, 'ferns');
     put(tuftGeometry(detail), kit.glow, tufts, 'groundcover');
   }
-  put(rockGeometry(detail), kit.solid, rocks, 'boulders');
+  // Low spends this draw call on the cave instead
+  if (detail > 0) put(rockGeometry(detail), kit.solid, rocks, 'boulders');
   put(tentacleGeometry(detail), kit.glow, tentacles, 'tentacles');
   put(bulbTreeGeometry(detail), kit.glow, bulbs, 'bulbTrees');
   put(trumpetGeometry(detail), kit.creature, trumpets, 'trumpets');

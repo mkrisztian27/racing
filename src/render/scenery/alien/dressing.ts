@@ -275,7 +275,7 @@ export function canyonDressing(o: Dress, anchors: readonly CliffAnchor[], rng: R
       const ledgeH = rng.range(-1.5, 0.5);
       const ledgeA = rng.range(-2, 2);
       o.lit.add(
-        new SphereGeometry(r, 8, 5),
+        new SphereGeometry(r, o.detail === 0 ? 6 : 8, o.detail === 0 ? 4 : 5),
         { c: 0x2a2c58, c2: 0x2c8a6a, ao: 0.3 },
         xf(face, a.side * 1.7, ledgeH, ledgeA, 1.25, 0.5, 1.4),
       );
@@ -329,6 +329,7 @@ export function caveDressing(
   places: ReadonlyArray<{ place: RoadPlace; side: number }>,
   mouth: RoadPlace | null,
   rng: Rng,
+  clear: (x: number, y: number, z: number) => number = () => Infinity,
 ): void {
   for (const { place: p, side } of places) {
     const edge = p.halfWidth + (side < 0 ? p.shoulderL : p.shoulderR);
@@ -338,7 +339,7 @@ export function caveDressing(
       const s = rng.range(0.55, 0.95) * (1 + j * 0.3);
       o.lit.add(
         new IcosahedronGeometry(s, 0),
-        { c: 0x4a3f58, c2: 0xa08c78, mottle: 0.22, ao: 0.3 },
+        { c: 0x24203e, c2: 0x6c6696, mottle: 0.22, ao: 0.3 },
         xf(p, side * (edge + 1.1 + j * 0.85 + rng.range(0, 0.5)), 0.5 + j * 0.42 + s * 0.2, rng.range(-0.9, 0.9), 1, rng.range(0.65, 0.95), 1, rng.range(0, 3), rng.range(-0.4, 0.4)),
       );
     }
@@ -353,6 +354,9 @@ export function caveDressing(
   if (!mouth) return;
   for (const side of [-1, 1]) {
     const edge = mouth.halfWidth + 2.3;
+    // another road may pass right beside the mouth: that side stays bare
+    const probe = at(mouth, side * (edge + 1.6), 1, -1);
+    if (clear(probe.x, probe.y, probe.z) < 2.6) continue;
     // stalagmites flanking the opening, and veins of crystal running up the rock beside it
     for (let j = 0; j < 3; j++) {
       const h = rng.range(1.6, 3.6);

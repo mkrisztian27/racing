@@ -11,14 +11,17 @@ import {
   BufferAttribute,
   Group,
   InstancedMesh,
+  Matrix4,
   Mesh,
   Points,
+  SphereGeometry,
   type BufferGeometry,
   type Camera,
   type Material,
 } from 'three';
 import { Rng } from '@/core/rng';
 import {
+  EDGE_WALL,
   SURF_ROUGH,
   type GeyserRuntime,
   type PropRuntime,
@@ -28,6 +31,8 @@ import {
 import { roadClearance } from '../common/placement';
 import type { Scenery, SceneryContext } from '../types';
 import { Vapour, buildMotes, buildSkyObjects, mergeSheets, rainbow, sheet, type MoteSpec } from './ambient';
+import { canyonRelief, geode } from './canyon';
+import { caveArch, caveInterior, type CaveBatches } from './cave';
 import { buildColossus, type Colossus } from './colossus';
 import {
   boneArch,
@@ -43,7 +48,8 @@ import {
   type Dress,
 } from './dressing';
 import { buildFlora, newInstances } from './flora';
-import { Batch, C, offsetPlace, placeOn, type Place, type RoadPlace } from './kit';
+import { bellPond, bellTrees, shellPlant, vergeTuft } from './heroes';
+import { Batch, C, offsetPlace, placeOn, tubeGeometry, type Place, type RoadPlace } from './kit';
 import { buildRoadInfo, isTunnel } from './roadinfo';
 import { buildCliffs, buildCrag, rockArch } from './rocks';
 import {
@@ -136,7 +142,7 @@ function riverFrom(track: TrackRuntime): (RiverCut & { place: Place }) | null {
 
 export function buildAlienScenery(ctx: SceneryContext): Scenery {
   const { track, quality } = ctx;
-  const density = quality === 'low' ? 0.43 : quality === 'medium' ? 0.58 : 1;
+  const density = quality === 'low' ? 0.31 : quality === 'medium' ? 0.44 : 1;
   const detail = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
   const seed = track.def.scenery.seed;
   const rng = new Rng(seed);
@@ -147,7 +153,7 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
 
   const add = <T extends Mesh | Points>(o: T | null): T | null => {
     if (o) {
-      o.matrixAutoUpdate = o.name === 'skyObjects';
+      o.matrixAutoUpdate = o.name === 'skyObjects' || o.name === 'colossusPuffs';
       group.add(o);
     }
     return o;
@@ -162,7 +168,7 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
   const river = riverFrom(track);
   if (river) kit.waterY.value = river.y;
   // a coarser grid on the lower tiers: the land is the largest single mesh of the world
-  const terrain: Terrain = buildTerrain(info, seed, river, detail === 0 ? 11 : detail === 1 ? 7.5 : 6.8);
+  const terrain: Terrain = buildTerrain(info, seed, river, detail === 0 ? 14.5 : detail === 1 ? 7.5 : 6.8);
   {
     // the whole land can carry glowmoss: the shader draws its veins where the ground is flat
     const n = terrain.geometry.getAttribute('position').count;
@@ -196,6 +202,29 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
   const anchors = buildCliffs(info, terrain, rng.fork(), seed, b.lit, b.crystals, density);
   const setRng = rng.fork();
   canyonDressing(dress, anchors, setRng);
+  canyonRelief(dress, b.crystals, anchors, setRng);
+  {
+    // the split geode stands in the foot of the wall at the drop, on whichever side has a wall there
+    const tag = track.tags.get('canyonDrop') ?? track.tags.get('canyon2');
+    const at = tag && tag.ribbon === 0 ? Math.round(tag.s / track.main.step) : -1;
+    let best: (typeof anchors)[number] | null = null;
+    for (const a of anchors)
+      if (at >= 0 && a.buttress < 0.3 && Math.abs(a.sample - at - 6) < 14 && (!best || Math.abs(a.sample - at - 6) < Math.abs(best.sample - at - 6)))
+        best = a;
+    if (best) {
+      const spot: Place = {
+        pos: {
+          x: best.foot.x + best.right.x * best.side * 2.4,
+          y: best.foot.y + best.right.y * best.side * 2.4,
+          z: best.foot.z + best.right.z * best.side * 2.4,
+        },
+        fwd: best.fwd,
+        up: best.up,
+        right: best.right,
+      };
+      geode(dress, spot, best.side, 3.6, setRng);
+    }
+  }
 
   // ---- set pieces hung on features ---------------------------------------------------------------
   const hues = [C.pink, C.cyan, C.green];
@@ -212,7 +241,7 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
           side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + setRng.range(6.5, 9));
         const spot = placeOn(track, g.ribbon, g.s + setRng.range(-5, 5), d);
         if (roadClearance(track, spot.pos.x, spot.pos.y, spot.pos.z, 20, 20) < 5.5) continue;
-        const vent = geyserSide(b, spot, setRng);
+        const vent = geyserSide(b, spot, setRng, detail === 0 ? 8 : detail === 1 ? 10 : 12);
         keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 6 });
         // steam stands over the side vents between eruptions; a bank of mist lies in the pans
         if (detail > 0 || side < 0) vapour.cone(vent, 0.7, 2.6, 9, C.water, 0.2, 7);
@@ -222,11 +251,63 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
   }
 
   // ---- the crag over each tunnelled shortcut, with its waterfall, and the scree at its mouth ------
+  const cave: CaveBatches = { rock: new Batch(), glow: new Batch() };
+  /** The low shoulder of the crag over the cave's way out: the sleeper rests its chin there. */
+  let cragBack: { place: RoadPlace; height: number } | null = null;
   const fallProp = track.props.find((p) => p.kind === 'waterfall');
   let hasFall = false;
   for (const rb of track.ribbons) {
     if (rb.index === 0) continue;
     const crag = buildCrag(info, rb, seed, b.lit);
+    // where the crag is a sheer skin beside the other road: moss hangs down it and fungus lamps grow on it
+    crag.flank.forEach((f, n) => {
+      const q = samplePlace(rb, f.sample);
+      const d = f.side * (f.reach + 0.13);
+      const top = Math.min(f.height, 10.5) - setRng.range(0, 1.5);
+      const len = setRng.range(3, 6.5);
+      const pt = (h: number, a: number): number[] => {
+        const w = offsetPlace(q, d, h, a).pos;
+        return [w.x, w.y, w.z];
+      };
+      const along = setRng.range(-0.8, 0.8);
+      b.glow.add(
+        tubeGeometry([...pt(top, along), ...pt(top - len * 0.5, along + 0.15), ...pt(top - len, along)], (t) => 0.1 - 0.05 * t, 3),
+        { c: 0x14503c, c2: 0x4ad890, gain: 1.2, fx: (t) => 2 + 0.99 * (1 - t) },
+      );
+      if (n % 2 === 0) {
+        const hue = [C.cyan, C.pink, C.amber][(n >> 1) % 3]!;
+        const h = setRng.range(2.2, 5.5);
+        b.glow.add(
+          new SphereGeometry(0.5, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2),
+          { c: hue, c2: 0xffffff, gain: 1.4, fx: 1 },
+          new Matrix4().makeTranslation(...(pt(h, along + 0.9) as [number, number, number])).multiply(new Matrix4().makeScale(1, 0.55, 1)),
+        );
+      }
+    });
+    // the roofed stretch the track really builds: tunnel surface with a wall of its own on both sides
+    let r0 = -1;
+    let r1 = -1;
+    for (let i = 0; i < rb.n; i++)
+      if (isTunnel(rb, i) && rb.edgeL[i] === EDGE_WALL && rb.edgeR[i] === EDGE_WALL) {
+        if (r0 < 0) r0 = i;
+        r1 = i;
+      }
+    if (r0 >= 0 && r1 - r0 >= 6) {
+      caveInterior(dress, cave, rb, r0, r1, seed, setRng);
+      const clear = (x: number, y: number, z: number): number => roadClearance(track, x, y, z, 20, 20);
+      caveArch(dress, cave, offsetPlace(samplePlace(rb, r0), 0, 0, -rb.step / 2), setRng, C.green, C.amber, clear);
+      const end = offsetPlace(samplePlace(rb, r1), 0, 0, rb.step / 2);
+      caveArch(
+        dress,
+        cave,
+        { ...end, fwd: { x: -end.fwd.x, y: -end.fwd.y, z: -end.fwd.z }, right: { x: -end.right.x, y: -end.right.y, z: -end.right.z } },
+        setRng,
+        C.violet,
+        C.cyan,
+        clear,
+      );
+      if (crag.back) cragBack = { place: samplePlace(rb, Math.max(r0, r1 - 4)), height: crag.back.height };
+    }
     // the rough ground before and inside the mouth: rubble down both sides where there is room
     const scree: Array<{ place: RoadPlace; side: number }> = [];
     for (let i = 0; i < rb.n; i++) {
@@ -234,10 +315,12 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
       for (const side of [-1, 1])
         if (info.freeWidth(rb.index, i, side, 7, 1) >= 5.5) scree.push({ place: samplePlace(rb, i), side });
     }
-    caveDressing(dress, scree, crag.front && !hasFall ? samplePlace(rb, crag.front.sample) : null, setRng);
+    caveDressing(dress, scree, crag.front && !hasFall ? samplePlace(rb, crag.front.sample) : null, setRng, (x, y, z) =>
+      roadClearance(track, x, y, z, 20, 20),
+    );
     if (!crag.front || hasFall) continue;
     hasFall = true;
-    const face = offsetPlace(samplePlace(rb, crag.front.sample), 0, 0, -1.6);
+    const face = offsetPlace(samplePlace(rb, crag.front.sample), 0, 0, -4.0);
     const top = Math.min(fallProp ? num(fallProp, 'height', 26) : 24, crag.front.height * 0.96);
     const half = (fallProp ? num(fallProp, 'width', 14) : 14) / 2;
     const reach = face.halfWidth + 2;
@@ -249,7 +332,9 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
     for (let k = 0; k < streams; k++) {
       const d0 = -left + ((left + right) * k) / streams;
       const lip = top * (0.72 + 0.28 * Math.sin((Math.PI * (k + 0.5)) / streams)) - (k % 2) * 1.2;
-      fallSheets.push(sheet(face, d0, d0 + (left + right) / streams, 8, lip, true, 0.95));
+      // ribbons with rock showing between them, each a little nearer or further than its neighbour
+      const w = (left + right) / streams;
+      fallSheets.push(sheet(offsetPlace(face, 0, 0, (k % 2) * 0.5), d0 + w * 0.14, d0 + w * 0.86, 7.6, lip, true, 0.95));
     }
     for (const side of [-1, 1]) {
       const outer = side < 0 ? left : right;
@@ -263,8 +348,12 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
       // spray where the water lands
       vapour.cone(offsetPlace(pool, 0, 0.2, -1), 2.2, 4.5, 7, 0xd8fff8, 0.22, 7);
     }
-    // the thin veil karts drive through: see-through, so the cave road stays readable
-    fallSheets.push(sheet(face, -reach, reach, 0.3, 8, true, 0.22));
+    // what runs off the lip of the opening itself: three thin ribbons the karts drive through
+    const lipPlace = r0 >= 0 ? offsetPlace(samplePlace(rb, r0), 0, 0, -rb.step / 2 - 2.9) : face;
+    for (let k = 0; k < 3; k++) {
+      const d = (k - 1) * reach * 0.55 + (k - 1) * 0.3;
+      fallSheets.push(sheet(lipPlace, d - 0.7, d + 0.7, 0.3, 6.9 + (k % 2) * 0.5, true, 0.34));
+    }
     if (detail > 0) rainbow(vapour, offsetPlace(face, -left * 0.6, 2, -7), 11);
     vapour.card(offsetPlace(face, 0, 0.5, -9), 30, 16, 0xbff8f0, 0.12);
   }
@@ -325,6 +414,29 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
         ? -1
         : 1;
     const spot = offsetPlace(road, side * (road.halfWidth + 32 * (span / 90)), 0, -10 * (span / 90));
+    // its chin rests on the crag over the cave's way out, when that is near: the face looks down
+    // the valley at the karts arriving, over the heads of those that come out of the cave
+    // Its neck arches right over the road and its chin rests on the verge on the other side, 40 m
+    // back along the approach: the face looks up the valley at the karts arriving, and they drive
+    // under the neck. Where there is no room for that it curls up beside the road instead.
+    let pillow: Place | null = null;
+    const back = s - 39 * (span / 90);
+    const hi = (((Math.round(back / track.main.step) % track.main.n) + track.main.n) % track.main.n);
+    if (info.freeWidth(0, hi, -side, 30, 4) >= 22) {
+      const hr = placeOn(track, 0, back);
+      const at = ground(offsetPlace(hr, -side * (hr.halfWidth + (side > 0 ? hr.shoulderL : hr.shoulderR) + 14.5 * (span / 90)), 0, 0));
+      const turn = 0.32;
+      const fx = -hr.fwd.x * Math.cos(turn) + side * hr.right.x * Math.sin(turn);
+      const fz = -hr.fwd.z * Math.cos(turn) + side * hr.right.z * Math.sin(turn);
+      const l = Math.hypot(fx, fz) || 1;
+      pillow = {
+        pos: { x: at.pos.x, y: Math.max(at.pos.y, hr.pos.y - 1.5) - 0.3, z: at.pos.z },
+        fwd: { x: fx / l, y: 0, z: fz / l },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: -fz / l, y: 0, z: fx / l },
+      };
+      keepOut.push({ x: at.pos.x, z: at.pos.z, r: 12 * (span / 90) });
+    }
     creature.it = buildColossus(
       road,
       side,
@@ -333,7 +445,10 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
       height,
       sweeper,
       kit.glow,
-      detail === 0 ? 10 : detail === 1 ? 14 : 20,
+      detail === 0 ? 10 : detail === 1 ? 12 : 20,
+      pillow,
+      detail > 0,
+      pillow ? 35 : 21,
     );
     keepOut.push({ x: spot.pos.x, z: spot.pos.z, r: 26 * (span / 90) });
   };
@@ -433,6 +548,64 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
       break;
     }
   }
+  // the islands inside the hairpins: the coiled shell-plant in the first, the bell pond in the second
+  let heroes = 0;
+  for (const name of ['hairpin1', 'hairpin2']) {
+    const tag = track.tags.get(name);
+    if (!tag || tag.ribbon !== 0) continue;
+    const i = Math.round(tag.s / main.step) % main.n;
+    const cv = main.curvature[i]!;
+    if (Math.abs(cv) < 0.02) continue;
+    const side = info.inside(0, i, 1) > info.inside(0, i, -1) ? 1 : -1;
+    const road = samplePlace(main, i);
+    const radius = 1 / Math.abs(cv);
+    const room = radius - road.halfWidth - (side < 0 ? road.shoulderL : road.shoulderR);
+    if (room < 5) continue;
+    const c = ground(offsetPlace(road, side * radius, 0, 0));
+    if (roadClearance(track, c.pos.x, c.pos.y, c.pos.z, 30, 30) < 4.5) continue;
+    const here: Place = { pos: c.pos, up: { x: 0, y: 1, z: 0 }, right: { x: road.right.x, y: 0, z: road.right.z }, fwd: { x: road.fwd.x, y: 0, z: road.fwd.z } };
+    if (heroes++ % 2 === 0) shellPlant(dress, here, Math.min(2.6, room * 0.24), C.pink, setRng);
+    else bellPond(dress, here, Math.min(4.2, room * 0.5), setRng);
+    keepOut.push({ x: c.pos.x, z: c.pos.z, r: Math.min(8, room) });
+  }
+  // the inside verge of every bend of the climb: low cushions of moss with small bells, so that the
+  // lawn behind the barrier is never bare (nothing here stands taller than a kart's driver)
+  {
+    const from = track.tags.get('climbIn');
+    const to = track.tags.get('finalTurn');
+    if (from && to && from.ribbon === 0 && to.ribbon === 0)
+      for (let s = from.s; s < to.s + 30 && s < main.length; s += detail === 0 ? 11 : 7) {
+        const i = Math.round(s / main.step) % main.n;
+        for (const side of [-1, 1]) {
+          if (info.inside(0, i, side) < 0.6 || info.freeWidth(0, i, side, 8, 3) < 6) continue;
+          const road = samplePlace(main, i);
+          const at = ground(offsetPlace(road, side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + setRng.range(2.6, 4.6)), 0, 0));
+          if (at.pos.y < road.pos.y - 2 || at.pos.y > road.pos.y + 7) continue;
+          vergeTuft(dress, { pos: at.pos, up: { x: 0, y: 1, z: 0 }, right: { x: road.right.x, y: 0, z: road.right.z }, fwd: { x: road.fwd.x, y: 0, z: road.fwd.z } }, -side, setRng);
+        }
+      }
+  }
+  // along the climb and into the last corner: stands of tall bell-trees, now on one side, now the other
+  {
+    const from = track.tags.get('climbIn');
+    const to = track.tags.get('finalTurn');
+    let stands = 0;
+    if (from && to && from.ribbon === 0 && to.ribbon === 0)
+      for (let s = from.s + 18; s < to.s + 25 && s < main.length; s += 34) {
+        const i = Math.round(s / main.step) % main.n;
+        const order = stands % 2 === 0 ? [-1, 1] : [1, -1];
+        for (const side of order) {
+          if (info.inside(0, i, side) > 0.3 || info.freeWidth(0, i, side, 16, 4) < 9) continue;
+          const road = samplePlace(main, i);
+          const at = ground(offsetPlace(road, side * (road.halfWidth + (side < 0 ? road.shoulderL : road.shoulderR) + 6.5), 0, 0));
+          if (at.pos.y < road.pos.y - 2.2 || at.pos.y > road.pos.y + 5 || keepOut.some((k) => Math.hypot(at.pos.x - k.x, at.pos.z - k.z) < k.r + 3)) continue;
+          bellTrees(dress, { pos: at.pos, up: { x: 0, y: 1, z: 0 }, right: { x: road.right.x, y: 0, z: road.right.z }, fwd: { x: road.fwd.x, y: 0, z: road.fwd.z } }, -side, setRng);
+          keepOut.push({ x: at.pos.x, z: at.pos.z, r: 5 });
+          stands++;
+          break;
+        }
+      }
+  }
   let islands = 0;
   for (let s = 80; s < main.length && islands < (detail === 0 ? 3 : 8); s += 120) {
     const i = Math.round(s / main.step) % main.n;
@@ -527,11 +700,19 @@ export function buildAlienScenery(ctx: SceneryContext): Scenery {
   add(b.glow.mesh(kit.glow, 'lights'));
   const stems = add(b.hazard.mesh(kit.glow, 'hazardStems'));
   if (stems) stems.userData.ignoreRoadCheck = true;
+  // the cave's lining and what hangs in it keep the tunnel's own corridor (see cave.ts), not the open road's
+  for (const mesh of [cave.rock.mesh(kit.solid, 'cave'), cave.glow.mesh(kit.glow, 'caveLights')]) {
+    if (!mesh) continue;
+    mesh.userData.ignoreRoadCheck = true;
+    mesh.userData.tunnelLining = true;
+    add(mesh);
+  }
   for (const mesh of flora.meshes) add(mesh);
   if (body) {
     add(body.body);
     add(body.tail);
     add(body.eye);
+    add(body.puffs);
   }
   if (fallSheets.length > 0) {
     const mesh = add(staticMesh(mergeSheets(fallSheets), kit.fall, 'waterfall'))!;
