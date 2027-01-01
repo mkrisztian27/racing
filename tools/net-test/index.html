@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nebula Dash: transport bench</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        background: #070a1a;
+        color: #cfe6ff;
+        font:
+          13px/1.4 ui-monospace,
+          Menlo,
+          monospace;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        color: #6ff;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid #2b3a6b;
+        background: #101735;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        border-color: #3ad;
+      }
+      input {
+        width: 7em;
+        text-transform: uppercase;
+      }
+      #state {
+        margin-bottom: 8px;
+        color: #fd6;
+      }
+      #log {
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Transport bench</h1>
+    <form id="controls">
+      <select id="kind" aria-label="Transport">
+        <option value="local">local (tabs of this browser)</option>
+        <option value="peer">peer (internet)</option>
+      </select>
+      <button type="button" id="host">Host a room</button>
+      <input id="code" aria-label="Room code" placeholder="CODE" maxlength="7" autocomplete="off" />
+      <button type="button" id="join">Join</button>
+      <button type="button" id="burst">Send 200 + 200</button>
+      <button type="button" id="close">Close last link</button>
+    </form>
+    <div id="state">idle</div>
+    <pre id="log"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,242 @@
+/**
+ * Rooms over the internet: WebRTC data channels between browsers, introduced by a PeerJS broker.
+ *
+ * The host registers the room code as its id on the broker; guests ask the broker for that id. After the
+ * introduction the browsers talk directly and the broker is only needed for the next guest to join.
+ * Measured behaviour this code relies on is written up in docs/research/webrtc.md.
+ */
+import type { DataConnection, Peer, PeerError, PeerOptions } from 'peerjs';
+import { NET } from '@/config';
+import {
+  TransportError,
+  type HostPort,
+  type Link,
+  type Transport,
+  type TransportErrorKind,
+} from '@/core/net';
+import { normalizeRoomCode, randomRoomCode } from './codes';
+import { PeerLink } from './peer-link';
+import { CONNECT_TIMEOUT_MS, PeerHostPort } from './peer-room';
+import { wireFor } from './peer-wire';
+
+export interface PeerTransportOptions {
+  /** false = never open the lossy channel; 'fast' messages always use the reliable one. For tests. */
+  fastChannel?: boolean;
+  /** Broker and ICE settings; the NET block of config.ts unless given. */
+  net?: typeof NET;
+}
+
+type PeerClass = typeof Peer;
+type AnyPeerError = PeerError<string>;
+
+const FRESH_CODE_ATTEMPTS = 5;
+/** The broker answers in under a second when it is reachable at all. */
+const BROKER_OPEN_TIMEOUT_MS = 10_000;
+
+let peerJs: Promise<typeof import('peerjs')> | null = null;
+
+/** PeerJS is loaded on first use, so someone who only plays alone never downloads it. */
+async function loadPeerJs(): Promise<PeerClass> {
+  peerJs ??= import('peerjs');
+  try {
+    return (await peerJs).Peer;
+  } catch {
+    peerJs = null; // let the next attempt try the download again
+    throw new TransportError('signaling', 'The multiplayer code could not be loaded.');
+  }
+}
+
+/** What a broker-level PeerJS error means for someone trying to open or join a room. */
+export function errorKindFor(peerErrorType: string): TransportErrorKind {
+  switch (peerErrorType) {
+    case 'peer-unavailable':
+      return 'room-not-found';
+    case 'browser-incompatible':
+    case 'webrtc':
+      return 'unreachable';
+    case 'unavailable-id':
+      return 'closed';
+    default:
+      // network, server-error, socket-error, socket-closed, ssl-unavailable, invalid-id, invalid-key, disconnected
+      return 'signaling';
+  }
+}
+
+function toTransportError(error: AnyPeerError): TransportError {
+  return new TransportError(errorKindFor(error.type), error.message || String(error.type));
+}
+
+function peerOptions(net: typeof NET): PeerOptions {
+  const options: PeerOptions = { debug: 0 };
+  if (net.broker) Object.assign(options, net.broker);
+  // PeerJS replaces its whole default RTC configuration when given one, so pass it only when ours differs.
+  if (net.iceServers) options.config = { iceServers: net.iceServers };
+  return options;
+}
+
+class PeerTransport implements Transport {
+  private readonly net: typeof NET;
+  private readonly fastChannel: boolean;
+  private readonly peers = new Set<Peer>();
+  private readonly rooms = new Set<PeerHostPort>();
+  private readonly guestLinks = new Set<PeerLink>();
+  private listening = false;
+
+  constructor(options: PeerTransportOptions) {
+    this.net = options.net ?? NET;
+    this.fastChannel = options.fastChannel ?? true;
+  }
+
+  async host(roomCode?: string): Promise<HostPort> {
+    const wanted = roomCode === undefined ? null : normalizeRoomCode(roomCode);
+    if (roomCode !== undefined && !wanted) {
+      throw new TransportError('closed', 'That is not a room code.');
+    }
+    const PeerCtor = await loadPeerJs();
+    const attempts = wanted ? 1 : FRESH_CODE_ATTEMPTS;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const code = wanted ?? randomRoomCode();
+      const peer = await this.openPeer(PeerCtor, this.net.roomIdPrefix + code);
+      if (peer === 'taken') continue;
+      const room: PeerHostPort = new PeerHostPort(code, peer, this.fastChannel, (gone) => {
+        this.rooms.delete(room);
+        this.destroy(gone);
+      });
+      this.rooms.add(room);
+      return room;
+    }
+    throw new TransportError(
+      'closed',
+      wanted ? 'The room code is in use by another device.' : 'No free room code was found.',
+    );
+  }
+
+  async join(roomCode: string): Promise<Link> {
+    const code = normalizeRoomCode(roomCode);
+    if (!code) throw new TransportError('room-not-found', 'That is not a room code.');
+    const PeerCtor = await loadPeerJs();
+    const peer = await this.openPeer(PeerCtor, null);
+    if (peer === 'taken')
+      throw new TransportError('signaling', 'The matchmaking service refused the connection.');
+    try {
+      const conn = await this.connect(peer, this.net.roomIdPrefix + code);
+      const link: PeerLink = new PeerLink(conn.connectionId, wireFor(conn), {
+        fastChannel: this.fastChannel,
+        // One broker registration per join: nothing else uses it once the link is gone.
+        onReleased: () => {
+          this.guestLinks.delete(link);
+          this.destroy(peer);
+        },
+      });
+      this.guestLinks.add(link);
+      return link;
+    } catch (error) {
+      this.destroy(peer);
+      throw error;
+    }
+  }
+
+  /** Registers with the broker. Resolves to 'taken' when the wanted id belongs to someone else. */
+  private openPeer(PeerCtor: PeerClass, id: string | null): Promise<Peer | 'taken'> {
+    this.listenForPageHide();
+    return new Promise((resolve, reject) => {
+      let peer: Peer;
+      try {
+        const options = peerOptions(this.net);
+        peer = id === null ? new PeerCtor(options) : new PeerCtor(id, options);
+      } catch (error) {
+        reject(new TransportError('signaling', String(error)));
+        return;
+      }
+      this.peers.add(peer);
+      const settle = (finish: () => void): void => {
+        clearTimeout(timer);
+        peer.off('open', onOpen);
+        peer.off('error', onError);
+        finish();
+      };
+      const onOpen = (): void => settle(() => resolve(peer));
+      const onError = (error: AnyPeerError): void =>
+        settle(() => {
+          this.destroy(peer);
+          if (error.type === 'unavailable-id') resolve('taken');
+          else reject(toTransportError(error));
+        });
+      const timer = setTimeout(
+        () =>
+          settle(() => {
+            this.destroy(peer);
+            reject(new TransportError('signaling', 'The matchmaking service did not answer.'));
+          }),
+        BROKER_OPEN_TIMEOUT_MS,
+      );
+      peer.on('open', onOpen);
+      peer.on('error', onError);
+    });
+  }
+
+  /** Opens the reliable connection to a room. */
+  private connect(peer: Peer, hostId: string): Promise<DataConnection> {
+    return new Promise((resolve, reject) => {
+      const conn = peer.connect(hostId, { reliable: true, serialization: 'raw' }) as
+        DataConnection | undefined;
+      if (!conn) {
+        reject(new TransportError('signaling', 'The matchmaking service is not connected.'));
+        return;
+      }
+      const pc = conn.peerConnection as RTCPeerConnection | null;
+      const unreachable = (): TransportError =>
+        new TransportError('unreachable', 'A direct connection to the room could not be made.');
+      const settle = (finish: () => void): void => {
+        clearTimeout(timer);
+        peer.off('error', onPeerError);
+        conn.off('open', onOpen);
+        conn.off('error', onConnEnd);
+        conn.off('close', onConnEnd);
+        pc?.removeEventListener('connectionstatechange', onState);
+        finish();
+      };
+      const onOpen = (): void => settle(() => resolve(conn));
+      // 'peer-unavailable' is the broker saying that nobody holds the room's id (after about 5 s).
+      const onPeerError = (error: AnyPeerError): void => settle(() => reject(toTransportError(error)));
+      const onConnEnd = (): void => settle(() => reject(unreachable()));
+      const onState = (): void => {
+        if (pc?.connectionState === 'failed') settle(() => reject(unreachable()));
+      };
+      const timer = setTimeout(() => settle(() => reject(unreachable())), CONNECT_TIMEOUT_MS);
+      peer.on('error', onPeerError);
+      conn.on('open', onOpen);
+      conn.on('error', onConnEnd);
+      conn.on('close', onConnEnd);
+      pc?.addEventListener('connectionstatechange', onState);
+    });
+  }
+
+  private destroy(peer: Peer): void {
+    this.peers.delete(peer);
+    try {
+      if (!peer.destroyed) peer.destroy();
+    } catch {
+      // A peer that cannot be destroyed is already unusable.
+    }
+  }
+
+  /**
+   * A page that is closed, reloaded or navigated away says goodbye: destroying the peer makes the other
+   * side see the close within milliseconds instead of waiting for a timeout.
+   */
+  private listenForPageHide(): void {
+    if (this.listening || typeof addEventListener !== 'function') return;
+    this.listening = true;
+    addEventListener('pagehide', () => {
+      for (const room of this.rooms) room.abort();
+      this.rooms.clear();
+      for (const link of [...this.guestLinks]) link.abort('pagehide');
+      for (const peer of [...this.peers]) this.destroy(peer);
+    });
+  }
+}
+
+export function createPeerTransport(options: PeerTransportOptions = {}): Transport {
+  return new PeerTransport(options);
+}
