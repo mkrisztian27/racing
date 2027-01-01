@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kart preview</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #070814;
+        overflow: hidden;
+        font:
+          12px/1.4 system-ui,
+          sans-serif;
+        color: #cfd6ff;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #stats {
+        position: fixed;
+        left: 8px;
+        bottom: 6px;
+        white-space: pre;
+        opacity: 0.85;
+        pointer-events: none;
+      }
+      #help {
+        position: fixed;
+        right: 8px;
+        bottom: 6px;
+        opacity: 0.6;
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="stats"></div>
+    <div id="help">
+      ?state=drift1|drift2|drift3|boost|spin|shield|warp|stall|respawn|finished|brake|hop|land|blink|roulette|lookback<br />
+      &amp;item=1..9 &amp;quality=low|medium|high &amp;angle=deg &amp;steer=-1..1 &amp;speed=m/s &amp;bust=1
+      &amp;labels=0
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
