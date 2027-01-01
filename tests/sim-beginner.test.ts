@@ -4,9 +4,11 @@
  * they do earns a lap they did not drive.
  */
 import { describe, expect, it } from 'vitest';
+import { EDGE_OPEN, makeFrame } from '@/core/track';
 import { RACE } from '@/sim/tuning';
+import { input, makeWorld, placeKart, seconds, skipCountdown } from './helpers/bot';
 import { beginnerRun, faults, PEDAL_DOWN, type Report } from './sim-beginner-kit';
-import { SPEEDS, TRACK_IDS } from './track-drive-kit';
+import { SPEEDS, TRACK_IDS, trackOf } from './track-drive-kit';
 
 function clean(r: Report): void {
   expect(faults(r), r.label).toEqual([]);
@@ -127,5 +129,53 @@ describe('nobody at the controls', () => {
     const run = beginnerRun({ track: 'megacity', driver: 'idle', limit: 200 });
     expect(run.world.phase).toBe('over');
     expect(run.world.time).toBeLessThan(RACE.abandonTime + 1);
+  });
+});
+
+describe('falling off at the same place again', () => {
+  const frame = makeFrame();
+
+  it.each(TRACK_IDS)('%s: however long the driver dithers in between, the second fall is carried past the open stretch', (id) => {
+    const track = trackOf(id);
+    // the first place on the main road with an open edge
+    let open = -1;
+    for (let s = 0; s < track.length && open < 0; s += 2) {
+      const f = track.frameAt(0, s, frame);
+      if (f.edgeL === EDGE_OPEN || f.edgeR === EDGE_OPEN) open = s;
+    }
+    expect(open).toBeGreaterThan(0);
+    const side = track.frameAt(0, open + 8, frame).edgeR === EDGE_OPEN ? 1 : -1;
+    const world = skipCountdown(makeWorld(track, { karts: 1 }));
+    const k = placeKart(world, 0, { s: open - 30, d: 0, speed: 10 });
+    k.lastSafe.s = open - 30;
+    k.lastSafe.d = 0;
+    const setDowns: number[] = [];
+    const out = input();
+    let waitUntil = 0;
+    for (let i = 0; i < seconds(120) && setDowns.length < 2; i++) {
+      out.throttle = 0;
+      out.steer = 0;
+      if (world.time >= waitUntil) {
+        // drive up to the open stretch, then straight over the side
+        out.throttle = 1;
+        const f = track.frameAt(k.at.ribbon, k.at.s, frame);
+        const onOpen = (side > 0 ? f.edgeR : f.edgeL) === EDGE_OPEN;
+        out.steer = onOpen ? side : Math.max(-1, Math.min(1, -k.at.d * 0.3));
+      }
+      world.setInput(0, out);
+      const carried = k.respawnT > 0;
+      world.step();
+      world.drainEvents();
+      if (carried && k.respawnT <= 0) {
+        setDowns.push(k.at.s);
+        // puts the device down for twenty seconds before trying again
+        waitUntil = world.time + 20;
+      }
+    }
+    expect(setDowns.length).toBe(2);
+    const f = track.frameAt(0, setDowns[1]!, frame);
+    expect(f.edgeL, `set down at ${setDowns[1]!.toFixed(0)}`).not.toBe(EDGE_OPEN);
+    expect(f.edgeR, `set down at ${setDowns[1]!.toFixed(0)}`).not.toBe(EDGE_OPEN);
+    expect(setDowns[1]!).toBeGreaterThan(setDowns[0]! + 20);
   });
 });

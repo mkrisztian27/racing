@@ -39,9 +39,11 @@ export interface KartMemo {
   lostBest: number;
   /** Seconds the nose has pointed back up the track without a break. */
   backT: number;
-  /** Race time and lap distance of its last fall off the road (a second one close by is carried over). */
-  fallAt: number;
-  fallS: number;
+  /** The furthest the kart had been when it last fell off the road (a second fall with no new ground is carried over). */
+  fallBest: number;
+  /** Where the drone set it down after that fall (ribbon −1: nowhere yet). */
+  fallSafeRibbon: number;
+  fallSafeS: number;
   /** Seconds left in which speed above the kart's own cap, picked up from a bump, bleeds off fast. */
   shoveT: number;
   /** The speed the kart had before that bump: what it may keep (and lose at the ordinary rate). */
@@ -79,8 +81,9 @@ export function kartMemo(world: World, k: KartState): KartMemo {
       lostT: 0,
       backT: 0,
       lostBest: -Infinity,
-      fallAt: -Infinity,
-      fallS: 0,
+      fallBest: -Infinity,
+      fallSafeRibbon: -1,
+      fallSafeS: 0,
       shoveT: 0,
       shoveKeep: 0,
       wasGrounded: k.grounded,

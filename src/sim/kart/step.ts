@@ -109,21 +109,29 @@ function watchLost(world: World, k: KartState, m: KartMemo, dt: number): void {
 
 /**
  * A kart that left the road is carried back to its last safe place. One that falls again at the
- * same place straight afterwards is not handed the same edge a third time: it is set down beyond
- * the stretch (whoever is driving: a child holding the wheel hard over must get round too).
+ * same place is not handed the same edge a third time: it is set down beyond the stretch
+ * (whoever is driving: a child holding the wheel hard over must get round too).
  */
 function rescueFallen(world: World, k: KartState, m: KartMemo): void {
   if (k.respawnT > 0) return;
-  const here = Number.isFinite(k.at.s) ? world.track.mainS(k.at.ribbon, k.at.s) : NaN;
-  const again =
-    world.time - m.fallAt < RACE.fallRepeat &&
-    Math.abs(wrapDelta(here - m.fallS, world.track.length)) < RACE.fallNear;
-  m.fallAt = world.time;
-  if (Number.isFinite(here)) m.fallS = here;
+  // "The same place": it has not reached fallGain metres of new ground since it last fell,
+  // however long it took over it (a small child can spend half a minute getting back to the edge).
+  // Or the drone would put it down where it put it down last time (before a jump the set-down
+  // place cannot move up): never the same spot twice running.
+  const gain = k.maxProgress - m.fallBest;
+  const rb = world.track.ribbons[k.lastSafe.ribbon];
+  const apart = rb?.closed ? wrapDelta(k.lastSafe.s - m.fallSafeS, rb.length) : k.lastSafe.s - m.fallSafeS;
+  const sameSpot =
+    k.lastSafe.ribbon === m.fallSafeRibbon && Math.abs(apart) < RACE.fallSameSpot && gain < world.track.length / 2;
+  const again = gain < RACE.fallGain || sameSpot;
+  m.fallBest = k.maxProgress;
+  m.fallSafeRibbon = k.lastSafe.ribbon;
+  m.fallSafeS = k.lastSafe.s;
   if (again) {
     setSafePlaceOver(world, k);
     // the place it is carried to starts a new count
-    m.fallAt = -Infinity;
+    m.fallBest = -Infinity;
+    m.fallSafeRibbon = -1;
   }
   rescueKart(world, k);
 }

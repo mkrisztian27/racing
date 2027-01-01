@@ -65,4 +65,50 @@ describe('driving slowly into everything', () => {
     expect(tried).toBeGreaterThan(20);
     expect(problems.slice(0, 12), `${problems.length} of ${tried} approaches; ${rescues} rescues; slowest ${slowest.toFixed(1)} s`).toEqual([]);
   });
+
+  it('backing into a gate from the far side, then driving on, holds nobody either', () => {
+    const problems: string[] = [];
+    let tried = 0;
+    for (const id of TRACK_IDS) {
+      const track = trackOf(id);
+      for (const f of track.features) {
+        if (f.type !== 'gate') continue;
+        const half = track.frameAt(f.ribbon, f.s, frame).halfWidth;
+        const rb = track.ribbons[f.ribbon]!;
+        if (!rb.closed && f.s + 8 > rb.length) continue;
+        for (const share of [-0.6, 0, 0.6]) {
+          for (const delay of [0, f.period / 2]) {
+            const world = skipCountdown(makeWorld(track, { karts: 1 }));
+            for (let i = 0; i < seconds(delay); i++) world.step();
+            world.drainEvents();
+            const d = share * (half - 1.3);
+            const k = placeKart(world, 0, { ribbon: f.ribbon, s: f.s + 7, d, speed: 0 });
+            k.lastSafe.ribbon = f.ribbon;
+            k.lastSafe.s = f.s + 7;
+            k.lastSafe.d = d;
+            const memo = world.scratch[0] as { mainS?: number; ribbon?: number };
+            memo.mainS = undefined;
+            memo.ribbon = undefined;
+            k.progress = 1000;
+            k.maxProgress = 1000;
+            const watch = watchKart(world, 0, `${id} gate ribbon ${f.ribbon} s ${f.s.toFixed(0)} lane ${d.toFixed(1)} delay ${delay.toFixed(1)}`);
+            // eight seconds on the brake (which reverses), then the pedal
+            for (let i = 0; i < seconds(30); i++) {
+              world.setInput(0, i < seconds(8) ? input({ brake: 1 }) : input({ throttle: 1 }));
+              world.step();
+              watch.after(world.drainEvents());
+            }
+            const r = watch.report();
+            tried++;
+            const bad = faults(r).filter((x) => !x.startsWith('cheat: progress'));
+            if (k.progress < 1040) problems.push(`${r.label}: ${(k.progress - 1000).toFixed(0)} m on after 22 s of pedal (${r.falls} rescues)`);
+            if (r.falls > 1) problems.push(`${r.label}: ${r.falls} rescues`);
+            for (const b of bad) problems.push(`${r.label}: ${b}`);
+          }
+        }
+      }
+    }
+    expect(tried).toBeGreaterThanOrEqual(6);
+    expect(problems.slice(0, 12), `${problems.length} of ${tried}`).toEqual([]);
+  });
 });

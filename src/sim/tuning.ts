@@ -213,12 +213,14 @@ export const RACE = {
   safeRunUp: 60,
   safeLookStep: 5,
   /**
-   * A second fall within fallRepeat seconds and fallNear metres of the last one: the drone sets the
-   * kart down where the road has rails again, between fallOverMin and fallOverMax metres further
-   * on (or, failing that, at the first fair place in that range). Nobody falls at one spot for ever.
+   * A kart that falls off again without having reached fallGain metres of new ground since its
+   * last fall is set down where the road has rails again, between fallOverMin and fallOverMax
+   * metres further on (or, failing that, at the first fair place in that range). Nobody falls at
+   * one spot for ever.
    */
-  fallRepeat: 15,
-  fallNear: 120,
+  fallGain: 40,
+  /** … and so is one whose set-down place would be within this distance of the last one. */
+  fallSameSpot: 10,
   fallOverMin: 10,
   fallOverMax: 160,
   /** … never with the hole of a jump or an open edge closer behind than this … */
