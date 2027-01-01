@@ -14,7 +14,7 @@ import {
   type Transport,
   type TransportErrorKind,
 } from '@/core/net';
-import { normalizeRoomCode, randomRoomCode } from './codes';
+import { generationSuffix, normalizeRoomCode, randomRoomCode } from './codes';
 import { PeerLink } from './peer-link';
 import { CONNECT_TIMEOUT_MS, PeerHostPort } from './peer-room';
 import { wireFor } from './peer-wire';
@@ -87,7 +87,7 @@ class PeerTransport implements Transport {
     this.fastChannel = options.fastChannel ?? true;
   }
 
-  async host(roomCode?: string): Promise<HostPort> {
+  async host(roomCode?: string, generation?: number): Promise<HostPort> {
     const wanted = roomCode === undefined ? null : normalizeRoomCode(roomCode);
     if (roomCode !== undefined && !wanted) {
       throw new TransportError('closed', 'That is not a room code.');
@@ -96,7 +96,8 @@ class PeerTransport implements Transport {
     const attempts = wanted ? 1 : FRESH_CODE_ATTEMPTS;
     for (let attempt = 0; attempt < attempts; attempt++) {
       const code = wanted ?? randomRoomCode();
-      const peer = await this.openPeer(PeerCtor, this.net.roomIdPrefix + code);
+      const suffix = wanted ? generationSuffix(generation) : '';
+      const peer = await this.openPeer(PeerCtor, this.net.roomIdPrefix + code + suffix);
       if (peer === 'taken') continue;
       const room: PeerHostPort = new PeerHostPort(code, peer, this.fastChannel, (gone) => {
         this.rooms.delete(room);
@@ -111,7 +112,7 @@ class PeerTransport implements Transport {
     );
   }
 
-  async join(roomCode: string): Promise<Link> {
+  async join(roomCode: string, generation?: number): Promise<Link> {
     const code = normalizeRoomCode(roomCode);
     if (!code) throw new TransportError('room-not-found', 'That is not a room code.');
     const PeerCtor = await loadPeerJs();
@@ -119,7 +120,7 @@ class PeerTransport implements Transport {
     if (peer === 'taken')
       throw new TransportError('signaling', 'The matchmaking service refused the connection.');
     try {
-      const conn = await this.connect(peer, this.net.roomIdPrefix + code);
+      const conn = await this.connect(peer, this.net.roomIdPrefix + code + generationSuffix(generation));
       const link: PeerLink = new PeerLink(conn.connectionId, wireFor(conn), {
         fastChannel: this.fastChannel,
         // One broker registration per join: nothing else uses it once the link is gone.

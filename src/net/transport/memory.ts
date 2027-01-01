@@ -17,6 +17,7 @@ import {
   type Transport,
   type WireData,
 } from '@/core/net';
+import { generationSuffix } from './codes';
 
 export interface MemoryConditions {
   /** One-way delay, ms. */
@@ -36,6 +37,11 @@ export interface MemoryDevice extends Transport {
   vanish(): void;
   readonly vanished: boolean;
   /**
+   * A device that vanished comes back (a frozen page resumes, a phone is unlocked): it still holds
+   * its rooms and the connections it had, though the other ends may have closed theirs unheard.
+   */
+  wake(): void;
+  /**
    * One-way silence: on the connections the device has now, nothing reaches it any more (no
    * message, no close), while what it sends still arrives. If it closes such a connection the
    * other end does not find out. Connections it makes afterwards work normally.
@@ -45,6 +51,11 @@ export interface MemoryDevice extends Transport {
 
 export interface MemoryHub {
   transport(): MemoryDevice;
+  /**
+   * The registration of a device that vanished lapses (as a broker's does after a while): its
+   * rooms no longer exist, and a knock on them is answered with "no such room".
+   */
+  expire(device: MemoryDevice): void;
   setConditions(conditions: Partial<MemoryConditions>): void;
   /** The hub's clock, ms. */
   now(): number;
@@ -81,6 +92,7 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
   const conditions: MemoryConditions = { latencyMs: 0, jitterMs: 0, fastLoss: 0 };
   const queue: Job[] = [];
   const rooms = new Map<string, { device: DeviceState; accept: (link: MemoryLink) => void }>();
+  const devices = new Map<MemoryDevice, DeviceState>();
   let time = 0;
   let seq = 0;
   let linkCount = 0;
@@ -209,22 +221,27 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
   const makeDevice = (): MemoryDevice => {
     const device: DeviceState = { vanished: false, links: [] };
     const name = `dev${++linkCount}`;
-    return {
+    const made: MemoryDevice = {
       get vanished() {
         return device.vanished;
       },
       vanish() {
         device.vanished = true;
       },
+      wake() {
+        device.vanished = false;
+      },
       deafen() {
         for (const link of device.links) link.deaf = true;
       },
 
-      host(roomCode?: string): Promise<HostPort> {
-        if (roomCode !== undefined && rooms.has(roomCode)) {
-          return Promise.reject(new TransportError('closed', `Room ${roomCode} is already open.`));
-        }
+      host(roomCode?: string, generation?: number): Promise<HostPort> {
+        if (device.vanished) return new Promise<HostPort>(() => {});
         const code = roomCode ?? pickCode();
+        const key = code + (roomCode !== undefined ? generationSuffix(generation) : '');
+        if (roomCode !== undefined && rooms.has(key)) {
+          return Promise.reject(new TransportError('closed', `Room ${key} is already open.`));
+        }
         const links: MemoryLink[] = [];
         let closed = false;
         const port: HostPort = {
@@ -234,11 +251,11 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
           close() {
             if (closed) return;
             closed = true;
-            if (rooms.get(code)?.device === device) rooms.delete(code);
+            if (rooms.get(key)?.device === device) rooms.delete(key);
             for (const link of links) link.close();
           },
         };
-        rooms.set(code, {
+        rooms.set(key, {
           device,
           accept(link) {
             links.push(link);
@@ -248,7 +265,8 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
         return Promise.resolve(port);
       },
 
-      join(roomCode: string): Promise<Link> {
+      join(bareCode: string, generation?: number): Promise<Link> {
+        const roomCode = bareCode + generationSuffix(generation);
         const room = rooms.get(roomCode);
         if (!room) return Promise.reject(new TransportError('room-not-found', `No room ${roomCode}.`));
         // A host that died without a word still looks registered: the attempt just hangs.
@@ -267,10 +285,16 @@ export function createMemoryHub(options: MemoryHubOptions = {}): MemoryHub {
         });
       },
     };
+    devices.set(made, device);
+    return made;
   };
 
   return {
     transport: makeDevice,
+    expire(which) {
+      const state = devices.get(which);
+      for (const [key, room] of rooms) if (room.device === state) rooms.delete(key);
+    },
     setConditions(patch) {
       Object.assign(conditions, patch);
     },

@@ -134,7 +134,20 @@ function checkRoom(v: unknown): v is LobbyState {
     return false;
   if (!Array.isArray(v.succession) || !v.succession.every((id) => isStr(id, MAX_ID_CHARS))) return false;
   if (!isNum(v.generation)) return false;
+  // Later additions: kept when well-formed, dropped (not fatal) when not.
+  if (v.proofs !== undefined && !checkProofs(v.proofs)) delete v.proofs;
+  if (v.banned !== undefined && !(Array.isArray(v.banned) && v.banned.length <= 64 && v.banned.every(isProofText)))
+    delete v.banned;
+  if (v.races !== undefined && !isInt(v.races, 0, 1e9)) delete v.races;
   return v.cup === null || checkCup(v.cup);
+}
+
+const isProofText = (v: unknown): boolean => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
+
+function checkProofs(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  const ids = Object.keys(v);
+  return ids.length <= 64 && ids.every((id) => id !== '__proto__' && id.length <= MAX_ID_CHARS && isProofText(v[id]));
 }
 
 function checkCup(v: unknown): boolean {

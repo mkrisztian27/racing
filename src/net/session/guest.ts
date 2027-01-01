@@ -51,6 +51,21 @@ export interface GuestSessionOptions {
   onStatus?: (status: NetStatus) => void;
   /** Runs `fn` after `ms` and returns a way to call it off. Defaults to setTimeout. */
   timer?: (fn: () => void, ms: number) => () => void;
+  /**
+   * Which generations of the room to knock on (see Transport.host). Default: the address in the
+   * share link, generation 0.
+   */
+  generations?: number[];
+  /**
+   * Generations to knock on as well when the first do not open quickly or at all: the host may
+   * have changed since the link was made. Default: the next few after the share link's; none
+   * when `generations` is given.
+   */
+  alsoTry?: number[];
+  /** How long the first knock gets before the others start, ms. */
+  probeDelayMs?: number;
+  /** Re-joining after a host handover: the player id this device had in the room. */
+  seat?: string;
 }
 
 /** Failures of a join that mean "nobody there (yet)": worth another try. */
@@ -121,7 +136,9 @@ export function createGuest(
   const scratch = makeKartNetState();
 
   let link: Link | null = null;
-  let myId = '';
+  let myId = options.seat ?? '';
+  /** The generation of the room we got into: a reconnect goes to the same host. */
+  let joinedGen = 0;
   let room: LobbyState | null = null;
   let race: Race | null = null;
   let world: IWorld | null = null;
@@ -217,7 +234,7 @@ export function createGuest(
     const until = (reconnectUntil = now() + NET.reconnectMs);
     status.state = 'reconnecting';
     tellStatus();
-    transport.join(roomCode).then(
+    transport.join(roomCode, joinedGen).then(
       (l) => {
         if (closed || reconnectUntil !== until) l.close();
         else bind(l);
@@ -333,7 +350,9 @@ export function createGuest(
           unbind();
           reject(new JoinRejected(msg.reason));
         } else {
-          close(msg.reason === 'kicked' ? 'kicked' : 'host-left', REJECT_TEXT[msg.reason]);
+          // The host is there and will not have us back (the room filled up, the versions differ):
+          // that is not a host that left, and no reason to look for another one.
+          close(msg.reason === 'kicked' ? 'kicked' : 'error', REJECT_TEXT[msg.reason]);
         }
         break;
       case 'room':
@@ -531,6 +550,33 @@ export function createGuest(
     },
   };
 
+  const primary = options.generations && options.generations.length > 0 ? options.generations : [0];
+  const extra =
+    options.alsoTry ?? (options.generations ? [] : Array.from({ length: NET.probeSpan }, (_, i) => i + 1));
+  const probeDelayMs = Math.max(0, options.probeDelayMs ?? NET.probeDelayMs);
+
+  /** Knocks on several addresses of the room at once: the first to open wins, the others are let go. */
+  const knock = (gens: readonly number[]): Promise<{ link: Link; gen: number }> =>
+    new Promise((resolveKnock, rejectKnock) => {
+      let left = gens.length;
+      let won = false;
+      let answer: unknown = null;
+      gens.forEach((gen, i) => {
+        transport.join(roomCode, gen).then(
+          (l) => {
+            if (won) return l.close();
+            won = true;
+            resolveKnock({ link: l, gen });
+          },
+          (raw: unknown) => {
+            // What the first address said is the answer, if all of them fail.
+            if (i === 0 || answer === null) answer = raw;
+            if (--left === 0 && !won) rejectKnock(answer);
+          },
+        );
+      });
+    });
+
   return new Promise<NetSession>((resolve, reject) => {
     const retryMs = Math.max(1, options.joinRetryMs ?? NET.joinRetryMs);
     const patienceMs = Math.max(0, options.joinPatienceMs ?? NET.joinPatienceMs);
@@ -588,17 +634,50 @@ export function createGuest(
         patience,
       );
       settle = { resolve, reject, cancel };
-      transport.join(roomCode).then(
-        (l) => {
-          if (closed || settle?.cancel !== cancel) return l.close();
-          page.addEventListener?.('pagehide', onPageHide);
-          bind(l);
-        },
-        (raw: unknown) => {
-          if (settle?.cancel !== cancel) return;
-          missed(raw instanceof Error ? raw : new TransportError('unreachable', String(raw)));
-        },
-      );
+      const mine = (): boolean => settle?.cancel === cancel;
+      let done = false;
+      /** When the other generations were knocked on (-1: not yet); `probeFailed`: none of them is there. */
+      let probedAt = extra.length === 0 ? -Infinity : -1;
+      let probeFailed = extra.length === 0;
+      let firstAnswer: Error | null = null;
+      const win = (found: { link: Link; gen: number }): void => {
+        if (closed || done || !mine()) return found.link.close();
+        done = true;
+        cancelProbe();
+        joinedGen = found.gen;
+        page.addEventListener?.('pagehide', onPageHide);
+        bind(found.link);
+      };
+      /** The address in the link has said no. Once the others have had their chance too, so has the attempt. */
+      const lose = (): void => {
+        if (done || closed || !mine() || !firstAnswer) return;
+        const owed = probeFailed ? 0 : probedAt + probeDelayMs - now();
+        if (owed > 0) {
+          cancelProbe = timer(lose, owed);
+          return;
+        }
+        done = true;
+        missed(firstAnswer);
+      };
+      // The address in the link first. If it is slow or dead, the room may have changed hosts:
+      // look at its next generations as well.
+      const startProbe = (): void => {
+        if (probedAt !== -1 || done || closed || !mine()) return;
+        probedAt = now();
+        knock(extra).then(win, () => {
+          probeFailed = true;
+          lose();
+        });
+      };
+      let cancelProbe = extra.length > 0 && probeDelayMs > 0 ? timer(startProbe, probeDelayMs) : (): void => {};
+      knock(primary).then(win, (raw: unknown) => {
+        if (!mine()) return;
+        firstAnswer = raw instanceof Error ? raw : new TransportError('unreachable', String(raw));
+        cancelProbe();
+        startProbe();
+        lose();
+      });
+      if (extra.length > 0 && probeDelayMs === 0) startProbe();
     }
     attempt();
   });

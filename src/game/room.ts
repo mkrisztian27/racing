@@ -18,6 +18,7 @@ import type { RaceSetup } from '@/core/sim';
 import { CPU_LEVELS, SPEED_CLASSES, TRACK_IDS } from '@/core/types';
 import { getTrackDef } from '@/tracks';
 import { isLastRace, newCup, scoreRace } from './room/cup';
+import { DRAFT } from './tuning';
 import { isDraftDone, openDraft, settleDraft, takeCard, type DraftClock } from './room/draft';
 import { catchUpGrid, cpuCountFor, kartsFor, lineUp, openingGrid } from './room/grid';
 import { bySeat, freeSeat, isConnected, isPilot, isPlayerId, makePlayer, successionOf } from './room/players';
@@ -89,6 +90,34 @@ export function rerunState(room: LobbyState): LobbyState | null {
   return { ...room, phase: 'draft', cup: { ...cup, draft: null } };
 }
 
+/**
+ * The state a device resumes a room from (RoomOptions.resume) when it takes over as host (design
+ * §9.6): the room as that device last saw it, with `newHostId` as its host and one generation on.
+ *  - Lobby, results, draft and podium carry over as they are.
+ *  - A race that was loading or running cannot be carried over (its computer drivers lived on the
+ *    old host): everyone goes back to the lobby. A cup keeps its standings and upgrades - points
+ *    are only awarded when a race ends - and Start runs the interrupted race again.
+ *  - The old host's seat is freed in the lobby; during a cup it waits for them, like any seat.
+ * Null when `newHostId` is not a player of the room.
+ */
+export function handoverState(room: LobbyState, newHostId: string): LobbyState | null {
+  if (!room.players.some((p) => p.id === newHostId)) return null;
+  let { phase, cup } = room;
+  if (phase === 'loading' || phase === 'racing') {
+    phase = 'lobby';
+    cup = cup && !cup.finished ? { ...cup, draft: null } : null;
+  }
+  let players = room.players.map((p) =>
+    p.id === newHostId
+      ? { ...p, host: true, connected: true }
+      : p.host
+        ? { ...p, host: false, connected: false }
+        : p,
+  );
+  if (phase === 'lobby' && !cup) players = players.filter((p) => p.connected);
+  return { ...room, phase, cup, players, generation: Math.max(0, Math.floor(room.generation) || 0) + 1 };
+}
+
 /** The part of the state that the phase transitions move. */
 type Stage = Pick<LobbyState, 'phase' | 'players' | 'cup'>;
 
@@ -103,7 +132,7 @@ export function createRoomAuthority(
   let raceSeed = 0;
   let lastNow = 0;
   let state: LobbyState = options.resume
-    ? { ...options.resume, roomCode, succession: successionOf(options.resume.players) }
+    ? { ...options.resume, roomCode, succession: successionOf(options.resume.players), races: raceId }
     : {
         roomCode,
         phase: 'lobby',
@@ -112,7 +141,13 @@ export function createRoomAuthority(
         cup: null,
         succession: [],
         generation: 0,
+        races: raceId,
       };
+  // A draft taken over from another host: whoever is picking gets a full clock on this one.
+  if (options.resume && options.now && state.phase === 'draft' && state.cup?.draft && !isDraftDone(state.cup)) {
+    const draft = state.cup.draft;
+    state = { ...state, cup: { ...state.cup, draft: { ...draft, deadline: options.now() + DRAFT.pickSeconds * 1000 } } };
+  }
 
   /** The one place the state changes: a fresh object, announced once. */
   const commit = (patch: Partial<LobbyState>): void => {
@@ -165,8 +200,13 @@ export function createRoomAuthority(
     return stage;
   };
 
+  /** In the lobby with a cup under way: the cup's race was interrupted by a host handover. */
+  const cupOnHold = (): boolean => state.phase === 'lobby' && state.cup !== null && !state.cup.finished;
+
   const settingsLocked = (): boolean =>
-    state.phase === 'loading' || state.phase === 'racing' || (state.cup !== null && !state.cup.finished);
+    state.phase === 'loading' ||
+    state.phase === 'racing' ||
+    (state.cup !== null && !state.cup.finished && !cupOnHold());
 
   const authority: RoomAuthority = {
     get state() {
@@ -229,7 +269,10 @@ export function createRoomAuthority(
     setSettings(patch) {
       if (settingsLocked()) return;
       const next = patchSettings(state.settings, patch);
-      if (next !== state.settings) commit({ settings: next });
+      if (next === state.settings) return;
+      // Choosing a single race in the lobby gives up a cup that was waiting to go on.
+      if (cupOnHold() && next.mode === 'single') commit({ settings: next, cup: null });
+      else commit({ settings: next });
     },
 
     beginRace(seed): RaceSetup {
@@ -254,7 +297,11 @@ export function createRoomAuthority(
         return lineUp(stage.players, cpuCountFor(humans, settings.fillCpu, options.cpuCount), raceSeedNow);
       };
       let cup = stage.cup;
-      if (stage.phase === 'lobby') cup = settings.mode === 'cup' ? newCup(fresh()) : null;
+      if (stage.phase === 'lobby') {
+        // A cup waiting in the lobby (its race was interrupted by a host handover) carries on.
+        const onHold = stage.cup && !stage.cup.finished && settings.mode === 'cup' ? stage.cup : null;
+        cup = onHold ?? (settings.mode === 'cup' ? newCup(fresh()) : null);
+      }
       // No cup outside the lobby means a single race is being run again (a restart).
       const entrants = cup ? cup.entrants : fresh();
       const grid = !cup || cup.raceIndex === 0 ? openingGrid(entrants, raceSeedNow) : catchUpGrid(entrants);
@@ -272,7 +319,7 @@ export function createRoomAuthority(
         seed: raceSeedNow,
         karts: kartsFor(grid, stage.players),
       };
-      commit({ phase: 'loading', players: stage.players, cup });
+      commit({ phase: 'loading', players: stage.players, cup, races: raceId });
       return setup;
     },
 

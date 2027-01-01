@@ -37,6 +37,34 @@ export const NET = {
   joinRetryMs: 2000,
   /** ...for this long, before it gives up. */
   joinPatienceMs: 20000,
+  // ---- host handover (design §9.6) ----
+  /**
+   * When the host is gone for good, the first connected player in the succession opens the room
+   * again at once; each one further down the list first looks for that room this much longer
+   * (a knock on an address nobody holds takes the broker about 5 s to answer).
+   */
+  handoverStepMs: 6000,
+  /** While looking for the re-formed room, a knock that found nothing is repeated this soon. */
+  handoverRetryMs: 500,
+  /** One look for the re-formed room, after the first, takes at most this long. */
+  handoverLookMs: 3500,
+  /** No new host and no way to become one after this long: the room is over. */
+  handoverGiveUpMs: 30000,
+  /** A new host keeps the seats of the players it expects back for this long. */
+  regroupMs: 15000,
+  /**
+   * A joiner tries the address in the link first. If that has not connected after this long it
+   * also tries the next generations of the room (the host may have changed and the first host's
+   * registration may linger).
+   */
+  probeDelayMs: 2500,
+  /** How many generations past the one asked for a joiner looks at. */
+  probeSpan: 3,
+  /** A host that took a room over tries this often to get the share link's own address too. */
+  aliasRetryMs: 4000,
+  /** A host in doubt (its page was frozen, all guests vanished) looks for a newer host this often, this long. */
+  doubtEveryMs: 4000,
+  doubtForMs: 24000,
   /** Delay between "everyone loaded" and GO (covers flyover + countdown). */
   goDelayMs: 6500,
   loadTimeoutMs: 10000,

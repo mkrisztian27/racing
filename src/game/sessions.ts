@@ -18,7 +18,8 @@ import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
 import { RaceRunner } from './race';
 import { estimateFinishes } from './results';
-import { createRoomAuthority, rerunState } from './room';
+import type { SessionOptions, TakeOver } from '@/net';
+import { createRoomAuthority, handoverState, rerunState } from './room';
 import { recordBests } from './settings';
 import { failed, type Shell } from './shell';
 
@@ -37,14 +38,44 @@ export interface Sessions {
 }
 
 function sameStatus(a: NetStatus, b: NetStatus): boolean {
-  return a.state === b.state && a.error === b.error && a.hostSilent === b.hostSilent && a.rttMs === b.rttMs;
+  return (
+    a.state === b.state &&
+    a.error === b.error &&
+    a.hostSilent === b.hostSilent &&
+    a.rttMs === b.rttMs &&
+    !!a.reforming === !!b.reforming
+  );
 }
+
+const hostOf = (room: LobbyState | null): string | null => room?.players.find((p) => p.host)?.id ?? null;
+
+export const HOST_LEFT_FINDING = 'The host left. Finding a new host…';
+export const RACE_CALLED_OFF = 'The race was called off because the host left.';
 
 export function createSessions(shell: Shell): Sessions {
   const { deps, flags, store } = shell;
+  /** A race was torn down because its host left: said once the room has its new host. */
+  let calledOff = false;
+
+  /**
+   * Host handover: the rules for a room this device takes over, from the room as it last saw it.
+   * A race under way is not carried over; everyone returns to the lobby (see handoverState).
+   */
+  const takeOver: TakeOver = (room, me, now) => {
+    const resume = handoverState(room, me);
+    if (!resume) throw new Error('this device is not in the room it was asked to host');
+    return createRoomAuthority(room.roomCode, room.settings, {
+      ...shell.roomOptions(),
+      resume,
+      raceId: room.races ?? 0,
+      now,
+    });
+  };
+  const roomSessionOptions = (): SessionOptions => ({ ...shell.sessionOptions(), takeOver });
 
   function adopt(s: NetSession, patch: Partial<AppState>): void {
     shell.session = s;
+    calledOff = false;
     // A handler of a session that has been replaced must do nothing.
     const mine = <A extends unknown[]>(fn: (s: NetSession, ...args: A) => void) => {
       return (...args: A): void => {
@@ -76,7 +107,36 @@ export function createSessions(shell: Shell): Sessions {
   function onRoom(s: NetSession, room: LobbyState): void {
     const state = store.get();
     const before = state.room ? state.room.players.length : room.players.length;
-    store.update({ room, screen: screenForRoom(room.phase, s.role, state.screen, shell.race !== null) });
+    const hostBefore = hostOf(state.room);
+    const host = room.players.find((p) => p.host);
+    const moved = s.role !== 'solo' && hostBefore !== null && host !== undefined && host.id !== hostBefore;
+    store.update({
+      room,
+      // After a handover this device may be the host now (or, as a host left behind, a guest).
+      mode: s.role,
+      myPlayerId: s.myPlayerId,
+      canControl: s.role !== 'guest',
+      // While the room re-forms the spinner stays; a room update from the new host ends the wait.
+      loadingText: moved ? null : state.loadingText,
+      screen: screenForRoom(
+        room.phase,
+        s.role,
+        moved && state.screen === 'loading' && shell.race === null ? 'lobby' : state.screen,
+        shell.race !== null,
+      ),
+    });
+    if (moved) {
+      // One clear sentence for everyone: who runs the room now, and what became of the race.
+      const who = host.id === s.myPlayerId ? 'You are hosting now.' : `${host.name} is hosting now.`;
+      const cupWaits = calledOff && room.phase === 'lobby' && room.cup !== null && !room.cup.finished;
+      const why = calledOff
+        ? ` ${RACE_CALLED_OFF}${cupWaits ? ' The cup standings are kept: Start runs this race again.' : ''}`
+        : '';
+      calledOff = false;
+      shell.toast(who + why);
+      shell.sound('join');
+      return;
+    }
     if (room.players.length > before) shell.sound('join');
     else if (room.players.length < before) shell.sound('leave');
   }
@@ -179,7 +239,30 @@ export function createSessions(shell: Shell): Sessions {
   }
 
   function onStatus(_s: NetSession, status: NetStatus): void {
-    if (!sameStatus(status, store.get().net)) store.update({ net: { ...status } });
+    const state = store.get();
+    if (sameStatus(status, state.net)) return;
+    const reforming = !!status.reforming && !state.net.reforming;
+    if (!reforming) {
+      store.update({ net: { ...status } });
+      return;
+    }
+    // The host is gone and the room is moving to a new one. A race cannot move with it (its
+    // computer drivers lived on the old host): it stops here, and everyone meets in the lobby.
+    const racing = shell.race !== null && !shell.race.ended;
+    if (racing || state.screen === 'loading') {
+      calledOff = racing;
+      shell.dropRace();
+      store.update({
+        net: { ...status },
+        screen: 'loading',
+        overlay: state.overlay === 'pause' ? 'none' : state.overlay,
+        loadingText: HOST_LEFT_FINDING,
+        results: null,
+      });
+    } else {
+      store.update({ net: { ...status } });
+      shell.toast(HOST_LEFT_FINDING);
+    }
   }
 
   function onClosed(s: NetSession, reason: 'kicked' | 'host-left' | 'left' | 'error', message: string): void {
@@ -240,7 +323,7 @@ export function createSessions(shell: Shell): Sessions {
           transport,
           authority,
           shell.profile(),
-          shell.sessionOptions(),
+          roomSessionOptions(),
         );
         if (my !== shell.attempt) {
           s.leave();
@@ -267,7 +350,7 @@ export function createSessions(shell: Shell): Sessions {
     try {
       const transport = shell.net.createTransport(flags.transport);
       const s = await shell.net.createGuestSession(transport, code, shell.profile(), {
-        ...shell.sessionOptions(),
+        ...roomSessionOptions(),
         // Until the room answers, show whether we are still connecting or waiting for the host.
         onStatus: (status) => {
           if (my === shell.attempt && shell.connecting) store.update({ net: { ...status } });

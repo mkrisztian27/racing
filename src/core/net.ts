@@ -44,10 +44,15 @@ export interface Transport {
    * Opens a room. With no argument it picks a fresh code (retrying if one is taken). With a code
    * it re-opens that exact room — used when a host's page comes back after being suspended — and
    * rejects with 'closed' if the code cannot be claimed.
+   *
+   * `generation` (optional, with a code): the room's address after that many host handovers. Each
+   * time the host role moves to another device the room is opened again one generation up, so
+   * that a new host never has to wait for the old one's registration to lapse. Generation 0 is
+   * the address in the share link; the current host holds that one too whenever it is free.
    */
-  host(roomCode?: string): Promise<HostPort>;
-  /** Connects to a room. Rejects with a TransportError. */
-  join(roomCode: string): Promise<Link>;
+  host(roomCode?: string, generation?: number): Promise<HostPort>;
+  /** Connects to a room (optionally at a later generation of it). Rejects with a TransportError. */
+  join(roomCode: string, generation?: number): Promise<Link>;
 }
 
 export type TransportErrorKind =
@@ -150,6 +155,16 @@ export interface LobbyState {
   succession: string[];
   /** Bumped every time the host role moves to another device. */
   generation: number;
+  /**
+   * Optional. For every seat (player id), a one-way hash of that player's rejoin token. Published
+   * so that whichever device hosts next can give a returning player their seat back without ever
+   * having seen the token; the hash cannot be turned back into a token, so it lets nobody in.
+   */
+  proofs?: Record<string, string>;
+  /** Optional. Token hashes of players the host removed: a later host keeps them out too. */
+  banned?: string[];
+  /** Optional. The number of the last race this room ran, so a later host keeps counting from it. */
+  races?: number;
 }
 
 /** The rules behind a room. Pure logic, no networking; implemented by game/room.ts. */
@@ -251,6 +266,8 @@ export interface NetStatus {
   rttMs: number;
   /** Guests, while joining: the room has not answered yet and we keep trying ("Waiting for the host…"). */
   waitingForHost?: boolean;
+  /** The host is gone and the room is moving to a new host (this device may become it). */
+  reforming?: boolean;
 }
 
 export interface SessionHandlers {
