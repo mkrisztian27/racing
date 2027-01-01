@@ -202,7 +202,7 @@ export function handleEvent(
       flash(ctx, at, up, 0.6, CYAN);
       const pieces = ctx.budget.density < 0.6 ? 5 : 6;
       for (let i = 0; i < pieces; i++)
-        ctx.chunks.throwChunks(at, up, 1, BOX_COLORS[i % BOX_COLORS.length]!, 0.22, 6, 0.75, inherit);
+        ctx.chunks.throwChunks(at, up, 1, BOX_COLORS[i % BOX_COLORS.length]!, 0.14, 4, 0.75, inherit);
       spiral(ctx, at, up, 8 / Math.max(ctx.budget.density, 0.85), CYAN, inherit);
       addScaled(tmp, at, up, -1.15);
       ctx.rings.spawn(tmp.x, tmp.y, tmp.z, up.x, up.y, up.z, 0.5, 1.8, 0.25, 0.08, 0.38, CYAN, 0.8);

@@ -265,7 +265,7 @@ export function shards(
   color: Rgb,
   inherit: Vec3 | null = null,
 ): void {
-  spray(ctx, SHARD, pos, up, count, speed, color, up, 0.6, inherit);
+  spray(ctx, SHARD, pos, up, count, speed, color, up, 0.6, inherit, 0.55);
 }
 
 /**
