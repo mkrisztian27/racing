@@ -6,6 +6,7 @@ import { avatar, seatColor, setAvatar } from '../components/avatar';
 import { keyedList } from '../components/diff';
 import { art, button, el, setAttr, setShown, setStyleVar, setText } from '../components/dom';
 import { draftPhase, secondsLeft } from '../components/format';
+import { draftCardWorth } from '../components/moments';
 import { UPGRADE_ICON } from '../components/icons';
 import { TRACK_CARDS } from '../components/tracks';
 import type { ViewFactory } from './types';
@@ -22,6 +23,8 @@ interface CardParts {
   owner: HTMLElement;
   ownerFace: HTMLElement;
   ownerName: HTMLElement;
+  /** "You have this": shown on a free card the player already owns. */
+  have: HTMLElement;
 }
 interface OrderParts {
   face: HTMLElement;
@@ -47,6 +50,10 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
   let state: AppState = get();
   let entrants = new Map<string, Entrant>();
   let myTurn = false;
+  /** What this player brought into this draft (upgrades of earlier races). */
+  let owned: string[] = [];
+  /** True when every free card would be wasted on this player: then none is held back. */
+  let noChoice = false;
 
   const cards = keyedList<DraftCard>(
     grid,
@@ -59,9 +66,10 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
         ownerFace: avatar('pix'),
         ownerName: el('span', 'nd-upgrade__owner-name'),
         owner: el('span', 'nd-upgrade__owner'),
+        have: el('span', 'nd-upgrade__have'),
       };
       p.owner.append(p.ownerFace, p.ownerName);
-      const b = el('button', 'nd-upgrade', p.icon, p.name, p.blurb, p.owner);
+      const b = el('button', 'nd-upgrade', p.icon, p.name, p.blurb, p.owner, p.have);
       b.type = 'button';
       b.addEventListener('click', () => actions.pickUpgrade(Number(b.dataset.index)));
       cardParts.set(b, p);
@@ -84,7 +92,14 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
       const taken = card.takenBy !== null;
       b.classList.toggle('nd-upgrade--taken', taken);
       b.classList.toggle('nd-upgrade--mine', taken && card.takenBy === state.myPlayerId);
-      const disabled = taken || !myTurn;
+      // Upgrades stack, except the two that are switches: a second Launch Control or Spare Shield
+      // would be a wasted pick, so the card says so and is not offered to its owner.
+      const worth = taken ? 'new' : draftCardWorth(card.upgrade, owned);
+      const wasted = worth === 'wasted' && !noChoice;
+      b.classList.toggle('nd-upgrade--have', worth === 'wasted');
+      setShown(p.have, worth !== 'new');
+      setText(p.have, worth === 'wasted' ? 'You have this' : worth === 'more' ? 'You have one: stacks' : '');
+      const disabled = taken || !myTurn || wasted;
       if (b.disabled !== disabled) b.disabled = disabled;
       setShown(p.owner, taken);
       if (owner) {
@@ -175,6 +190,15 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
       }
       const phase = draftPhase(draft, s.myPlayerId);
       myTurn = phase.kind === 'mine';
+      // An upgrade is added to its owner the moment it is picked: what was picked in this draft is
+      // not "already owned".
+      const me = s.myPlayerId ? entrants.get(s.myPlayerId) : undefined;
+      owned = me ? [...me.upgrades] : [];
+      const mine = draft.cards.find((c) => c.takenBy === s.myPlayerId);
+      if (mine && owned.includes(mine.upgrade)) owned.splice(owned.lastIndexOf(mine.upgrade), 1);
+      const free = draft.cards.filter((c) => c.takenBy === null);
+      noChoice = free.length > 0 && free.every((c) => draftCardWorth(c.upgrade, owned) === 'wasted');
+      const ownedNames = owned.map((id) => UPGRADES[id as keyof typeof UPGRADES]?.name ?? '').filter(Boolean);
       root.dataset.phase = phase.kind;
 
       // While the draft is open the cup already points at the race about to be run.
@@ -189,14 +213,14 @@ export const draftScreen: ViewFactory = ({ actions, get }) => {
             ? 'Your pick! Tap a card.'
             : `${picker ? picker.name : 'Someone'} is picking…`,
       );
-      setText(
-        turnNote,
+      const have = ownedNames.length > 0 ? `You have ${ownedNames.join(', ')}.` : '';
+      const when =
         phase.kind !== 'waiting' || phase.picksBeforeMe <= 0
           ? ''
           : phase.picksBeforeMe === 1
             ? 'You are next.'
-            : `Your turn in ${phase.picksBeforeMe} picks.`,
-      );
+            : `Your turn in ${phase.picksBeforeMe} picks.`;
+      setText(turnNote, [when, phase.kind === 'done' ? '' : have].filter(Boolean).join(' '));
       cards.update(draft.cards);
       picks.update(draft.order);
       tick();

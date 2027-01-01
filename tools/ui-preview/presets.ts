@@ -15,6 +15,7 @@
  *   seen     0 = the how-to card has not been seen yet
  *   toast    text to flash
  *   code     room code in the page address (join link)
+ *   loading  the text under the spinner on the loading screen
  */
 import { PILOTS } from '@/core/catalog';
 import type { AppState, ResultsState, Screen, Overlay } from '@/core/app';
@@ -38,6 +39,7 @@ export const PRESETS: Record<string, string> = {
   'lobby-full-long': 'screen=lobby&role=host&players=8&long=1&touch=1',
   'lobby-reconnecting': 'screen=lobby&role=guest&players=4&net=reconnecting&away=1',
   loading: 'screen=loading&role=solo&cup=1',
+  'loading-room': 'screen=loading&net=connecting&loading=Opening+a+room%E2%80%A6',
   'pause-solo': 'screen=race&role=solo&overlay=pause',
   'pause-multi': 'screen=race&role=guest&players=4&overlay=pause',
   results: 'screen=results&role=solo',
@@ -269,7 +271,7 @@ export function buildState(q: URLSearchParams): AppState {
       rttMs: role === 'guest' ? 48 : 0,
     },
     results,
-    loadingText: screen === 'loading' ? 'Building the track…' : null,
+    loadingText: screen === 'loading' ? (q.get('loading') ?? 'Building the track…') : null,
     toast: q.get('toast'),
     isTouch: q.get('touch') === '1',
     canControl: role === 'solo' || role === 'host',

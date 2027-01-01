@@ -3,7 +3,7 @@
 /* ---- size regimes ---------------------------------------------------------------------------- */
 
 /* Phones held sideways: everything a little tighter, layouts go side by side (see the other sheets). */
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-ui {
     --gap: 8px;
     --pad: 10px;
@@ -35,7 +35,7 @@
 }
 
 /* The smallest upright phones. */
-@media (max-height: 620px) and (max-width: 480px) {
+@media (max-height: 620px) and (max-width: 479px), (min-height: 481px) and (max-height: 620px) and (max-width: 559px) {
   .nd-ui {
     --gap: 8px;
     --pad: 10px;

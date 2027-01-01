@@ -3,7 +3,7 @@
 // comes back to the lobby. Also the ways it goes wrong: a dead link, a full room, arriving mid-race, the
 // host leaving. Rooms run between tabs of one browser context (?transport=local), with no network.
 //
-//   node e2e/ui-real-friends.cjs [upright] [sideways] [laptop] [norace]
+//   node e2e/ui-real-friends.cjs [upright] [sideways] [window] [laptop] [norace]
 //
 // Screenshots of every step land in e2e/out/ui-real/<size>/friends-*.png. The full race (about four
 // minutes on a shared machine) runs at the laptop size only; "norace" skips it.
@@ -103,7 +103,7 @@ async function lobbyJourney(browser, url, size, faults) {
     // The how-to card waits until the link has gone out, then shows once, with this device's controls.
     await host.waitForSelector('.nd-how', { timeout: 10_000 });
     const howTo = await host.textContent('.nd-how');
-    if (size === 'laptop') assert.match(howTo, /Shift or Space/);
+    if (!L.isPhone(size)) assert.match(howTo, /Shift or Space/);
     else assert.match(howTo, /left thumb/);
     await L.look(host, size, 'friends-04-howto', faults);
     await closeHowTo(host);
@@ -122,7 +122,7 @@ async function lobbyJourney(browser, url, size, faults) {
     await L.look(guest, size, 'friends-05-join', faults);
 
     // Turning the phone on the join card: the layout follows and a half-typed name survives.
-    if (size !== 'laptop') {
+    if (L.isPhone(size)) {
       const turned = size === 'upright' ? L.SIZES.sideways.viewport : L.SIZES.upright.viewport;
       await L.press(guest, '.nd-join .nd-input');
       await guest.keyboard.press('Control+A');
@@ -170,7 +170,7 @@ async function lobbyJourney(browser, url, size, faults) {
         who === 'host' ? [true, false] : [false, true],
       );
     }
-    if (size !== 'laptop') {
+    if (L.isPhone(size)) {
       assert.equal(
         (await L.readState(host)).room.players[1].name,
         'Half typed',
@@ -219,7 +219,7 @@ async function lobbyJourney(browser, url, size, faults) {
     await L.look(guest, size, 'friends-08-lobby-guest', faults);
 
     // Turning the phone in the lobby loses nothing.
-    if (size !== 'laptop') {
+    if (L.isPhone(size)) {
       await host.setViewportSize(size === 'upright' ? L.SIZES.sideways.viewport : L.SIZES.upright.viewport);
       await L.look(host, size, 'friends-09-lobby-turned', faults);
       assert.equal((await L.readState(host)).room.players.length, 2);
@@ -235,7 +235,17 @@ async function lobbyJourney(browser, url, size, faults) {
     await L.waitForScreen(guest, 'home');
     await host.waitForFunction(() => window.__nd.state().room.players.length === 2);
     assert.equal((await L.readState(guest)).toast, null, 'leaving by choice needs no message');
+    // Removing is two steps: the seat's button only asks, by name; Cancel keeps the friend.
     await L.press(host, '.nd-seat button[aria-label^="Remove"]:visible');
+    await host.waitForSelector('.nd-remove:not([hidden])');
+    assert.match(await host.textContent('.nd-remove .nd-heading'), /^Remove .+\?$/);
+    await L.look(host, size, 'friends-10b-remove-ask', faults);
+    await L.press(host, '.nd-remove button:has-text("Cancel")');
+    await host.waitForSelector('.nd-remove', { state: 'hidden' });
+    assert.equal((await L.readState(host)).room.players.length, 2, 'Cancel removes nobody');
+    assert.equal(await third.evaluate(() => window.__nd.phase), 'lobby');
+    await L.press(host, '.nd-seat button[aria-label^="Remove"]:visible');
+    await L.press(host, '.nd-remove button.nd-remove__yes');
     await L.waitForScreen(third, 'home');
     await third.waitForSelector('.nd-toast--long:not([hidden])');
     assert.match(await third.textContent('.nd-toast'), /removed you/);

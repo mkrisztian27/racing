@@ -64,8 +64,8 @@ These build the site, serve it under `/racing/` and press the real buttons at 39
 750x340 (touch) and 1280x720. Screenshots of every step land in `e2e/out/ui-real/<size>/`.
 
 ```
-node e2e/ui-real-friends.cjs [upright] [sideways] [laptop] [norace]   # host, link, join, lobby, kick, leave, race, results
-node e2e/ui-real-solo.cjs    [upright] [sideways] [laptop] [norace]   # how-to, settings, setup, race, results, keyboard only
+node e2e/ui-real-friends.cjs [upright] [sideways] [window] [laptop] [norace]   # host, link, join, lobby, kick, leave, race, results
+node e2e/ui-real-solo.cjs    [upright] [sideways] [window] [laptop] [norace]   # how-to, settings, setup, race, results, keyboard only
 node e2e/ui-real-page.cjs                                             # index.html, manifest, icons, no-JavaScript note
 ```
 

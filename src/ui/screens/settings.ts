@@ -1,6 +1,8 @@
 /** Settings: sound, controls, picture quality, and the diagnostics readout for bug reports. */
 import type { AppState, Settings, TouchScheme } from '@/core/app';
 import { field, nameField, segmented, slider, toggle, type Choice } from '../components/controls';
+// "Steering help" (settings.steerAssist) has no row here: nothing in the game reads it yet, and a
+// switch that does nothing is worse than no switch.
 import { art, button, el, setShown } from '../components/dom';
 import { ICON } from '../components/icons';
 import type { ViewFactory } from './types';
@@ -58,7 +60,6 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
     );
   });
   const accel = segmented('Auto-accelerate', ACCEL, (value) => set({ autoAccel: value }));
-  const assist = toggle('Steering help', (on) => set({ steerAssist: on }));
   const quality = segmented('Picture quality', QUALITY, (value) => set({ quality: value }));
   const calm = toggle('Reduced motion', (on) => set({ reducedMotion: on }));
 
@@ -96,6 +97,7 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
     navigator.clipboard.writeText(text).then(() => toast('Diagnostics copied'), showByHand);
   });
 
+  // Only where there are touch controls to choose between: on a laptop the row would do nothing.
   const touchOnly = field('Touch steering', scheme.el);
   const root = el(
     'section',
@@ -112,9 +114,8 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
         field('Effects', sfx.el),
         touchOnly,
         field('Auto-accelerate', accel.el),
-        field('Steering help', assist.el, 'Keeps you off walls and edges'),
-        field('Quality', quality.el),
-        field('Reduced motion', calm.el),
+        field('Quality', quality.el, 'Glow and effects. Auto picks for this device.'),
+        field('Reduced motion', calm.el, 'Less shake, flash and movement'),
       ),
       el('footer', 'nd-actions', copy, done),
     ),
@@ -132,7 +133,8 @@ export const settingsOverlay: ViewFactory = ({ actions, get, toast }) => {
       sfx.set(s.sfxVolume);
       scheme.set(s.touchScheme);
       accel.set(s.autoAccel);
-      assist.set(s.steerAssist);
+      setShown(touchOnly, state.isTouch);
+      root.classList.toggle('nd-settings--keys', !state.isTouch);
       quality.set(s.quality);
       calm.set(s.reducedMotion);
     },

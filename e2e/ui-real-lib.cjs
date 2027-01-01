@@ -1,4 +1,4 @@
-// Shared by the e2e/ui-real-*.cjs scripts: the three window sizes a player is likely to have, pressing
+// Shared by the e2e/ui-real-*.cjs scripts: the four window sizes a player is likely to have, pressing
 // what the player sees (a tap on phones, a click on laptops), screenshots, and a layout check that runs
 // in the page of the REAL game (not the preview page).
 
@@ -13,12 +13,17 @@ const { gameUrl, waitForScreen, readState } = require('./lib/game.cjs');
 const SIZES = {
   upright: { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
   sideways: { viewport: { width: 750, height: 340 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
+  // A small laptop window (or a landscape tablet with a keyboard): wider than a phone, under 600 high.
+  window: { viewport: { width: 900, height: 560 }, deviceScaleFactor: 1 },
   laptop: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
 };
 
+/** True for the sizes that are phones: taps, touch controls, and a device that can be turned. */
+const isPhone = (size) => SIZES[size].hasTouch === true;
+
 const SHOT_DIR = path.join(OUT_DIR, 'ui-real');
 
-/** Sizes named on the command line ("upright", "sideways", "laptop"), or all three. */
+/** Sizes named on the command line ("upright", "sideways", "window", "laptop"), or all four. */
 function pickSizes(argv = process.argv.slice(2)) {
   const named = Object.keys(SIZES).filter((name) => argv.includes(name));
   return named.length > 0 ? named : Object.keys(SIZES);
@@ -182,6 +187,7 @@ function report(faults, what) {
 
 module.exports = {
   SIZES,
+  isPhone,
   SHOT_DIR,
   pickSizes,
   flags,

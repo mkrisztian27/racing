@@ -1,5 +1,6 @@
 /** The first-run card: steer, drift for a boost, use items. Three pictures, a sentence each. */
 import { art, button, el, setText } from '../components/dom';
+import { howToText } from '../components/moments';
 import type { ViewFactory } from './types';
 
 const KART = (x: number, y: number, turn: number, color = '#29e6ff'): string =>
@@ -51,7 +52,17 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
     if (!get().settings.seenHowTo) actions.setSettings({ seenHowTo: true });
     actions.setOverlay(get().screen === 'race' ? 'pause' : 'none');
   };
+  const tip = el('p', 'nd-how__tip');
   const ok = button('Got it!', 'primary', close);
+  /** A controller only shows up once a button on it has been pressed, so ask each time. */
+  const padConnected = (): boolean => {
+    try {
+      const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+      return Array.from(pads).some((pad) => pad !== null && pad.connected);
+    } catch {
+      return false;
+    }
+  };
   const root = el(
     'section',
     'nd-overlay nd-how',
@@ -66,6 +77,7 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
         card('Drift to boost', PIC_DRIFT, texts[1]!),
         card('Grab items', PIC_ITEMS, texts[2]!),
       ),
+      tip,
       el('footer', 'nd-actions', ok),
     ),
   );
@@ -75,25 +87,18 @@ export const howtoOverlay: ViewFactory = ({ actions, get }) => {
   return {
     el: root,
     update(state) {
-      const touch = state.isTouch;
-      setText(
-        texts[0]!,
-        touch
-          ? 'Slide your left thumb to steer. Your kart speeds up by itself.'
-          : 'Steer with ← → or A D. Go with ↑ or W, brake with ↓ or S.',
-      );
-      setText(
-        texts[1]!,
-        touch
-          ? 'Hold DRIFT in a corner. Sparks go blue, yellow, then pink. Let go for a boost!'
-          : 'Hold Shift or Space in a corner. Sparks go blue, yellow, then pink. Let go for a boost!',
-      );
-      setText(
-        texts[2]!,
-        touch
-          ? 'Drive through a glowing box, then tap ITEM to use what you got.'
-          : 'Drive through a glowing box, then press E or Enter to use what you got.',
-      );
+      // The words follow the controls really in use: the touch scheme and auto-accelerate from
+      // Settings, a controller if one is plugged in, else the keys.
+      const words = howToText({
+        isTouch: state.isTouch,
+        touchScheme: state.settings.touchScheme,
+        autoAccel: state.settings.autoAccel,
+        gamepad: !state.isTouch && padConnected(),
+      });
+      setText(texts[0]!, words.steer);
+      setText(texts[1]!, words.drift);
+      setText(texts[2]!, words.items);
+      setText(tip, words.tip);
     },
     primary: () => ok,
     back: close,

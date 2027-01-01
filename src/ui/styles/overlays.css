@@ -16,7 +16,7 @@
   gap: calc(var(--gap) + 2px);
   padding-bottom: 4px;
 }
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-pause__panel {
     max-width: 480px;
   }
@@ -65,7 +65,7 @@
   user-select: text;
 }
 
-@media (max-height: 620px) and (max-width: 480px) {
+@media (max-height: 620px) and (max-width: 479px), (min-height: 481px) and (max-height: 620px) and (max-width: 559px) {
   .nd-settings {
     --tap: 44px;
   }
@@ -79,7 +79,7 @@
     min-height: 28px;
   }
 }
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-settings__panel {
     max-width: 760px;
   }
@@ -157,11 +157,16 @@
   font-size: 0.9em;
   color: #d5deff;
 }
+.nd-how__tip {
+  margin: 0;
+  font-size: max(12px, 0.86em);
+  color: var(--dim);
+}
 .nd-how .nd-actions {
   justify-content: center;
 }
 
-@media (max-height: 480px), (min-width: 900px) and (min-height: 600px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px), (min-width: 900px) and (min-height: 600px) {
   .nd-how__panel {
     max-width: 900px;
   }
@@ -174,10 +179,11 @@
     gap: 8px;
   }
 }
-@media (max-height: 480px) {
+@media (max-height: 480px) and (min-width: 480px), (max-height: 699px) and (min-width: 560px) and (max-width: 899px), (max-height: 599px) and (min-width: 900px) {
   .nd-how__pic {
     aspect-ratio: auto;
     height: clamp(64px, 26vh, 110px);
+    height: clamp(64px, 26dvh, 110px);
   }
   .nd-how__text {
     font-size: max(12px, 0.84em);

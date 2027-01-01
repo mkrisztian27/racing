@@ -14,13 +14,23 @@ import { buildState, PRESETS } from './presets';
 
 declare global {
   interface Window {
-    __uiPreview: { presets: Record<string, string>; state(): AppState; calls: string[] };
+    __uiPreview: {
+      presets: Record<string, string>;
+      state(): AppState;
+      calls: string[];
+      set(patch: Partial<AppState>): void;
+      go(search: string): void;
+    };
   }
 }
 
 const params = new URLSearchParams(location.search);
 const presetName = params.get('preset');
 const query = presetName && PRESETS[presetName] ? new URLSearchParams(PRESETS[presetName]) : params;
+// A preset can be adjusted in the address: ?preset=draft-mine&touch=1
+if (query !== params) {
+  for (const [key, value] of params) if (key !== 'preset') query.set(key, value);
+}
 
 /** Something to see through the panels: a flat neon stand-in for the 3D scene. */
 function paintBackdrop(): void {
@@ -59,7 +69,12 @@ function paintBackdrop(): void {
   g.fill();
 }
 
-function createFakeGame(initial: AppState): { store: AppStore; actions: AppActions; calls: string[] } {
+function createFakeGame(initial: AppState): {
+  store: AppStore;
+  actions: AppActions;
+  calls: string[];
+  set(patch: Partial<AppState>): void;
+} {
   let state = initial;
   const listeners = new Set<(s: AppState) => void>();
   const calls: string[] = [];
@@ -159,6 +174,7 @@ function createFakeGame(initial: AppState): { store: AppStore; actions: AppActio
     },
     actions,
     calls,
+    set,
   };
 }
 
@@ -183,7 +199,14 @@ window.addEventListener('resize', paintBackdrop);
 const root = document.querySelector<HTMLElement>('#ui');
 if (root) {
   const game = createFakeGame(buildState(query));
-  window.__uiPreview = { presets: PRESETS, state: () => game.store.get(), calls: game.calls };
+  window.__uiPreview = {
+    presets: PRESETS,
+    state: () => game.store.get(),
+    calls: game.calls,
+    // For browser scripts: change the state as the game would (a race ending, a setting changing).
+    set: (patch) => game.set(patch),
+    go: (search) => game.set(buildState(new URLSearchParams(search))),
+  };
   if (!params.has('preset') && !params.has('screen')) showIndex(root);
   else mountUi(root, game.store, game.actions);
 }

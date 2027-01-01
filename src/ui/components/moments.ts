@@ -2,7 +2,7 @@
  * Small pure decisions about WHEN the UI says something: kept apart from the DOM so they can be
  * tested in Node.
  */
-import type { AppState } from '@/core/app';
+import type { AppState, Screen, Settings } from '@/core/app';
 import type { RoomPhase } from '@/core/net';
 
 type HowToView = Pick<AppState, 'screen' | 'overlay' | 'canControl'> & { settings: { seenHowTo: boolean } };
@@ -55,4 +55,113 @@ export function toastTime(msSinceLeftRoom: number | null): number {
 export function splitLink(url: string): [scheme: string, rest: string] {
   const match = /^[a-z][a-z0-9+.-]*:\/\//i.exec(url);
   return match ? [match[0], url.slice(match[0].length)] : ['', url];
+}
+
+/**
+ * How long the results take no key press and no tap after a race. The race ends on the very tick
+ * the last human crosses the line, and the keys and thumbs that were driving (Enter and Space are
+ * Use item and Drift) would otherwise press "Race again" or start the upgrade draft for everyone
+ * before the table has been seen.
+ */
+export const AFTER_RACE_HOLD_MS = 1200;
+
+/** True when this change of screen is the end of a race. */
+export function cameFromRace(previous: Screen, next: Screen): boolean {
+  return previous === 'race' && next !== 'race' && next !== 'loading';
+}
+
+/**
+ * True when the hold is over: the time is up AND no key that presses a button (Enter, Space) is
+ * still down from the race (letting go of a held Space must not click whatever has the focus).
+ */
+export function holdIsOver(msSinceShown: number, pressKeysHeld: number): boolean {
+  if (msSinceShown < AFTER_RACE_HOLD_MS) return false;
+  // A key-up that never arrives (the key was let go in another window) must not lock the screen.
+  return pressKeysHeld <= 0 || msSinceShown >= AFTER_RACE_HOLD_MS * 4;
+}
+
+/** How this player drives right now, as far as the how-to card needs to know. */
+export interface HowToDevice {
+  isTouch: boolean;
+  touchScheme: Settings['touchScheme'];
+  autoAccel: Settings['autoAccel'];
+  /** A game controller is plugged in (and the device is not a touch one). */
+  gamepad: boolean;
+}
+
+export interface HowToText {
+  steer: string;
+  drift: string;
+  items: string;
+  /** One more line under the three cards: the flying start, and the keys nobody guesses. */
+  tip: string;
+}
+
+const SPARKS = 'Sparks go blue, yellow, then pink. Let go for a boost!';
+
+/**
+ * The words of the how-to card for the controls that are really in use: the keys, the controller's
+ * buttons, or the touch scheme chosen in Settings (and a GO button when auto-accelerate is off).
+ * The names match src/input (keyboard.ts, gamepad.ts, touch.ts) and design section 18.2.
+ */
+export function howToText(device: HowToDevice): HowToText {
+  if (device.isTouch) {
+    const selfDriving = device.autoAccel !== 'off';
+    const go = selfDriving ? 'Your kart speeds up by itself.' : 'Hold GO to drive.';
+    const steer =
+      device.touchScheme === 'buttons'
+        ? `Steer with the two arrow buttons. ${go}`
+        : device.touchScheme === 'tilt'
+          ? `Tilt your phone like a steering wheel. ${go}`
+          : `Slide your left thumb to steer. ${go}`;
+    return {
+      steer,
+      drift: `Hold DRIFT in a corner. ${SPARKS}`,
+      items: 'Drive through a glowing box, then tap ITEM to use what you got.',
+      tip: `Flying start: tap ${selfDriving ? 'DRIFT' : 'GO'} just as the countdown hits GO. Too early and you stall!`,
+    };
+  }
+  if (device.gamepad) {
+    return {
+      steer: 'Steer with the stick or d-pad. Go with A or RT, brake with B or LT.',
+      drift: `Hold RB or X in a corner. ${SPARKS}`,
+      items: 'Drive through a glowing box, then press LB or Y to use what you got.',
+      tip: 'Flying start: press A just as the countdown hits GO. Too early and you stall! Start pauses.',
+    };
+  }
+  const selfDriving = device.autoAccel === 'on';
+  return {
+    steer: selfDriving
+      ? 'Steer with ← → or A D. Your kart speeds up by itself; brake with ↓ or S.'
+      : 'Steer with ← → or A D. Go with ↑ or W, brake with ↓ or S.',
+    drift: `Hold Shift or Space in a corner. ${SPARKS}`,
+    items: 'Drive through a glowing box, then press E or Enter to use what you got.',
+    tip: `Flying start: press ${selfDriving ? 'Space' : '↑'} just as the countdown hits GO. Too early and you stall! Esc pauses, Q looks back.`,
+  };
+}
+
+/** The two upgrades that are switches: a second copy adds nothing (src/sim/mods.ts). */
+const ONE_IS_ENOUGH: readonly string[] = ['launchControl', 'spareShield'];
+
+/**
+ * What a draft card means to a picker who already owns `owned`: 'new', 'more' (a second copy
+ * stacks) or 'wasted' (a second copy does nothing, so the card is not offered to them).
+ */
+export function draftCardWorth(upgrade: string, owned: readonly string[]): 'new' | 'more' | 'wasted' {
+  if (!owned.includes(upgrade)) return 'new';
+  return ONE_IS_ENOUGH.includes(upgrade) ? 'wasted' : 'more';
+}
+
+export const TURN_HINT = 'Turn your phone sideways for a wider view';
+
+/**
+ * True when the "turn sideways" hint should show: once per device, as a race begins on a touch
+ * device that is held upright. Nothing is blocked; racing upright is fine.
+ */
+export function turnHintIsDue(
+  previous: Screen,
+  next: Screen,
+  device: { isTouch: boolean; upright: boolean; seen: boolean },
+): boolean {
+  return next === 'race' && previous !== 'race' && device.isTouch && device.upright && !device.seen;
 }

@@ -2,10 +2,17 @@
  * Nebula Dash menus: tokens, layers, panels, buttons and form controls.
  * Look: deep-blue glass panels over the 3D scene, chunky rounded type, neon cyan / magenta / yellow.
  *
- * Three size regimes (see the media queries at the bottom and in the other sheets):
- *   default  phones held upright (from 320x568)
- *   short    phones held sideways (height 480 or less, down to 340)
- *   roomy    tablets and laptops (900x600 and up)
+ * Four size regimes; every window is in exactly one (the queries are in sizes.css and repeated
+ * in the other sheets):
+ *   default  upright phones and tablets
+ *   compact  the smallest upright phones: narrower than 560 and no taller than 620
+ *   short    wider than tall and not roomy: phones held sideways (from 480x320), small laptop
+ *            windows and landscape tablets. Side-by-side layouts.
+ *              height <= 480 and width >= 480, or
+ *              height <= 699 and width 560-899, or
+ *              height <= 599 and width >= 900
+ *   roomy    tablets and laptops, 900x600 and up
+ * Narrow AND short windows (split screen, 412x400) are compact; what does not fit there scrolls.
  */
 
 .nd-ui {
@@ -85,6 +92,12 @@
   max-width: 460px;
   max-height: 100%;
   min-height: 0;
+  /* The safety net: every supported size fits without scrolling (the layout checks insist on it),
+     but on a screen smaller than any of them a panel scrolls instead of losing its last button. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
   padding: var(--pad);
   background: var(--panel);
   border: 1.5px solid var(--panel-line);
@@ -284,6 +297,14 @@
 .nd-ui :focus-visible {
   outline: 3px solid var(--yellow);
   outline-offset: 2px;
+}
+
+/* Just after a race the buttons wait a moment before they take a press (ui/index.ts). */
+.nd-actions {
+  transition: opacity 200ms ease-out;
+}
+.nd-ui--hold .nd-layer--screen .nd-actions {
+  opacity: 0.45;
 }
 
 /* ---- rows of buttons at the bottom of a panel ------------------------------------------------- */

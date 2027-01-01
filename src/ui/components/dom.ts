@@ -65,6 +65,24 @@ export function button(label: Child | Child[], kind: ButtonKind, onClick: () => 
   return node;
 }
 
+/**
+ * Asks for the whole screen on a phone, so the browser's bars do not sit over the race. Only ever
+ * called from a click handler (browsers refuse anything else); a refusal is not an error. Laptops
+ * keep their window, and iPhones and iPads are left alone (no fullscreen there, or one with a
+ * close button over the corner of the race).
+ */
+export function enterFullscreen(isTouch: boolean): void {
+  try {
+    if (!isTouch || document.fullscreenElement || document.fullscreenEnabled !== true) return;
+    const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if (apple) return;
+    const asked = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    if (asked && typeof asked.catch === 'function') asked.catch(() => undefined);
+  } catch {
+    // not allowed here: the game plays the same inside the browser's bars
+  }
+}
+
 /** The focused element, if it is a field the player is typing in. */
 export function isTyping(): boolean {
   const active = document.activeElement;
