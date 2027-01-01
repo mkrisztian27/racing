@@ -163,6 +163,7 @@ describe('solo flow', () => {
     const { app, r } = rig('?solo=megacity&laps=1&cpu=1&skipintro=1');
     await settle();
     runUntil(app, () => app.race()!.time > 2, 600);
+    // The room ignores settings while a race is running, so a restart keeps the ones it began with.
     app.actions.setRaceSettings({ cpu: 'hard' });
 
     app.actions.restartRace();
@@ -170,7 +171,7 @@ describe('solo flow', () => {
     await settle();
     expect(screen(app)).toBe('race');
     expect(app.race()!.time).toBe(-COUNTDOWN);
-    expect(app.store.get().room?.settings).toMatchObject({ track: 'megacity', cpu: 'hard' });
+    expect(app.store.get().room?.settings).toMatchObject({ track: 'megacity', cpu: 'normal' });
     expect(r.count('load')).toBe(2);
 
     app.actions.quitRace();

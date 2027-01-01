@@ -75,7 +75,7 @@ function raceSetup(karts: number): RaceSetup {
 
 describe('hosting', () => {
   it('says so in plain words when the room cannot be opened', async () => {
-    const { app, a } = rig();
+    const { app, a } = rig('', { net: factories({}) });
     app.actions.createRoom();
     expect(app.store.get()).toMatchObject({ screen: 'loading', net: { state: 'connecting' } });
     app.actions.createRoom(); // a second tap changes nothing
