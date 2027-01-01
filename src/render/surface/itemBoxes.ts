@@ -115,6 +115,8 @@ void main() {
     alpha = core * 0.9 + halo * 0.25;
   }
   float fade = mix(smoothstep(0.0, 0.3, vState.x), vState.x * vState.x, vState.y);
+  // a box about to be driven through must not white out the screen
+  fade *= 0.4 + 0.6 * smoothstep(1.5, 7.0, -vViewPos.z);
   col *= fade * (1.0 + 2.0 * vState.y * (1.0 - vState.x));
   gl_FragColor = vec4(col, alpha * fade);
   #include <colorspace_fragment>

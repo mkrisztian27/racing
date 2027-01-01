@@ -16,6 +16,7 @@
  *   taken=1               every second item box was just taken (shows the pop)
  *   scenery=1             add the world's scenery
  *   back, up, d, look     camera: metres behind the kart, above the road, to the right; metres ahead it looks at
+ *   hide=a,b              hide objects by name or material name (startLine, itemBoxes, hazards, surface-pads, ...)
  *   bare=1                drop the optional vertex attributes (what a one-line material swap gives)
  *   hud=0                 hide the label
  *
@@ -193,6 +194,14 @@ function run(): void {
     scene.add(visual.group);
     triangles = visual.triangles;
     update = (dt) => visual.update(world, dt);
+  }
+  // hide=<names>: switch off objects by their name or their material's name (for hunting a problem)
+  const hide = (params.get('hide') ?? '').split(',').filter((n) => n !== '');
+  if (hide.length > 0) {
+    scene.traverse((o) => {
+      const material = (o as Mesh).material as { name?: string } | undefined;
+      if (hide.includes(o.name) || (material?.name !== undefined && hide.includes(material.name))) o.visible = false;
+    });
   }
   const scenery = flag('scenery') ? buildScenery({ track, quality }) : null;
   if (scenery) scene.add(scenery.group);

@@ -92,7 +92,7 @@ void main() {
   emit += uHemiSky * rim * rim * rim * 0.10;
 #endif
 
-  gl_FragColor = vec4(base * light * RECIPROCAL_PI + emit, 1.0);
+  gl_FragColor = vec4(min(base * light * RECIPROCAL_PI + emit, vec3(4.0)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -115,12 +115,12 @@ void main() {
   // warning kerbs throb: the coloured blocks swell while the white ones hold
   float isKerb = 1.0 - step(0.04, distance(vCol, uKerb));
   float throb = 0.5 + 0.5 * sin(TAU * uTime * 1.2);
-  c *= mix(1.0, mix(0.9, 0.45 + 0.85 * throb * throb, uMotion), isKerb);
+  c *= mix(1.0, mix(0.85, 0.45 + 0.7 * throb * throb, uMotion), isKerb);
 #if SURF_TIER >= 1
   // a hot core down the middle of every strip, and a current running along it
   float core = 1.0 - abs(q.y * 2.0 - 1.0);
   float flow = tail(fract(q.x - uTime * 1.5));
-  c *= mix(1.0, (0.78 + 0.42 * core * core) * (0.9 + 0.3 * flow * uMotion), hasQuad * (1.0 - isKerb));
+  c *= mix(1.0, (0.74 + 0.36 * core * core) * (0.92 + 0.2 * flow * uMotion), hasQuad * (1.0 - isKerb));
 #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>

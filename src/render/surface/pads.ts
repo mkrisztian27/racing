@@ -38,9 +38,11 @@ void main() {
   // big chevrons: a band with a soft tail and a hot leading edge
   float p = fract((a + x * 1.3) / 2.4 - uTime * 2.0);
   float aw = wa / 2.4;
-  float chev = smoothstep(0.34 - aw, 0.34 + aw, p) * (1.0 - smoothstep(1.0 - aw - 0.03, 1.0, p));
-  chev = mix(0.75, chev, nearBy);
-  float lead = smoothstep(0.7, 0.96, p) * nearBy;
+  float chev = smoothstep(0.5 - aw, 0.5 + aw, p) * (1.0 - smoothstep(1.0 - aw - 0.03, 1.0, p));
+  float ramp = clamp(p * 2.0 - 1.0, 0.0, 1.0);
+  float lead = smoothstep(0.86, 0.98, p) * nearBy;
+  // far away the chevrons melt into one bright slab
+  float glowK = mix(0.85, chev * (0.22 + 0.55 * ramp * ramp + 0.75 * lead), nearBy);
   float frame = max(smoothstep(0.84 - wx, 0.84 + wx, x), max(1.0 - smoothstep(0.24 - wa, 0.24 + wa, a), smoothstep(vPad.z - 0.24 - wa, vPad.z - 0.24 + wa, a))) * nearBy;
   float inner = x * x * x;
   float energy = 0.0;
@@ -51,9 +53,9 @@ void main() {
   energy = (smoothstep(0.62, 0.9, p2) * (1.0 - smoothstep(0.9, 1.0, p2)) * 0.22 + smoothstep(0.5, 0.8, sh) * 0.2) * nearBy;
 #endif
   float pulse = mix(1.0, 0.86 + 0.14 * sin(TAU * uTime * 1.1), uMotion);
-  vec3 col = mix(vec3(0.01, 0.012, 0.04), uBoost, 0.07 + 0.12 * inner);
-  col += uBoost * (chev * (0.62 + 0.95 * lead) + energy * (1.0 - chev) + frame * 1.6) * pulse;
-  col += vec3(1.0) * lead * lead * lead * chev * 0.3;
+  vec3 col = mix(vec3(0.01, 0.012, 0.04), uBoost, 0.05 + 0.10 * inner);
+  col += uBoost * (glowK + energy * (1.0 - chev) + frame * 1.35) * pulse;
+  col += vec3(1.0) * lead * lead * chev * 0.22;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>

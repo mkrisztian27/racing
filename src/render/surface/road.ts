@@ -124,8 +124,9 @@ void main() {
     // the two neon strips smeared down the wet road
     float smear = texture(uNoise, vec2(d * 0.55, s * 0.013)).r;
     float reach = 0.52 - 0.30 * fres;
-    vec3 neonL = uGlowL * exp(-(d + hw + vCtx.x) * reach) * vCtx.z;
-    vec3 neonR = uGlowR * exp(-(hw + vCtx.y - d) * reach) * vCtx.w;
+    // (clamped: with multisampling d can be extrapolated far outside an edge-on triangle)
+    vec3 neonL = uGlowL * exp(-max(d + hw + vCtx.x, 0.0) * reach) * vCtx.z;
+    vec3 neonR = uGlowR * exp(-max(hw + vCtx.y - d, 0.0) * reach) * vCtx.w;
     emit += (neonL + neonR) * wet * (0.35 + 1.3 * smear) * (0.10 + 0.55 * fres);
     // under a roof the ceiling strips are mirrored instead
     float strip = ad - hw * 0.5;
@@ -227,7 +228,7 @@ void main() {
   float danger = max(0.0, 1.0 - toEdge / 2.8);
   float throb = 0.5 + 0.5 * sin(TAU * uTime * 1.2);
   float slash = smoothstep(0.35, 0.5, abs(fract((s - ad) * 0.45) - 0.5));
-  emit += uKerb * openHere * danger * danger * (0.35 + 0.5 * slash * detail) * mix(0.7, 0.3 + 0.9 * throb * throb, uMotion);
+  emit += uKerb * openHere * danger * danger * (0.35 + 0.5 * slash * detail) * mix(0.7, 0.3 + 0.9 * throb * throb, uMotion) * (1.0 - 0.75 * launch);
 
   // ---- edge lines in the colour of that side's neon, flowing forward in pulses ---------------
   float edge = band(hw - 0.6, hw - 0.22, ad, wd) * edgeMask;
@@ -274,10 +275,12 @@ void main() {
   float arrow = smoothstep(0.5 - aw, 0.5 + aw, la) * (1.0 - smoothstep(1.0 - aw - 0.04, 1.0, la));
   arrow = mix(arrow, 0.5, smoothstep(0.12, 0.35, aw));
   float lead = smoothstep(0.78, 0.96, la) * (1.0 - smoothstep(0.12, 0.35, aw));
-  col *= 1.0 - 0.45 * launch * onRoad;
-  emit += uBoost * launch * onRoad * (0.08 + arrow * (0.42 + 0.6 * lead));
+  col *= 1.0 - 0.8 * launch * onRoad;
+  emit *= 1.0 - 0.6 * launch;
+  emit += uBoost * launch * onRoad * (0.05 + arrow * (0.42 + 0.4 * lead));
 
-  gl_FragColor = vec4(col + emit, 1.0);
+  // never hand the bloom a runaway value
+  gl_FragColor = vec4(min(max(vec3(0.0), col + emit), vec3(4.0)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
