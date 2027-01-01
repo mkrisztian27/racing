@@ -28,6 +28,7 @@ import {
   TURN_HINT,
   turnHintIsDue,
   leftRoom,
+  toastIsAlert,
   toastTime,
   toastToShow,
 } from './components/moments';
@@ -224,6 +225,8 @@ export const mountUi: MountUi = (root, store, actions) => {
     const overlayChanged = overlays.show(state.overlay, state);
     hud.setVisible(state.screen === 'race');
     if (screenChanged) {
+      // A long message from the lobby must not hang over the road and the countdown.
+      if (state.screen === 'race') toast.hide();
       if (
         turnHintIsDue(lastScreen, state.screen, {
           isTouch: state.isTouch,
@@ -251,7 +254,8 @@ export const mountUi: MountUi = (root, store, actions) => {
     lastMode = state.mode;
     if (message !== null) {
       const since = leftRoomAt === null ? null : performance.now() - leftRoomAt;
-      toast.show(message, () => actions.dismissToast(), toastTime(since));
+      const alert = toastIsAlert(since);
+      toast.show(message, () => actions.dismissToast(), toastTime(message, alert), alert);
     }
 
     // Keyboard and gamepad players get a sensible starting point; on touch a focus ring would

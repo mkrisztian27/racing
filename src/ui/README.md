@@ -20,10 +20,11 @@ results, draft cards) are kept in step with `components/diff.ts`. Player names a
 | `screen` home / join / setup / lobby / loading / results / draft / podium | the matching file in `screens/`                                           |
 | `screen` race                                                             | only the HUD (`ui/hud`), plus the pause overlay when `overlay` is `pause` |
 | `overlay` settings / howto / pause                                        | `screens/settings.ts`, `howto.ts`, `pause.ts` over an inert screen        |
-| `toast`                                                                   | a message for 2.6 s, then `actions.dismissToast()`                        |
+| `toast`                                                                   | a message for 2.6 s or more, then `actions.dismissToast()`                |
 
 A message from the game is flashed once per value of `toast`, at the top of the screen (the buttons
-a player is about to press are at the bottom). One that arrives as a room ends under the player
+a player is about to press are at the bottom). A longer message stays longer (60 ms a letter, at most
+8 s) but never into a race. One that arrives as a room ends under the player
 ("The host left…") stays for 8 s and is drawn as an alert.
 
 The how-to card offers itself once while `settings.seenHowTo` is false: on the solo setup screen,
