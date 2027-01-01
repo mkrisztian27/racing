@@ -1,0 +1,134 @@
+/**
+ * What the device remembers: settings and best times, under one versioned localStorage key.
+ * Everything read back is validated field by field, and every storage call may fail (private
+ * browsing, storage switched off, quota) without breaking the game.
+ */
+import type { BestTimes, Settings, TouchScheme } from '@/core/app';
+import { cleanName, RANDOM_NAMES } from '@/core/catalog';
+import { PILOT_IDS, TRACK_IDS, type PilotId, type Quality, type TrackId } from '@/core/types';
+
+/** The version is part of the key: a future format starts clean instead of misreading this one. */
+export const SAVE_VERSION = 1;
+export const STORAGE_KEY = `nebula-dash.save.v${SAVE_VERSION}`;
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface SaveData {
+  settings: Settings;
+  bests: BestTimes;
+}
+
+const AUTO_ACCEL = ['auto', 'on', 'off'] as const;
+const TOUCH_SCHEMES: readonly TouchScheme[] = ['pad', 'buttons', 'tilt'];
+const QUALITIES: readonly ('auto' | Quality)[] = ['auto', 'low', 'medium', 'high'];
+
+function pick<T>(list: readonly T[], random: () => number): T {
+  return list[Math.min(list.length - 1, Math.floor(random() * list.length))]!;
+}
+
+export function defaultSettings(random: () => number = Math.random, reducedMotion = false): Settings {
+  return {
+    name: pick(RANDOM_NAMES, random),
+    pilot: pick(PILOT_IDS, random),
+    autoAccel: 'auto',
+    steerAssist: false,
+    touchScheme: 'pad',
+    musicVolume: 0.7,
+    sfxVolume: 0.9,
+    quality: 'auto',
+    reducedMotion,
+    seenHowTo: false,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return (allowed as readonly unknown[]).includes(value) ? (value as T) : fallback;
+}
+
+function volume(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+}
+
+function flag(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** Every field of `raw` that is valid, and `fallback`'s value for every field that is not. */
+export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
+  const r = isRecord(raw) ? raw : {};
+  return {
+    name: cleanName(r.name) || fallback.name,
+    pilot: oneOf<PilotId>(r.pilot, PILOT_IDS, fallback.pilot),
+    autoAccel: oneOf(r.autoAccel, AUTO_ACCEL, fallback.autoAccel),
+    steerAssist: flag(r.steerAssist, fallback.steerAssist),
+    touchScheme: oneOf(r.touchScheme, TOUCH_SCHEMES, fallback.touchScheme),
+    musicVolume: volume(r.musicVolume, fallback.musicVolume),
+    sfxVolume: volume(r.sfxVolume, fallback.sfxVolume),
+    quality: oneOf(r.quality, QUALITIES, fallback.quality),
+    reducedMotion: flag(r.reducedMotion, fallback.reducedMotion),
+    seenHowTo: flag(r.seenHowTo, fallback.seenHowTo),
+  };
+}
+
+function isTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 36000;
+}
+
+export function sanitizeBests(raw: unknown): BestTimes {
+  const bests: BestTimes = {};
+  if (!isRecord(raw)) return bests;
+  for (const id of TRACK_IDS) {
+    const entry = raw[id];
+    if (isRecord(entry) && isTime(entry.lap) && isTime(entry.race)) bests[id] = { lap: entry.lap, race: entry.race };
+  }
+  return bests;
+}
+
+/** Reads the save. Anything missing, damaged or from another version falls back to fresh defaults. */
+export function loadSave(storage: StorageLike | null, random: () => number = Math.random, reducedMotion = false): SaveData {
+  const defaults = defaultSettings(random, reducedMotion);
+  let parsed: unknown = null;
+  try {
+    const text = storage?.getItem(STORAGE_KEY) ?? null;
+    if (text !== null) parsed = JSON.parse(text);
+  } catch {
+    parsed = null; // storage refused, or the text is not JSON
+  }
+  if (!isRecord(parsed) || parsed.v !== SAVE_VERSION) return { settings: defaults, bests: {} };
+  return { settings: sanitizeSettings(parsed.settings, defaults), bests: sanitizeBests(parsed.bests) };
+}
+
+/** Writes the save. Returns false when the device would not keep it. */
+export function storeSave(storage: StorageLike | null, data: SaveData): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify({ v: SAVE_VERSION, settings: data.settings, bests: data.bests }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface BestsUpdate {
+  bests: BestTimes;
+  newBestLap: boolean;
+  newBestRace: boolean;
+}
+
+/** Folds one finished race into the best times. A first time on a track counts as a new best. */
+export function recordBests(bests: BestTimes, trackId: TrackId, race: { finished: boolean; time: number; bestLap: number }): BestsUpdate {
+  if (!race.finished || !isTime(race.time) || !isTime(race.bestLap)) return { bests, newBestLap: false, newBestRace: false };
+  const old = bests[trackId];
+  const newBestLap = !old || race.bestLap < old.lap;
+  const newBestRace = !old || race.time < old.race;
+  if (!newBestLap && !newBestRace) return { bests, newBestLap, newBestRace };
+  const entry = { lap: newBestLap ? race.bestLap : old!.lap, race: newBestRace ? race.time : old!.race };
+  return { bests: { ...bests, [trackId]: entry }, newBestLap, newBestRace };
+}

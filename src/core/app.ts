@@ -92,6 +92,8 @@ export interface AppActions {
   quitRace(): void;
   /** Share or copy the room link. Resolves with what happened, for the toast. */
   share(): Promise<'shared' | 'copied' | 'failed'>;
+  /** Copies a plain-text diagnostics block (frame rate, quality, connection, browser). True when copied. */
+  copyDiagnostics(): Promise<boolean>;
   dismissToast(): void;
 }
 

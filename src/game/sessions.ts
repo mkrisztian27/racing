@@ -1,0 +1,254 @@
+/**
+ * Everything between the shell and a NetSession: opening solo, host and guest sessions, and the
+ * session handlers that drive the screen flow and the race lifecycle (design §5.1). Solo, host
+ * and guest share this one code path; only how the session is made differs.
+ */
+import type { AppState } from '@/core/app';
+import { TransportError, type LobbyState, type NetSession, type NetStatus, type RaceSettings } from '@/core/net';
+import type { RaceResult, RaceSetup } from '@/core/sim';
+import type { TrackRuntime } from '@/core/track';
+import type { KartControl } from '@/core/types';
+import { createWorld } from '@/sim/world';
+import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
+import { RaceRunner } from './race';
+import { createRoomAuthority } from './room';
+import { recordBests } from './settings';
+import { failed, type Shell } from './shell';
+
+export interface Sessions {
+  /** A room of one, on the setup screen or already loading its race. */
+  startSolo(settings: Partial<RaceSettings>, screen: 'setup' | 'loading'): NetSession;
+  /** Opens a room as host. `my` is the attempt number; a stale attempt is dropped when it lands. */
+  openRoom(my: number): Promise<void>;
+  connectToRoom(my: number, code: string): Promise<void>;
+  /** Leaves whatever is going on (also a connection attempt) and shows the home screen. */
+  leaveAll(): void;
+  /** Out of the race: back to the setup screen in solo, out of the room otherwise. */
+  leaveRace(): void;
+}
+
+function sameStatus(a: NetStatus, b: NetStatus): boolean {
+  return a.state === b.state && a.error === b.error && a.hostSilent === b.hostSilent && a.rttMs === b.rttMs;
+}
+
+export function createSessions(shell: Shell): Sessions {
+  const { deps, flags, store } = shell;
+
+  function adopt(s: NetSession, patch: Partial<AppState>): void {
+    shell.session = s;
+    // A handler of a session that has been replaced must do nothing.
+    const mine = <A extends unknown[]>(fn: (s: NetSession, ...args: A) => void) => {
+      return (...args: A): void => {
+        if (shell.session === s) fn(s, ...args);
+      };
+    };
+    s.handlers = {
+      room: mine(onRoom),
+      raceInit: mine(onRaceInit),
+      raceGo: mine(onRaceGo),
+      raceEnd: mine(onRaceEnd),
+      status: mine(onStatus),
+      closed: mine(onClosed),
+    };
+    store.update({
+      mode: s.role,
+      room: s.room,
+      myPlayerId: s.myPlayerId,
+      canControl: s.role !== 'guest',
+      net: { ...s.status },
+      shareUrl: s.role === 'host' ? shareLink(deps.baseUrl, s.room.roomCode) : null,
+      results: null,
+      loadingText: null,
+      ...patch,
+    });
+  }
+
+  function onRoom(s: NetSession, room: LobbyState): void {
+    const state = store.get();
+    const before = state.room ? state.room.players.length : room.players.length;
+    store.update({ room, screen: screenForRoom(room.phase, s.role, state.screen, shell.race !== null) });
+    if (room.players.length > before) shell.sound('join');
+    else if (room.players.length < before) shell.sound('leave');
+  }
+
+  function onRaceInit(s: NetSession, setup: RaceSetup, myKart: number, controls: KartControl[]): void {
+    shell.dropRace();
+    let runner: RaceRunner;
+    let track: TrackRuntime;
+    try {
+      track = shell.trackFor(setup.trackId);
+      const world = createWorld(setup, track);
+      controls.forEach((control, kart) => world.setControl(kart, control));
+      const kart = world.karts[myKart] ? myKart : -1;
+      runner = new RaceRunner(world, track, setup, kart, {
+        session: s,
+        renderer: deps.renderer,
+        audio: deps.audio,
+        input: deps.input,
+        ui: () => shell.ui,
+        skipIntro: flags.skipIntro,
+      });
+      // A best time must be the player's own, over the track's real distance.
+      runner.recordable = kart >= 0 && controls[kart] === 'local' && setup.laps === track.def.laps;
+    } catch (error) {
+      shell.reportProblem(`could not build the race: ${String(error)}`);
+      shell.toast('That race could not be loaded.');
+      return;
+    }
+    shell.race = runner;
+    shell.playMusic(setup.trackId);
+    store.update({ screen: 'loading', loadingText: track.def.name, results: null });
+    if (shell.race !== runner) return; // a listener left the room
+    runner.attach();
+    deps.renderer.loadRace(track, runner.world, runner.myKart).then(
+      () => {
+        if (shell.race !== runner) return;
+        runner.loaded = true;
+        if (runner.goAt !== null) enterRace();
+        else if (s.role !== 'solo') store.update({ loadingText: 'Waiting for the other racers…' });
+        s.raceLoaded(setup.raceId);
+      },
+      (error: unknown) => {
+        if (shell.race !== runner) return;
+        shell.reportProblem(`could not draw the track: ${String(error)}`);
+        leaveRace();
+        shell.toast('That race could not be loaded.');
+      },
+    );
+  }
+
+  function enterRace(): void {
+    store.update({ screen: 'race', loadingText: null });
+  }
+
+  function onRaceGo(_s: NetSession, goAtHostMs: number): void {
+    const runner = shell.race;
+    if (!runner) return;
+    runner.goAt = goAtHostMs;
+    if (runner.loaded) enterRace();
+  }
+
+  function onRaceEnd(_s: NetSession, results: RaceResult[], room: LobbyState): void {
+    const runner = shell.race;
+    const state = store.get();
+    if (!runner) {
+      // Joined too late for this race: keep watching from the lobby.
+      store.update({ room });
+      return;
+    }
+    const mine = runner.myKart >= 0 ? results.find((r) => r.kart === runner.myKart) : undefined;
+    let bests = state.bests;
+    let newBestLap = false;
+    let newBestRace = false;
+    if (mine && runner.recordable) {
+      ({ bests, newBestLap, newBestRace } = recordBests(bests, runner.setup.trackId, mine));
+    }
+    runner.end();
+    store.update({
+      room,
+      bests,
+      screen: 'results',
+      overlay: state.overlay === 'pause' ? 'none' : state.overlay,
+      loadingText: null,
+      results: { trackId: runner.setup.trackId, results, cup: room.cup, me: mine ? mine.entrant : '', newBestLap, newBestRace },
+    });
+    if (bests !== state.bests) shell.persist();
+  }
+
+  function onStatus(_s: NetSession, status: NetStatus): void {
+    if (!sameStatus(status, store.get().net)) store.update({ net: { ...status } });
+  }
+
+  function onClosed(s: NetSession, reason: 'kicked' | 'host-left' | 'left' | 'error', message: string): void {
+    const state = store.get();
+    shell.session = null;
+    s.handlers = {};
+    shell.dropRace();
+    const text = closedMessage(reason, message);
+    if (s.role === 'guest' && reason === 'error' && state.joinCode) {
+      // Back to the join card: one tap gets the player back in with the same link.
+      shell.resetToHome({ screen: 'join', net: failed(text) });
+    } else {
+      shell.resetToHome();
+      if (text) shell.toast(text);
+    }
+    if (text) shell.sound('error');
+  }
+
+  function startSolo(settings: Partial<RaceSettings>, screen: 'setup' | 'loading'): NetSession {
+    const authority = createRoomAuthority('SOLO', settings, shell.roomOptions());
+    const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());
+    adopt(s, { screen, overlay: 'none' });
+    return s;
+  }
+
+  async function openRoom(my: number): Promise<void> {
+    let lastError: unknown = null;
+    // A fresh code can collide with a room that already exists ('closed'): try another.
+    for (let tries = 0; tries < 3; tries++) {
+      try {
+        const authority = createRoomAuthority(makeRoomCode(shell.random), shell.raceSettings, shell.roomOptions());
+        const transport = shell.net.createTransport(flags.transport);
+        const s = await shell.net.createHostSession(transport, authority, shell.profile(), shell.sessionOptions());
+        if (my !== shell.attempt) {
+          s.leave();
+          return;
+        }
+        shell.connecting = false;
+        adopt(s, { screen: 'lobby' });
+        shell.sound('join');
+        return;
+      } catch (error) {
+        if (my !== shell.attempt) return;
+        lastError = error;
+        if (!(error instanceof TransportError && error.kind === 'closed')) break;
+      }
+    }
+    shell.connecting = false;
+    const text = connectErrorMessage(lastError);
+    shell.resetToHome({ net: failed(text) });
+    shell.toast(text);
+    shell.sound('error');
+  }
+
+  async function connectToRoom(my: number, code: string): Promise<void> {
+    try {
+      const transport = shell.net.createTransport(flags.transport);
+      const s = await shell.net.createGuestSession(transport, code, shell.profile());
+      if (my !== shell.attempt) {
+        s.leave();
+        return;
+      }
+      shell.connecting = false;
+      adopt(s, { screen: screenForRoom(s.room.phase, 'guest', 'join', false) });
+      shell.sound('join');
+    } catch (error) {
+      if (my !== shell.attempt) return;
+      shell.connecting = false;
+      store.update({ screen: 'join', net: failed(connectErrorMessage(error)) });
+      shell.sound('error');
+    }
+  }
+
+  function leaveAll(): void {
+    shell.attempt++;
+    shell.connecting = false;
+    shell.dropSession();
+    shell.resetToHome();
+  }
+
+  function leaveRace(): void {
+    const s = shell.session;
+    if (!s) return;
+    if (s.role !== 'solo') {
+      leaveAll();
+      return;
+    }
+    // A solo room cannot rewind a race that has begun, so "back to setup" is a fresh room with the same settings.
+    const settings = s.room.settings;
+    shell.dropSession();
+    startSolo(settings, 'setup');
+  }
+
+  return { startSolo, openRoom, connectToRoom, leaveAll, leaveRace };
+}

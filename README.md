@@ -4,7 +4,7 @@ A sci-fi kart racer for the browser: eight hover-karts, three laps, drift boosts
 
 **Play:** https://mkrisztian27.github.io/racing/
 
-> **Work in progress.** The game is being built. For now the link shows a placeholder: a spinning neon knot. The full design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebula-dash-design.md).
+> **Work in progress.** The game is being built. The design is in [docs/superpowers/specs](docs/superpowers/specs/2027-01-01-nebula-dash-design.md).
 
 ## Run it on your own machine
 
@@ -21,12 +21,42 @@ npm run format     # format everything with Prettier
 
 ## Tests
 
-- **Unit tests:** `npm test` (or `npm run test:watch` while working).
-- **Browser test:** `npm run e2e` builds the site if needed, opens it in headless Chromium at laptop and phone sizes, and saves screenshots to `e2e/out/`. It needs Playwright, which is deliberately not one of the project's dependencies. Install it once on your own machine (and again after `npm ci`, which removes it):
+- **Unit tests:** `npm test` (or `npm run test:watch` while working). The simulation, the network sessions and the game shell (menus → race → results, with stand-in graphics and sound) all run in Node.
+- **Browser tests** build the site if needed, open it in headless Chromium and drive it through `window.__nd` (below). They need Playwright, which is deliberately not one of the project's dependencies. Install it once on your own machine (and again after `npm ci`, which removes it):
 
   ```sh
   npm i --no-save playwright && npx playwright install chromium
   ```
+
+  | Command                            | What it checks                                                                              |
+  | ---------------------------------- | ------------------------------------------------------------------------------------------- |
+  | `npm run e2e`                      | The home screen boots at laptop and phone sizes, draws, and finds all of its files.         |
+  | `node e2e/solo-race.cjs [track]`   | A whole one-lap solo race driven by the computer, drawing off: places, times, no errors.    |
+  | `node e2e/solo-keyboard.cjs`       | Menus, driving with the keyboard, pause, resume, a hidden page, restart, quit.              |
+  | `node e2e/solo-render.cjs [track]` | A race with drawing on at three screen sizes. Look at the pictures it saves in `e2e/out/`.  |
+  | `node e2e/solo-errors.cjs`         | An error, a rejected promise and lost graphics each put up the "Something went wrong" card. |
+  | `node e2e/solo-hidden-loop.cjs`    | The game loop keeps its rate from a worker timer while the page is hidden.                  |
+
+### Test and debug switches
+
+Add these to the page address; none of them is needed to play.
+
+| Switch                     | Effect                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `?solo=megacity`           | Straight into a solo race on that track (`megacity`, `orbital`, `alien`).     |
+| `laps=1` `cpu=3`           | Number of laps (1-9) and of computer drivers (0-7).                           |
+| `level=hard` `speed=hyper` | Computer drivers `easy / normal / hard`; speed class `cruise / race / hyper`. |
+| `autopilot=1`              | A computer driver drives your kart.                                           |
+| `seed=123`                 | Fixes the race's random numbers.                                              |
+| `skipintro=1`              | No flyover: the countdown starts at once.                                     |
+| `quality=low`              | Forces a graphics tier (`low / medium / high`), whatever the settings say.    |
+| `render=0`                 | Runs the game without drawing frames (fast tests on machines without a GPU).  |
+| `mute=1`                   | No sound.                                                                     |
+| `debug=1`                  | On-screen readout: frame rate, draw calls, triangles, quality, network state. |
+| `transport=local` `host=1` | Multiplayer between tabs of one browser; `host=1` opens a room at once.       |
+| `r=CODE`                   | What a share link carries: opens the join card for that room.                 |
+
+`window.__nd` is the hook the browser tests use: `phase` (the current screen), `state()` (the app state), `race()` (`null`, or race time, phase, your kart and every kart's lap, progress, rank and position), `fps`, `errors`, `diagnostics()` and `actions` (everything a button can do: `actions.openSolo()`, `actions.startRace()`, `actions.pause()` …).
 
 ## Publishing
 

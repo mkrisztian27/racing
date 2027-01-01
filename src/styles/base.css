@@ -83,3 +83,82 @@ textarea {
   overflow: hidden;
   pointer-events: none;
 }
+
+/*
+ * The game shell's own two pieces of DOM (src/game/browser/overlays.ts). They sit above the UI
+ * layer because they must work even when the UI is what broke.
+ */
+.nd-problem {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom))
+    max(16px, var(--safe-left));
+  background: rgba(4, 6, 16, 0.82);
+}
+
+.nd-problem-box {
+  max-width: 420px;
+  padding: 24px;
+  border: 2px solid #29e6ff;
+  border-radius: 18px;
+  background: #0d1230;
+  box-shadow: 0 0 32px rgba(41, 230, 255, 0.35);
+  text-align: center;
+}
+
+.nd-problem-box h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.nd-problem-box p {
+  margin: 0 0 18px;
+  font-size: 16px;
+  opacity: 0.9;
+}
+
+.nd-problem-box button {
+  min-width: 140px;
+  min-height: 48px;
+  margin: 4px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #29e6ff;
+  color: #04121c;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.nd-problem-box button.nd-quiet {
+  border: 2px solid rgba(232, 241, 255, 0.5);
+  background: transparent;
+  color: var(--text);
+}
+
+.nd-debug {
+  position: absolute;
+  top: calc(var(--safe-top) + 4px);
+  left: calc(var(--safe-left) + 4px);
+  z-index: 90;
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #9dffb0;
+  font:
+    11px/1.25 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  pointer-events: none;
+  white-space: pre;
+}

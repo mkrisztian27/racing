@@ -1,5 +1,6 @@
-// Smoke test: the built site boots in a laptop-sized window and on a phone, draws with WebGL 2, follows the
-// screen when the phone is turned, finds all of its files under a sub-path, and reports no errors.
+// Smoke test: the built site boots to its home screen in a laptop-sized window and on a phone, draws the
+// menu backdrop with WebGL 2, follows the screen when the phone is turned, finds all of its files under a
+// sub-path, and reports no errors.
 //
 // Usage: npm run e2e        Screenshots land in e2e/out/.
 
@@ -17,17 +18,22 @@ const MAX_PIXEL_RATIO = 2;
 function readScreen(maxPixelRatio) {
   const canvas = document.querySelector('#game');
   const ratio = Math.min(window.devicePixelRatio, maxPixelRatio);
+  const hook = window.__nd;
   return {
-    hook: window.__nd ? { ...window.__nd } : null,
+    hook: hook ? { phase: hook.phase, fps: hook.fps, webgl2: hook.webgl2, errors: [...hook.errors] } : null,
     title: document.title,
     view: `${window.innerWidth}x${window.innerHeight} at ${window.devicePixelRatio}x`,
     buffer: `${canvas.width}x${canvas.height}`,
-    // The canvas fills the window, and its drawing buffer follows at a pixel ratio of at most the cap.
+    // The canvas fills the window. Its drawing buffer follows, at a pixel ratio of at most the cap; the
+    // renderer may draw at a lower resolution than that to keep the frame rate up, but never at none.
     fits:
       canvas.clientWidth === window.innerWidth &&
       canvas.clientHeight === window.innerHeight &&
-      canvas.width === Math.floor(canvas.clientWidth * ratio) &&
-      canvas.height === Math.floor(canvas.clientHeight * ratio),
+      canvas.width > 0 &&
+      canvas.height > 0 &&
+      canvas.width <= Math.ceil(canvas.clientWidth * ratio) &&
+      canvas.height <= Math.ceil(canvas.clientHeight * ratio) &&
+      Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < 0.05,
   };
 }
 
@@ -47,7 +53,8 @@ async function checkScreen(page, name) {
     `${name}: a drawing buffer of ${screen.buffer} does not fit a screen of ${screen.view}`,
   );
   assert.equal(screen.hook.webgl2, true, `${name}: window.__nd.webgl2 should be true`);
-  assert.equal(typeof screen.hook.phase, 'string', `${name}: window.__nd.phase should be a string`);
+  assert.equal(screen.hook.phase, 'home', `${name}: the game should open on the home screen`);
+  assert.deepEqual(screen.hook.errors, [], `${name}: window.__nd.errors`);
   assert.equal(screen.title, 'Nebula Dash', `${name}: page title`);
 
   await page.screenshot({ path: path.join(OUT_DIR, `${name}.png`) });
