@@ -21,8 +21,8 @@ void main() {
   #include <fog_vertex>
 }`;
 
-// aRoad = (d: metres right of the centre line, s: metres along, half-width, unused)
-// aSurf = (rough, low gravity, launch, unused), each 0 or 1
+// aRoad = (d: metres right of the centre line, s: metres along, half-width, left edge line 0/1)
+// aSurf = (rough, low gravity, launch, right edge line), each 0 or 1
 const ROAD_FRAGMENT = /* glsl */ `
 uniform vec3 uRoad;
 uniform vec3 uRoadAlt;
@@ -70,7 +70,7 @@ void main() {
 
   // glowing edge lines just inside the road edge, in the colour of that side's neon
   float edge = band(hw - 0.6, hw - 0.22, ad, wd);
-  col = mix(col, d < 0.0 ? uGlowL : uGlowR, edge * 0.95);
+  col = mix(col, d < 0.0 ? uGlowL : uGlowR, edge * 0.95 * (d < 0.0 ? vRoad.w : vSurf.w));
 
   float dash = band(0.0, 3.2, mod(s, 8.0), ws);
   col = mix(col, uLine, (1.0 - smoothstep(0.13 - wd, 0.13 + wd, ad)) * dash * detail * 0.85);
@@ -83,7 +83,7 @@ void main() {
   // low gravity: slow waves of light travelling up the road
   float wave = 0.5 + 0.5 * sin(s * 0.8 - uTime * 3.5);
   float cells = 0.5 + 0.5 * sin(d * 2.4) * sin(s * 2.4 + uTime * 1.5);
-  col += vSurf.y * (1.0 - onShoulder) * mix(uGlowL, uGlowR, 0.5 + 0.5 * sin(s * 0.21)) * (0.05 + 0.20 * wave * wave + 0.08 * cells * detail);
+  col += vSurf.y * (1.0 - onShoulder) * mix(uGlowL, uLine, 0.25 + 0.2 * sin(s * 0.21)) * (0.05 + 0.20 * wave * wave + 0.08 * cells * detail);
 
   // launch ramp: bright arrows streaming forward across the whole road
   float arrows = step(0.5, fract((s + ad * 0.5) / 3.0 - uTime * 1.6));

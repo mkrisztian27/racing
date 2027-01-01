@@ -58,3 +58,19 @@ describe('quality', () => {
     expect(g.quality).toBe('medium');
   });
 });
+
+describe('neon colours', () => {
+  it('never go far over the luma where the bloom starts, whatever the hue', async () => {
+    const { NEON_LUMA, PALETTES, luma, neon, linear } = await import('./palette');
+    for (const pal of Object.values(PALETTES)) {
+      for (const hex of [pal.glowL, pal.glowR]) {
+        const c = neon(hex);
+        expect(luma(c)).toBeLessThanOrEqual(NEON_LUMA + 1e-9);
+        // and stays the same hue, at least as bright as the plain colour
+        const plain = linear(hex);
+        expect(c[0] / Math.max(c[1], 1e-6)).toBeCloseTo(plain[0] / Math.max(plain[1], 1e-6), 6);
+        expect(c[1]).toBeGreaterThanOrEqual(plain[1] - 1e-9);
+      }
+    }
+  });
+});

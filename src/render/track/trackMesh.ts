@@ -17,7 +17,7 @@ export interface TrackVisual {
   dispose(): void;
 }
 
-function toGeometry(data: MeshData, kind: 'road' | 'lit' | 'flat'): BufferGeometry {
+export function toGeometry(data: MeshData, kind: 'road' | 'lit' | 'flat'): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(data.positions, 3));
   if (kind === 'road') {

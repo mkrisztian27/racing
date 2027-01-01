@@ -15,6 +15,11 @@
  *   menu=1                              show the menu pad instead of a race
  *   reduced=1                           reduced motion
  *   hud=0                               hide the readout
+ *   rail=1                              the followed kart ignores its driver and glides along the
+ *                                       centre line at 27 m/s (v=), so a picture of "the road at
+ *                                       s" does not depend on how well anyone drives; with it,
+ *                                       s= is where it stands, d= its lateral offset, ribbon= the
+ *                                       ribbon index (1 = the shortcut)
  *
  * Freezing is done in simulation time, not wall time: the last second before the freeze is
  * rendered tick by tick so the camera settles the same way whatever the viewport or frame rate.
@@ -25,7 +30,9 @@ import type { TrackDef } from '@/core/track';
 import { PILOT_IDS, type Quality, type ThemeId } from '@/core/types';
 import type { CameraMode, RenderStats } from '@/core/view';
 import { createRenderer } from '@/render';
-import { rendererMemory, type RendererMemory } from '@/render/core/renderer';
+import { Vector3 } from 'three';
+import { makeFrame } from '@/core/track';
+import { rendererMemory, rendererView, type RendererMemory } from '@/render/core/renderer';
 import { buildTrack } from '@/sim/track/build';
 import { createWorld, type World } from '@/sim/world';
 import { TRACK_DEFS } from '@/tracks';
@@ -59,9 +66,26 @@ interface Preview {
   setCamera(mode: CameraMode): void;
   /** Loads and disposes a race `n` times, ending on the empty menu; resolves to the GPU object counts before and after. */
   cycle(n: number): Promise<{ before: RendererMemory | null; after: RendererMemory | null }>;
+  /** What a script needs to know about the layout to choose its pictures. */
+  layout(): { length: number; startS: number; ribbons: { id: string; length: number }[]; tags: Record<string, { ribbon: number; s: number }>; min: number[]; max: number[] };
+  /** Rail mode: stands the followed kart at s as if it had driven there, lets the camera settle, freezes. */
+  railTo(s: number, d?: number, ribbon?: number): void;
+  /**
+   * Holds the camera at a fixed place: `back`/`height`/`side` metres from the centre line at s,
+   * looking at the centre line at `lookS`; or world coordinates. null gives the camera back.
+   */
+  photo(shot: PhotoShot | null): void;
+  /** Restarts the intro flyover and plays it to `seconds` (of 6), then freezes there. */
+  intro(seconds: number): void;
+  /** Where the camera is relative to the track: its own track coordinates and how its up compares with the road's. */
+  cameraInfo(): { ribbon: number; s: number; d: number; h: number; halfWidth: number; upDot: number } | null;
   loseContext(): void;
   restoreContext(): void;
 }
+
+type PhotoShot =
+  | { s: number; ribbon?: number; back?: number; height?: number; side?: number; lookS?: number }
+  | { pos: [number, number, number]; look: [number, number, number]; up?: [number, number, number] };
 
 declare global {
   interface Window {
@@ -90,10 +114,60 @@ let paused = false;
 let showingRace = false;
 let loseExtension: WEBGL_lose_context | null = null;
 
+const rail = { on: params.get('rail') === '1', s: num('s') ?? track.startS, d: num('d') ?? 0, ribbon: Math.round(num('ribbon') ?? 0), speed: num('v') ?? 27 };
+const railFrame = makeFrame();
+
+/** Overwrites the followed kart with "driving down the ribbon at rail.s": pose, velocity and track position. */
+function applyRail(): void {
+  const k = world.karts[localKart]!;
+  const rb = track.ribbons[rail.ribbon] ?? track.main;
+  const s = rb.closed ? ((rail.s % rb.length) + rb.length) % rb.length : Math.min(rb.length, Math.max(0, rail.s));
+  const f = track.frameAt(rb.index, s, railFrame);
+  k.prevPos = { ...k.pos };
+  k.prevFwd = { ...k.fwd };
+  k.prevUp = { ...k.up };
+  k.pos = { x: f.p.x + f.r.x * rail.d, y: f.p.y + f.r.y * rail.d, z: f.p.z + f.r.z * rail.d };
+  k.fwd = { ...f.t };
+  k.up = { ...f.n };
+  k.vel = { x: f.t.x * rail.speed, y: f.t.y * rail.speed, z: f.t.z * rail.speed };
+  k.speed = rail.speed;
+  k.at = { ribbon: rb.index, s, d: rail.d, h: 0 };
+  k.grounded = true;
+  k.respawnT = 0;
+  k.spinT = 0;
+  k.invulnT = 0;
+}
+
 function step(): void {
   world.step();
   renderer.handleEvents(world.drainEvents());
   world.drainNetEvents();
+  if (rail.on) {
+    rail.s += rail.speed * DT;
+    applyRail();
+  }
+}
+
+/** Plays `seconds` of simulation in a few large frames, so the camera settles without drawing every tick. */
+function settle(seconds: number): void {
+  const frames = 6;
+  const ticks = Math.round((seconds * 60) / frames);
+  for (let i = 0; i < frames; i++) {
+    for (let t = 0; t < ticks; t++) step();
+    renderer.render(1, ticks * DT);
+  }
+  paused = true;
+}
+
+function railTo(s: number, d = 0, ribbon = 0): void {
+  rail.on = true;
+  rail.d = d;
+  rail.ribbon = ribbon;
+  rail.s = s - rail.speed * 1.0;
+  applyRail();
+  applyRail();
+  rendererView(renderer)?.rig?.cut();
+  settle(1);
 }
 
 /** Runs the simulation ahead without drawing, then draws the last second tick by tick. */
@@ -116,7 +190,9 @@ async function start(): Promise<void> {
     renderer.setCamera(cameraMode);
     const t = num('t');
     const s = num('s');
-    if (s !== null) {
+    if (rail.on) {
+      railTo(rail.s, rail.d, rail.ribbon);
+    } else if (s !== null) {
       // one second early, because runTo() plays one more second while drawing
       const speed = 27;
       const target = ((s - speed) % track.length + track.length) % track.length;
@@ -174,6 +250,59 @@ window.__rp = {
     return { time: world.time, s: k.at.s, ribbon: k.at.ribbon, surface: track.ribbons[k.at.ribbon]!.surface[sample]!, paused, triangles: renderer.stats().triangles };
   },
   setCamera: (mode) => renderer.setCamera(mode),
+  layout() {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (const rb of track.ribbons) {
+      for (let i = 0; i < rb.n * 3; i++) {
+        min[i % 3] = Math.min(min[i % 3]!, rb.pos[i]!);
+        max[i % 3] = Math.max(max[i % 3]!, rb.pos[i]!);
+      }
+    }
+    return { length: track.length, startS: track.startS, ribbons: track.ribbons.map((rb) => ({ id: rb.id, length: rb.length })), tags: Object.fromEntries(track.tags), min, max };
+  },
+  railTo,
+  photo(shot) {
+    const rig = rendererView(renderer)?.rig;
+    if (!rig) return;
+    if (!shot) {
+      rig.photo = null;
+    } else if ('pos' in shot) {
+      rig.photo = { pos: new Vector3(...shot.pos), look: new Vector3(...shot.look), up: new Vector3(...(shot.up ?? [0, 1, 0])) };
+    } else {
+      const ribbon = shot.ribbon ?? 0;
+      const f = track.frameAt(ribbon, shot.s, makeFrame());
+      const at = (d: number, h: number, a: number): Vector3 => new Vector3(f.p.x + f.r.x * d + f.n.x * h + f.t.x * a, f.p.y + f.r.y * d + f.n.y * h + f.t.y * a, f.p.z + f.r.z * d + f.n.z * h + f.t.z * a);
+      const pos = at(shot.side ?? 0, shot.height ?? 30, -(shot.back ?? 40));
+      const up = new Vector3(f.n.x, f.n.y, f.n.z);
+      const g = track.frameAt(ribbon, shot.lookS ?? shot.s, makeFrame());
+      rig.photo = { pos, look: new Vector3(g.p.x, g.p.y, g.p.z), up };
+    }
+    renderer.render(1, 0);
+  },
+  intro(seconds) {
+    const rig = rendererView(renderer)?.rig;
+    if (!rig) return;
+    rig.photo = null;
+    rig.reset();
+    renderer.setCamera('chase');
+    renderer.setCamera('intro');
+    for (let t = 0; t < seconds - 1e-6; t += 0.1) renderer.render(1, 0.1);
+    paused = true;
+  },
+  cameraInfo() {
+    const view = rendererView(renderer);
+    if (!view) return null;
+    const k = world.karts[localKart]!;
+    const c = view.camera.position;
+    // the flyover is half a lap from the kart: search the whole track unless the camera is chasing
+    const chasing = view.rig?.mode === 'chase' || view.rig?.mode === 'lookBack';
+    const blank = { ribbon: 0, s: 0, d: 0, h: 0 };
+    const at = chasing ? track.locate(k.at.ribbon, k.at.s, { x: c.x, y: c.y, z: c.z }, blank, 12) : track.locateGlobal({ x: c.x, y: c.y, z: c.z }, blank);
+    const f = track.frameAt(at.ribbon, at.s, makeFrame());
+    const up = new Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion);
+    return { ribbon: at.ribbon, s: at.s, d: at.d, h: at.h, halfWidth: f.halfWidth, upDot: up.x * f.n.x + up.y * f.n.y + up.z * f.n.z };
+  },
   async cycle(n) {
     showingRace = false;
     renderer.showMenu([]);

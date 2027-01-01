@@ -8,6 +8,7 @@ import type { TrackRuntime } from '@/core/track';
 import type { PilotId } from '@/core/types';
 import type { CameraMode, GameRenderer, RendererOptions, RenderStats } from '@/core/view';
 import { BASE_FOV } from '../camera/fov';
+import type { CameraRig } from '../camera/rig';
 import { createBloom, type Bloom } from './bloom';
 import { createMenuScene } from './menuScene';
 import { QualityGovernor, pixelRatioFor } from './quality';
@@ -134,6 +135,10 @@ export class NebulaRenderer implements GameRenderer {
     return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
   }
 
+  view(): { camera: PerspectiveCamera; rig: CameraRig | null } {
+    return { camera: this.camera, rig: this.content?.rig ?? null };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -203,6 +208,11 @@ export function createNebulaRenderer(canvas: HTMLCanvasElement, options: Rendere
     console.warn('WebGL is not available; the game will run without 3D graphics.', error);
     return new NullRenderer();
   }
+}
+
+/** Debug / test helper: the live camera and the race camera rig (null outside a race or for the fallback). */
+export function rendererView(renderer: GameRenderer): { camera: PerspectiveCamera; rig: CameraRig | null } | null {
+  return renderer instanceof NebulaRenderer ? renderer.view() : null;
 }
 
 /** Debug / test helper: GPU object counts of a renderer made by createRenderer (null for the fallback). */
