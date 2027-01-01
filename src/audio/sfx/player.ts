@@ -10,6 +10,8 @@ import { SFX, type SfxDef, type SfxName } from './recipes';
 const AUDIBLE = 0.03;
 /** From this loudness on a sound is the local kart's own (others never exceed OTHER_GAIN). */
 const LOCAL_GAIN = 0.9;
+/** So many effects may always sound before one of the player's own is dropped, whatever the budget says. */
+const OWN_EFFECTS = 4;
 /** Time constant of the music coming back after an effect. */
 const DUCK_RECOVER = 0.12;
 /** How many plays the test log remembers. */
@@ -60,7 +62,10 @@ export class SfxPlayer {
     }
     // An important sound is only guaranteed its slot when it is the player's own.
     const must = def.priority === true && gain >= LOCAL_GAIN;
-    const slot = this.kit.begin(def.gain * gain, pan, def.verb ?? 0, must, this.budget ? this.budget() : MAX_SFX);
+    const budget = this.budget ? this.budget() : MAX_SFX;
+    // In a crowd the rivals' noises must not swallow the player's own boost.
+    const limit = gain >= LOCAL_GAIN ? Math.max(OWN_EFFECTS, budget) : budget;
+    const slot = this.kit.begin(def.gain * gain, pan, def.verb ?? 0, must, limit);
     if (!slot) return;
     def.make(this.kit, slot, a);
     // Only for the player's own sounds: a rival's pickup across the track is no reason to dip the score.

@@ -10,6 +10,8 @@ import { MusicSynth } from './synth';
 
 /** How far ahead of the audio clock notes are scheduled. Covers a slow frame or a late timer. */
 const LOOK_AHEAD = 0.3;
+/** Later than this (a stalled page) the score carries on from now: late notes would all sound at once. */
+const MAX_LATE = 0.08;
 /**
  * The final lap does not cut in: the score stops, a riser and a drum roll wind up for this long,
  * and the new arrangement lands on its impact. Matches the pickup of the final-lap fanfare.
@@ -100,8 +102,7 @@ export class MusicPlayer {
   /** Schedules everything due before `until` (default: the look-ahead window). */
   pump(until = this.mixer.ctx.currentTime + LOOK_AHEAD): void {
     const now = this.mixer.ctx.currentTime;
-    // After a long stall (a suspended tab) carry on from now instead of replaying the gap.
-    if (this.nextTime < now - 0.25) this.nextTime = now + 0.02;
+    if (this.nextTime < now - MAX_LATE) this.nextTime = now + 0.02;
     const stepDur = stepSeconds(this.song, this.finalLap);
     while (this.nextTime < until) {
       while (this.cursor < this.events.length && (this.events[this.cursor] as NoteEvent).step <= this.step) {

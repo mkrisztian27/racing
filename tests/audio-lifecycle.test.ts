@@ -259,6 +259,20 @@ describe('effects in the mix', () => {
     expect(MAX_SFX).toBeLessThanOrEqual(8);
   });
 
+  it("lets the player's own boost through when the rivals have used up the budget", () => {
+    const ctx = new FakeContext();
+    const sfx = new SfxPlayer(createMixer(asContext(ctx)));
+    sfx.budget = () => 3;
+    for (let i = 0; i < 6; i++) sfx.play('explode', 0.5);
+    expect(sfx.kit.active()).toBe(3);
+    sfx.play('boost', 0.5);
+    expect(sfx.history().filter(([name]) => name === 'boost')).toHaveLength(0);
+    sfx.play('boost', 1);
+    expect(sfx.history().filter(([name]) => name === 'boost')).toHaveLength(1);
+    for (let i = 0; i < 9; i++) sfx.play('boost', 1);
+    expect(sfx.kit.active()).toBe(4);
+  });
+
   it('gives every recipe sane mixing data', () => {
     for (const name of SFX_NAMES) {
       const def = SFX[name];
@@ -322,6 +336,25 @@ describe('the score on the clock', () => {
   });
 });
 
+describe('a page that stalls', () => {
+  it('carries on with the score instead of playing the missed notes at once', () => {
+    for (const stall of [0.4, 0.5, 0.6, 3]) {
+      const ctx = new FakeContext();
+      const player = new MusicPlayer(createMixer(asContext(ctx)), songFor(CITY), 0.05, INTRO_BARS);
+      ctx.advance(3, () => player.pump());
+      const late: number[] = [];
+      const play = player.synth.play.bind(player.synth);
+      player.synth.play = (ev, time, stepDur) => {
+        if (time < ctx.currentTime - 0.08) late.push(time);
+        play(ev, time, stepDur);
+      };
+      ctx.currentTime += stall;
+      player.pump();
+      expect(late, `stall ${stall}`).toEqual([]);
+    }
+  });
+});
+
 describe('engine lifecycle', () => {
   let engine: WebAudioEngine;
   let ctx: FakeContext;
@@ -382,6 +415,77 @@ describe('engine lifecycle', () => {
     expect(ctx.state).toBe('running');
   });
 
+  it('restarts a context that says "running" while its clock stands still, and leaves a healthy one alone', async () => {
+    unlock();
+    engine.playMusic('menu');
+    let suspends = 0;
+    const suspend = ctx.suspend.bind(ctx);
+    ctx.suspend = () => {
+      suspends++;
+      return suspend();
+    };
+    for (let i = 0; i < 40; i++) {
+      ctx.advance(0.06);
+      vi.advanceTimersByTime(60);
+    }
+    engine.unlock();
+    expect(suspends).toBe(0);
+    // The clock stops without a word.
+    vi.advanceTimersByTime(3000);
+    const resumes = ctx.resumes;
+    engine.unlock();
+    await Promise.resolve();
+    expect(suspends).toBe(1);
+    expect(ctx.resumes).toBeGreaterThan(resumes);
+    expect(ctx.state).toBe('running');
+    // Not on every tap.
+    engine.unlock();
+    expect(suspends).toBe(1);
+  });
+
+  it('goes quiet again when the phone restarts the sound behind a hidden page', () => {
+    unlock();
+    ctx.refuseResume = true;
+    ctx.setState('interrupted');
+    engine.suspend();
+    ctx.setState('running');
+    expect(ctx.state).toBe('suspended');
+    ctx.refuseResume = false;
+    engine.resume();
+    expect(ctx.state).toBe('running');
+  });
+
+  it('moves the race sounds a few dozen times a second at most, and always lands on the last value', () => {
+    unlock();
+    engine.playMusic(null);
+    const w = world('racing', 10);
+    const pitch = ctx.sources.find((s) => s.kind === 'oscillator')?.params.frequency as FakeParam;
+    const before = pitch.events.length;
+    for (let i = 0; i < 120; i++) {
+      (w.karts[0] as { speed: number }).speed = 5 + i * 0.2;
+      ctx.currentTime += 1 / 60;
+      frame(w);
+    }
+    expect(pitch.events.length - before).toBeLessThanOrEqual(62);
+    expect(pitch.events.length - before).toBeGreaterThan(30);
+    for (let i = 0; i < 200; i++) {
+      ctx.currentTime += 1 / 60;
+      frame(w);
+    }
+    // Leaving the race is a single call, right after a frame: the engine must not drone on.
+    const engineOut = engine.debug.voices();
+    expect(engineOut).toBeGreaterThan(0);
+    (w.karts[0] as { speed: number }).speed = 1;
+    frame(w);
+    frame(null);
+    expect(engine.debug.voices()).toBe(0);
+    ctx.currentTime += 1;
+    frame(w);
+    const settled = pitch.events.length;
+    for (let i = 0; i < 10; i++) frame(w);
+    expect(pitch.events.length).toBe(settled);
+  });
+
   it('stays suspended while the page is hidden, whatever is tapped, and resumes when shown', () => {
     unlock();
     engine.suspend();
@@ -396,6 +500,62 @@ describe('engine lifecycle', () => {
     expect(ctx.created).toBe(created);
     engine.resume();
     expect(ctx.state).toBe('running');
+  });
+
+  it('loops a silent track on an iPhone without audioSession, so the silent switch does not mute the game', () => {
+    const made: { tag: string; paused: boolean; loop: boolean; src: string; plays: number }[] = [];
+    const createElement = (tag: string) => {
+      const el = {
+        tag,
+        paused: true,
+        loop: false,
+        src: '',
+        plays: 0,
+        setAttribute() {},
+        play() {
+          el.plays++;
+          // The first try is refused, as it is outside a gesture.
+          if (el.plays === 1) return Promise.reject(new Error('NotAllowedError'));
+          el.paused = false;
+          return Promise.resolve();
+        },
+        pause() {
+          el.paused = true;
+        },
+      };
+      made.push(el);
+      return el;
+    };
+    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener() {}, createElement });
+    const phone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_1 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 };
+    // With audioSession, or on any other device, no element is ever made.
+    unlock();
+    for (const other of [{ ...phone, audioSession: session }, { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l', maxTouchPoints: 5 }, { userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 0 }]) {
+      vi.stubGlobal('navigator', other);
+      createWebAudioEngine(FakeContext as unknown as typeof AudioContext).unlock();
+    }
+    expect(made).toHaveLength(0);
+
+    vi.stubGlobal('navigator', phone);
+    const old = createWebAudioEngine(FakeContext as unknown as typeof AudioContext);
+    old.unlock();
+    old.unlock();
+    old.unlock();
+    expect(made).toHaveLength(1);
+    const el = made[0] as (typeof made)[number];
+    expect(el).toMatchObject({ tag: 'audio', loop: true, paused: false, plays: 2 });
+    const wav = Uint8Array.from(atob(el.src.split(',')[1] as string), (c) => c.charCodeAt(0));
+    const view = new DataView(wav.buffer);
+    expect(String.fromCharCode(...wav.subarray(0, 4), ...wav.subarray(8, 12))).toBe('RIFFWAVE');
+    expect(view.getUint32(4, true)).toBe(wav.length - 8);
+    expect(view.getUint32(40, true)).toBe(wav.length - 44);
+    expect(wav.subarray(44).every((v) => v === 128)).toBe(true);
+    // Nothing keeps playing behind a hidden page, not even on a tap; it returns with the page.
+    old.suspend();
+    old.unlock();
+    expect(el.paused).toBe(true);
+    old.resume();
+    expect(el.paused).toBe(false);
   });
 
   it('applies volumes and mute at once', () => {

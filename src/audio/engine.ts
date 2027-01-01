@@ -7,6 +7,7 @@ import { clamp } from '@/core/math';
 import type { IWorld, SimEvent } from '@/core/sim';
 import type { MusicDef } from '@/core/track';
 import type { AudioEngine, UiSound } from '@/core/view';
+import { createSilentTrack, isLightDevice, type SilentTrack } from './device';
 import { RaceLoops } from './loops';
 import { createMixer, type Mixer } from './mixer';
 import { MusicPlayer } from './music/player';
@@ -32,6 +33,8 @@ const UI_SOUNDS: Record<UiSound, SfxName> = {
 /** Seconds for one piece of music to give way to the next. */
 const CROSS_FADE = 1.2;
 const PUMP_MS = 60;
+/** A context that calls itself running while its clock has stood still this long (ms) is stuck. */
+const STUCK_MS = 1000;
 /** Intensity comes from the lap; the final lap has its own switch. */
 const MAX_LAP_INTENSITY = 2;
 /** Things sounding at once, over everything: what a phone mixes without dropping frames. */
@@ -77,6 +80,11 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   /** The game asked for silence (page hidden): do not resume on our own. */
   let hidden = false;
   let warned = false;
+  /** Only on iPhones too old for navigator.audioSession; made at the first gesture. */
+  let silentTrack: SilentTrack | null | undefined;
+  /** Where the audio clock was last seen, and when it last moved (wall clock, ms). */
+  let clock = -1;
+  let clockMovedAt = 0;
 
   function report(what: string, error: unknown): void {
     if (warned) return;
@@ -128,6 +136,20 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     void ctx.resume().catch(() => {});
   }
 
+  function watchClock(): void {
+    if (!ctx || ctx.currentTime === clock) return;
+    clock = ctx.currentTime;
+    clockMovedAt = Date.now();
+  }
+
+  /** iOS can come back from a call "running" but silent: only a suspend and a resume restart it. */
+  function unstick(): void {
+    watchClock();
+    if (!ctx || hidden || !running() || Date.now() - clockMovedAt < STUCK_MS) return;
+    clockMovedAt = Date.now();
+    void ctx.suspend().then(wake, () => {});
+  }
+
   function startMusic(): void {
     if (!ctx || !mixer) return;
     const key = musicKey(wanted);
@@ -149,8 +171,10 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
   function build(): void {
     if (ctx || broken) return;
     try {
-      ctx = new ContextClass({ latencyHint: 'interactive' });
-      mixer = createMixer(ctx);
+      const light = isLightDevice();
+      // The smallest buffer is the first thing to crackle on a busy phone; "balanced" is still quick.
+      ctx = new ContextClass({ latencyHint: light ? 'balanced' : 'interactive' });
+      mixer = createMixer(ctx, light);
       mixer.setVolumes(musicVolume, sfxVolume);
       sfx = new SfxPlayer(mixer);
       loops = new RaceLoops(mixer, sfx);
@@ -162,17 +186,23 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     }
     // After a phone call or a lock screen iOS leaves the context "interrupted", then "suspended".
     ctx.onstatechange = () => {
-      if (ctx && ctx.state !== 'running') wake();
-      else player?.pump();
+      if (!ctx) return;
+      clockMovedAt = Date.now();
+      if (ctx.state !== 'running') wake();
+      // The phone itself may restart the sound after a call, page hidden or not.
+      else if (hidden) void ctx.suspend().catch(() => {});
+      else guard('music', () => player?.pump());
     };
     // Keeps the score scheduled even when frames are slow; update() pumps it as well.
     setInterval(() => {
-      if (running()) guard('music', () => player?.pump());
+      if (!running()) return;
+      watchClock();
+      guard('music', () => player?.pump());
     }, PUMP_MS);
     startMusic();
   }
 
-  /** iOS 17+: without this the ring/silent switch mutes the whole game (mobile-web note 10). */
+  /** iOS 16.4+ (older: see createSilentTrack): without this the ring/silent switch mutes the whole game (mobile-web note 10). */
   function claimPlayback(): void {
     if (typeof navigator === 'undefined') return;
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -190,6 +220,9 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
       claimPlayback();
       build();
       wake();
+      unstick();
+      if (silentTrack === undefined) silentTrack = createSilentTrack();
+      if (!hidden) silentTrack?.play();
     });
   }
 
@@ -241,12 +274,16 @@ export function createWebAudioEngine(ContextClass: typeof AudioContext): WebAudi
     suspend() {
       hidden = true;
       guard('suspend', () => {
+        silentTrack?.pause();
         if (ctx && ctx.state === 'running') void ctx.suspend().catch(() => {});
       });
     },
     resume() {
       hidden = false;
-      guard('resume', wake);
+      guard('resume', () => {
+        wake();
+        silentTrack?.play();
+      });
     },
     debug: {
       get context() {

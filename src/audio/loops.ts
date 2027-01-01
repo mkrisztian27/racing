@@ -38,10 +38,17 @@ export function warningInterval(distance: number): number {
   return clamp(distance / 90, 0.11, 0.55);
 }
 
-/** Moves an AudioParam only when the wanted value has really changed, to keep its timeline short. */
+/** Seconds between two changes of one parameter: a new one every frame is work no ear can tell. */
+const MIN_STEP = 0.03;
+
+/**
+ * Moves an AudioParam only when the wanted value has really changed, and not on every frame, to keep
+ * its timeline short: a browser that never forgets old changes works harder with every lap.
+ */
 class Follow {
   /** The value last asked for. */
   last = Number.NaN;
+  private at = -1;
   constructor(
     private readonly param: AudioParam,
     private readonly timeConstant: number,
@@ -50,7 +57,10 @@ class Follow {
 
   set(value: number, now: number): void {
     if (Math.abs(value - this.last) <= this.epsilon) return;
+    // What is held back here is asked for again on the next frame; "off" may be the last call, so it never is.
+    if (value !== 0 && now - this.at < MIN_STEP) return;
     this.last = value;
+    this.at = now;
     this.param.setTargetAtTime(value, now, this.timeConstant);
   }
 }

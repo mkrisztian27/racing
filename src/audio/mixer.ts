@@ -2,7 +2,8 @@
  * The mix: music and effects buses, one shared hall reverb, and a master chain that keeps the
  * output below full scale. Built on BaseAudioContext so the same graph renders offline in tests.
  */
-import { renderReverb, renderSample, SAMPLE_NAMES, type SampleName } from './samples';
+import { takePrepared } from './prepare';
+import { SAMPLE_NAMES, type SampleName } from './samples';
 
 export interface Mixer {
   readonly ctx: BaseAudioContext;
@@ -43,6 +44,8 @@ const KNEE = 0.6;
 const GLUE_TRIM = 0.62;
 /** Full music volume still leaves room for the effects on top. */
 const MUSIC_TRIM = 0.8;
+/** Milliseconds between the first sound and its reverb. */
+const HALL_DELAY = 60;
 
 function softClipCurve(): Float32Array<ArrayBuffer> {
   const n = 4097;
@@ -58,15 +61,20 @@ function softClipCurve(): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-function bufferOf(ctx: BaseAudioContext, channels: Float32Array[]): AudioBuffer {
-  const buffer = ctx.createBuffer(channels.length, (channels[0] as Float32Array).length, ctx.sampleRate);
+function bufferOf(ctx: BaseAudioContext, channels: Float32Array[], rate = ctx.sampleRate): AudioBuffer {
+  const buffer = ctx.createBuffer(channels.length, (channels[0] as Float32Array).length, rate);
   channels.forEach((data, ch) => buffer.getChannelData(ch).set(data));
   return buffer;
 }
 
-export function createMixer(ctx: BaseAudioContext): Mixer {
+/** `light`: the cheaper mix for phones and small computers. */
+export function createMixer(ctx: BaseAudioContext, light = false): Mixer {
+  const prepared = takePrepared();
   const samples = {} as Record<SampleName, AudioBuffer>;
-  for (const name of SAMPLE_NAMES) samples[name] = bufferOf(ctx, [renderSample(name, ctx.sampleRate)]);
+  for (const name of SAMPLE_NAMES) {
+    const { data, rate } = prepared.sample(name, ctx.sampleRate);
+    samples[name] = bufferOf(ctx, [data], rate);
+  }
 
   const musicIn = ctx.createGain();
   const sfxIn = ctx.createGain();
@@ -80,9 +88,19 @@ export function createMixer(ctx: BaseAudioContext): Mixer {
   sum.gain.value = 0.7;
 
   const reverb = ctx.createConvolver();
-  reverb.buffer = bufferOf(ctx, renderReverb(ctx.sampleRate));
+  const openHall = () => {
+    try {
+      reverb.buffer = bufferOf(ctx, prepared.hall(light, ctx.sampleRate));
+    } catch {
+      // The mix simply stays dry.
+    }
+  };
+  // The longest single piece of work at the first tap: in the game it follows a moment later.
+  if ('startRendering' in ctx) openHall();
+  else setTimeout(openHall, HALL_DELAY);
   const verbReturn = ctx.createGain();
-  verbReturn.gain.value = 0.55;
+  // A ConvolverNode evens out the power of its buffer: half the length comes out 3 dB quieter.
+  verbReturn.gain.value = light ? 0.55 * Math.SQRT2 : 0.55;
 
   // Glue first, then a fast limiter, then a curve that cannot exceed the ceiling.
   const glue = ctx.createDynamicsCompressor();

@@ -99,7 +99,9 @@ export const SFX = {
 
   // ---- driving ----
   /** a = strength 0..1. */
-  boost: def(0.55, (k, s, a) => whoosh(k, s, 0.6 + 0.4 * a, 0.45 + 0.3 * a), 0.2),
+  // Measured above 300 Hz (a phone speaker): at 0.55 the whoosh sat 12 dB under the first
+  // lap's score with both volumes up, now 7.
+  boost: def(1, (k, s, a) => whoosh(k, s, 0.6 + 0.4 * a, 0.45 + 0.3 * a), 0.2),
   driftStart: def(0.25, (k, s) => k.noise(s, 'highpass', 2500, 4500, 1, 0, 0.12, 0.6)),
   /** a = tier 1..3: each tier chimes a third higher. */
   driftTier: def(0.4, (k, s, a) => {
@@ -155,11 +157,11 @@ export const SFX = {
     k.tone(s, 'triangle', 1568, 1568, 0.09, 0.3, 0.6);
     k.tone(s, 'sine', 3136, 3136, 0.09, 0.25, 0.15);
   }, 0.3, true, { duck: 0.3 }),
-  turbo: def(0.6, (k, s) => {
+  turbo: def(1, (k, s) => {
     whoosh(k, s, 1, 0.7);
     k.tone(s, 'square', 220, 880, 0, 0.3, 0.1, 0.02);
   }, 0.25),
-  tripleTurbo: def(0.6, (k, s) => {
+  tripleTurbo: def(1, (k, s) => {
     whoosh(k, s, 1, 0.7);
     [880, 1109, 1319].forEach((f, i) => k.tone(s, 'square', f, f, i * 0.06, 0.07, 0.15));
   }, 0.25),
