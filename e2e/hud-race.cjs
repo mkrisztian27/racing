@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { OUT_DIR, withPage, run } = require('./lib/harness.cjs');
-const { gameUrl, waitForScreen, waitForRaceTime, readErrors } = require('./lib/game.cjs');
+const { gameUrl, waitForScreen, waitForRaceTime, act, readErrors } = require('./lib/game.cjs');
 const { VIEWS, contextFor, until } = require('./hud-race-lib.cjs');
 
 const args = process.argv.slice(2);
@@ -22,6 +22,7 @@ const tracks = args.filter((a) => !VIEWS[a]);
 /** HUD parts that are always up during a race, and the touch controls a thumb must reach. */
 const HUD_PARTS = ['.nd-hud-placebox', '.nd-hud-item', '.nd-hud-time', '.nd-hud-map', '.nd-hud-meter'];
 const TOUCH_PARTS = ['.nd-tbtn-drift', '.nd-tbtn-item', '.nd-tbtn-brake', '.nd-tbtn-pause'];
+const ARROW_PARTS = ['.nd-tbtn-left', '.nd-tbtn-right'];
 
 /** What the minimap canvas holds: how much is drawn, where, and where the white ring of "me" is. */
 function readMinimap(page) {
@@ -91,13 +92,72 @@ function readBoxes(page, selectors) {
       const style = getComputedStyle(node);
       const box = node.getBoundingClientRect();
       if (style.display === 'none' || style.visibility === 'hidden' || box.width === 0) continue;
-      out.push({ selector, left: box.left, top: box.top, right: box.right, bottom: box.bottom, font: parseFloat(style.fontSize) });
+      out.push({
+        selector,
+        left: box.left,
+        top: box.top,
+        right: box.right,
+        bottom: box.bottom,
+        font: parseFloat(style.fontSize),
+      });
     }
     return out;
   }, selectors);
 }
 
-const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+const overlap = (a, b) =>
+  a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+
+/**
+ * Every HUD part and the given touch controls are showing, inside the screen, clear of each other,
+ * and (the HUD parts) clear of the middle of the road with text a phone can show. Returns the count.
+ */
+async function checkLayout(page, where, touchParts) {
+  const size = page.viewportSize();
+  const hud = await readBoxes(page, HUD_PARTS);
+  assert.equal(hud.length, HUD_PARTS.length, `${where}: every HUD part is showing`);
+  const controls = await until(
+    page,
+    `${where}: touch controls`,
+    () => readBoxes(page, [...TOUCH_PARTS, ...ARROW_PARTS, '.nd-tbtn-accel']),
+    (found) => found.length === touchParts.length,
+    5000,
+  );
+  const road = {
+    left: size.width * 0.3,
+    right: size.width * 0.7,
+    top: size.height * 0.4,
+    bottom: size.height * 0.8,
+  };
+  for (const box of [...hud, ...controls]) {
+    assert.ok(
+      box.left >= 4 && box.top >= 4 && box.right <= size.width - 4 && box.bottom <= size.height - 4,
+      `${where}: ${box.selector} reaches the edge of the screen`,
+    );
+  }
+  for (const box of hud) {
+    assert.ok(!overlap(box, road), `${where}: ${box.selector} is over the middle of the road`);
+    assert.ok(box.font >= 12, `${where}: ${box.selector} text is ${box.font} px`);
+  }
+  for (const box of controls) {
+    // System gestures own the side edges; a thumb needs a target of a decent size.
+    assert.ok(
+      box.left >= 20 && box.right <= size.width - 20,
+      `${where}: ${box.selector} is in the edge-gesture strip`,
+    );
+    assert.ok(
+      box.right - box.left >= 44,
+      `${where}: ${box.selector} is only ${box.right - box.left} px wide`,
+    );
+  }
+  const all = [...hud, ...controls];
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      assert.ok(!overlap(all[i], all[j]), `${where}: ${all[i].selector} overlaps ${all[j].selector}`);
+    }
+  }
+  return all.length;
+}
 
 run(async ({ browser, url }) => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -136,43 +196,49 @@ run(async ({ browser, url }) => {
         );
 
         // The minimap: an outline that fills the panel, and this player's ringed dot sitting on it.
-        const map = await until(page, `${where}: minimap drawn`, () => readMinimap(page), (m) => !!m && m.ring > 0);
+        const map = await until(
+          page,
+          `${where}: minimap drawn`,
+          () => readMinimap(page),
+          (m) => !!m && m.ring > 0,
+        );
         fs.writeFileSync(path.join(OUT_DIR, `hud-map-${view}-${track}.png`), Buffer.from(map.png, 'base64'));
         assert.ok(map.line > map.size * 1.5, `${where}: the track outline is drawn (${map.line} px of line)`);
-        assert.ok(map.drawn > 0.04 && map.drawn < 0.7, `${where}: the minimap is neither empty nor a blob (${map.drawn.toFixed(2)})`);
+        assert.ok(
+          map.drawn > 0.04 && map.drawn < 0.7,
+          `${where}: the minimap is neither empty nor a blob (${map.drawn.toFixed(2)})`,
+        );
         const span = Math.max(map.box.maxX - map.box.minX, map.box.maxY - map.box.minY) / map.size;
         assert.ok(span > 0.6, `${where}: the outline uses the panel (${span.toFixed(2)} of it)`);
         assert.ok(
-          map.box.minX >= 1 && map.box.minY >= 1 && map.box.maxX <= map.size - 2 && map.box.maxY <= map.size - 2,
+          map.box.minX >= 1 &&
+            map.box.minY >= 1 &&
+            map.box.maxX <= map.size - 2 &&
+            map.box.maxY <= map.size - 2,
           `${where}: nothing on the minimap is cut off at its edge (${JSON.stringify(map.box)})`,
         );
-        assert.ok(map.colours >= 4, `${where}: the dots are in several seat colours (${map.colours} colours)`);
+        assert.ok(
+          map.colours >= 4,
+          `${where}: the dots are in several seat colours (${map.colours} colours)`,
+        );
 
         // Layout: every part on screen, none on another, none on a touch control, none on the road.
-        const hud = await readBoxes(page, HUD_PARTS);
-        assert.equal(hud.length, HUD_PARTS.length, `${where}: every HUD part is showing`);
-        const controls = await readBoxes(page, TOUCH_PARTS);
-        assert.equal(controls.length, touch ? TOUCH_PARTS.length : 0, `${where}: touch controls ${touch ? 'show' : 'are hidden'}`);
-        const road = { left: size.width * 0.3, right: size.width * 0.7, top: size.height * 0.4, bottom: size.height * 0.8 };
-        for (const box of [...hud, ...controls]) {
-          assert.ok(
-            box.left >= 4 && box.top >= 4 && box.right <= size.width - 4 && box.bottom <= size.height - 4,
-            `${where}: ${box.selector} reaches the edge of the screen`,
+        let parts = await checkLayout(page, where, touch ? TOUCH_PARTS : []);
+        if (touch && track === 'megacity') {
+          // The other control sets: arrows with an Accelerate button, and tilt before any reading arrives.
+          await act(page, 'setSettings', { touchScheme: 'buttons', autoAccel: 'off' });
+          parts = Math.max(
+            parts,
+            await checkLayout(page, `${where} buttons`, [...TOUCH_PARTS, ...ARROW_PARTS, '.nd-tbtn-accel']),
           );
-        }
-        for (const box of hud) {
-          assert.ok(!overlap(box, road), `${where}: ${box.selector} is over the middle of the road`);
-          assert.ok(box.font >= 12, `${where}: ${box.selector} text is ${box.font} px`);
-        }
-        const all = [...hud, ...controls];
-        for (let i = 0; i < all.length; i++) {
-          for (let j = i + 1; j < all.length; j++) {
-            assert.ok(!overlap(all[i], all[j]), `${where}: ${all[i].selector} overlaps ${all[j].selector}`);
-          }
+          await act(page, 'setSettings', { touchScheme: 'tilt', autoAccel: 'auto' });
+          await checkLayout(page, `${where} tilt`, [...TOUCH_PARTS, ...ARROW_PARTS]);
         }
 
         assert.deepEqual(await readErrors(page), [], `${where}: window.__nd.errors`);
-        console.log(`${where}: minimap ${map.size}px, outline ${map.line}px, span ${span.toFixed(2)}, ${map.colours} colours; ${all.length} parts clear of each other`);
+        console.log(
+          `${where}: minimap ${map.size}px, outline ${map.line}px, span ${span.toFixed(2)}, ${map.colours} colours; ${parts} parts clear of each other`,
+        );
       });
     }
   }

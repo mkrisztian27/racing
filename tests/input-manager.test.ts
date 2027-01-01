@@ -26,7 +26,13 @@ class FakeTarget {
     return this.listeners.get(type)?.size ?? 0;
   }
   fire(type: string, event: Record<string, unknown> = {}): Record<string, unknown> {
-    const full = { type, target: null, defaultPrevented: false, preventDefault: () => void (full.defaultPrevented = true), ...event };
+    const full = {
+      type,
+      target: null,
+      defaultPrevented: false,
+      preventDefault: () => void (full.defaultPrevented = true),
+      ...event,
+    };
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener(full);
     return full;
   }
@@ -57,7 +63,14 @@ class FakeElement extends FakeTarget {
   }
   remove(): void {}
   setPointerCapture(): void {}
-  getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+  getBoundingClientRect(): {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  } {
     return { left: 0, top: 0, right: 750, bottom: 340, width: 750, height: 340 };
   }
   find(className: string): FakeElement | null {
@@ -93,7 +106,9 @@ function fakePage(options: { touch: boolean; motion?: 'open' | 'prompt' | 'none'
   const window = new FakeTarget() as FakeTarget & Record<string, unknown>;
   const document = new FakeTarget() as FakeTarget & Record<string, unknown>;
   const pads: (PadLike | null)[] = [];
-  window.matchMedia = (query: string) => ({ matches: options.touch && (query.includes('coarse') || query.includes('hover: none')) });
+  window.matchMedia = (query: string) => ({
+    matches: options.touch && (query.includes('coarse') || query.includes('hover: none')),
+  });
   window.devicePixelRatio = 1;
   document.hidden = false;
   document.createElement = () => new FakeElement();
@@ -105,14 +120,25 @@ function fakePage(options: { touch: boolean; motion?: 'open' | 'prompt' | 'none'
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal(
     'DeviceMotionEvent',
-    options.motion === 'prompt' ? { requestPermission: () => Promise.reject(new Error('not from a tap')) } : undefined,
+    options.motion === 'prompt'
+      ? { requestPermission: () => Promise.reject(new Error('not from a tap')) }
+      : undefined,
   );
   return {
     window,
     document,
     root: new FakeElement(),
     pads,
-    key: (type, code, extra = {}) => window.fire(type, { code, key: '', ctrlKey: false, metaKey: false, altKey: false, repeat: false, ...extra }),
+    key: (type, code, extra = {}) =>
+      window.fire(type, {
+        code,
+        key: '',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        repeat: false,
+        ...extra,
+      }),
   };
 }
 
@@ -143,13 +169,27 @@ describe('input manager on a laptop', () => {
     page.key('keydown', 'Space');
     page.key('keydown', 'KeyE');
     page.key('keydown', 'KeyQ');
-    expect(settle(input)).toEqual({ steer: -1, throttle: 1, brake: 0, drift: true, item: true, lookBack: true });
+    expect(settle(input)).toEqual({
+      steer: -1,
+      throttle: 1,
+      brake: 0,
+      drift: true,
+      item: true,
+      lookBack: true,
+    });
     for (const code of ['ArrowUp', 'KeyA', 'Space', 'KeyE', 'KeyQ']) page.key('keyup', code);
     page.key('keydown', 'KeyD');
     page.key('keydown', 'KeyS');
     page.key('keydown', 'ShiftLeft');
     page.key('keydown', 'Enter');
-    expect(settle(input)).toEqual({ steer: 1, throttle: 0, brake: 1, drift: true, item: true, lookBack: false });
+    expect(settle(input)).toEqual({
+      steer: 1,
+      throttle: 0,
+      brake: 1,
+      drift: true,
+      item: true,
+      lookBack: false,
+    });
   });
 
   it('lets go of every key when the window loses focus or the page is hidden', () => {
@@ -238,9 +278,23 @@ describe('input manager with a gamepad', () => {
     page.pads.push(null, pad({ [PAD.A]: 1 }));
     expect(settle(input, 1)).toMatchObject({ throttle: 1, steer: 0 });
     page.pads[1] = pad({ [PAD.RT]: 0.6, [PAD.RB]: 1, [PAD.Y]: 1 }, [1, 0, 0, 0]);
-    expect(settle(input, 1)).toEqual({ steer: 1, throttle: 0.6, brake: 0, drift: true, item: true, lookBack: false });
+    expect(settle(input, 1)).toEqual({
+      steer: 1,
+      throttle: 0.6,
+      brake: 0,
+      drift: true,
+      item: true,
+      lookBack: false,
+    });
     page.pads[1] = pad({ [PAD.LT]: 1, [PAD.LEFT]: 1, [PAD.X]: 1, [PAD.LB]: 1 });
-    expect(settle(input, 1)).toEqual({ steer: -1, throttle: 0, brake: 1, drift: true, item: true, lookBack: false });
+    expect(settle(input, 1)).toEqual({
+      steer: -1,
+      throttle: 0,
+      brake: 1,
+      drift: true,
+      item: true,
+      lookBack: false,
+    });
     page.pads[1] = pad({ [PAD.START]: 1 });
     settle(input, 5);
     expect(pauses).toBe(1);
@@ -257,7 +311,14 @@ describe('input manager with a gamepad', () => {
     page.key('keydown', 'ArrowLeft');
     page.key('keydown', 'KeyW');
     page.key('keydown', 'ShiftRight');
-    expect(settle(input)).toEqual({ steer: -1, throttle: 1, brake: 0, drift: true, item: false, lookBack: false });
+    expect(settle(input)).toEqual({
+      steer: -1,
+      throttle: 1,
+      brake: 0,
+      drift: true,
+      item: false,
+      lookBack: false,
+    });
   });
 
   it('survives a browser that blocks or lacks the Gamepad API', () => {

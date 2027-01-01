@@ -26,7 +26,9 @@ function read(page) {
       tier: Number(document.querySelector('.nd-hud-meter').dataset.tier),
       boosting: hud.classList.contains('is-boosting'),
       rolling: hud.classList.contains('is-rolling'),
-      hasItem: !document.querySelector('.nd-hud-item').classList.contains('is-empty') && !hud.classList.contains('is-rolling'),
+      hasItem:
+        !document.querySelector('.nd-hud-item').classList.contains('is-empty') &&
+        !hud.classList.contains('is-rolling'),
       touchControls: document.querySelector('.nd-touch').classList.contains('is-on'),
       scroll: window.scrollX + window.scrollY + document.scrollingElement.scrollTop,
       keys: window.__keys,
@@ -43,7 +45,15 @@ async function sideways(page, ms = 120) {
 }
 
 run(async ({ browser, url }) => {
-  const address = gameUrl(url, { solo: 'megacity', laps: 1, cpu: 0, skipintro: 1, render: 0, mute: 1, seed: 5 });
+  const address = gameUrl(url, {
+    solo: 'megacity',
+    laps: 1,
+    cpu: 0,
+    skipintro: 1,
+    render: 0,
+    mute: 1,
+    seed: 5,
+  });
   await withPage(browser, address, contextFor('laptop'), async (page) => {
     const keys = page.keyboard;
     const wait = (what, check, timeout) => until(page, what, () => read(page), check, timeout);
@@ -100,13 +110,31 @@ run(async ({ browser, url }) => {
 
     // Left / Right and A / D steer, in opposite directions.
     await keys.down('ArrowLeft');
-    const left = await until(page, 'Left turns the kart', () => sideways(page), (v) => Math.abs(v) > 1.5, 3000);
+    const left = await until(
+      page,
+      'Left turns the kart',
+      () => sideways(page),
+      (v) => Math.abs(v) > 1.5,
+      3000,
+    );
     await keys.up('ArrowLeft');
     await keys.down('KeyD');
-    const right = await until(page, 'D turns it the other way', () => sideways(page), (v) => v * left < 0 && Math.abs(v) > 1.5, 4000);
+    const right = await until(
+      page,
+      'D turns it the other way',
+      () => sideways(page),
+      (v) => v * left < 0 && Math.abs(v) > 1.5,
+      4000,
+    );
     await keys.up('KeyD');
     await keys.down('KeyA');
-    await until(page, 'A turns it back', () => sideways(page), (v) => v * left > 0 || Math.abs(v) < 1, 4000);
+    await until(
+      page,
+      'A turns it back',
+      () => sideways(page),
+      (v) => v * left > 0 || Math.abs(v) < 1,
+      4000,
+    );
     await keys.up('KeyA');
     for (let tap = 0; tap < 12; tap++) {
       const v = await sideways(page, 100);
@@ -119,7 +147,8 @@ run(async ({ browser, url }) => {
 
     // Space drifts (with a direction held) and letting go boosts; Shift does the same.
     await wait('speed for a drift', (s) => s.kmh >= 52, 8000);
-    const towardsMiddle = ((await read(page)).z > 0 ? -1 : 1) * Math.sign(right) > 0 ? 'ArrowRight' : 'ArrowLeft';
+    const towardsMiddle =
+      ((await read(page)).z > 0 ? -1 : 1) * Math.sign(right) > 0 ? 'ArrowRight' : 'ArrowLeft';
     await keys.down(towardsMiddle);
     await page.waitForTimeout(120);
     await keys.down('Space');
@@ -149,23 +178,62 @@ run(async ({ browser, url }) => {
     // Esc and P both pause and resume.
     for (const key of ['Escape', 'KeyP']) {
       await keys.press(key);
-      await until(page, `${key} pauses`, () => readState(page), (s) => s.overlay === 'pause');
+      await until(
+        page,
+        `${key} pauses`,
+        () => readState(page),
+        (s) => s.overlay === 'pause',
+      );
       assert.equal((await read(page)).paused, true, `${key} stops a solo race`);
       await keys.press(key);
-      await until(page, `${key} resumes`, () => readState(page), (s) => s.overlay === 'none');
+      await until(
+        page,
+        `${key} resumes`,
+        () => readState(page),
+        (s) => s.overlay === 'none',
+      );
       assert.equal((await read(page)).paused, false);
     }
 
     // The game's keys are taken from the page: nothing scrolls, nothing activates.
-    for (const key of ['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'ShiftRight']) await keys.press(key);
+    for (const key of [
+      'Space',
+      'Enter',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'KeyQ',
+      'ShiftRight',
+    ])
+      await keys.press(key);
     now = await read(page);
-    for (const key of ['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'ShiftLeft', 'ShiftRight', 'Escape', 'KeyP']) {
+    for (const key of [
+      'Space',
+      'Enter',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'KeyW',
+      'KeyA',
+      'KeyS',
+      'KeyD',
+      'KeyE',
+      'KeyQ',
+      'ShiftLeft',
+      'ShiftRight',
+      'Escape',
+      'KeyP',
+    ]) {
       assert.equal(now.keys[key], true, `${key} is taken by the game during a race`);
     }
     assert.equal(now.scroll, 0, 'the page did not scroll');
     assert.equal(now.keys.ControlLeft, undefined, 'Ctrl alone was never seen without its flag');
 
     assert.deepEqual(await readErrors(page), [], 'window.__nd.errors');
-    console.log(`keyboard: sideways ${left.toFixed(1)} / ${right.toFixed(1)} m/s, braked from ${fast} km/h and reversed, item used, two drifts, blur, Esc and P all behaved`);
+    console.log(
+      `keyboard: sideways ${left.toFixed(1)} / ${right.toFixed(1)} m/s, braked from ${fast} km/h and reversed, item used, two drifts, blur, Esc and P all behaved`,
+    );
   });
 });

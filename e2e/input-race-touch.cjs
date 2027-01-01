@@ -64,7 +64,10 @@ async function steering(page, touch, scheme) {
     };
   }
   const zone = await centre(page, '.nd-touch-zone');
-  const start = { x: Math.round(zone.box.x + zone.box.width * 0.5), y: Math.round(zone.box.y + zone.box.height * 0.7) };
+  const start = {
+    x: Math.round(zone.box.x + zone.box.width * 0.5),
+    y: Math.round(zone.box.y + zone.box.height * 0.7),
+  };
   return {
     async hold(side) {
       await touch.press(1, start.x, start.y);
@@ -84,8 +87,16 @@ async function drive(page, context, view, scheme) {
   await waitForScreen(page, 'race', 60_000);
   if (scheme !== 'pad') await act(page, 'setSettings', { touchScheme: scheme });
   let now = await wait('controls up', (s) => s.controls);
-  assert.equal(await page.evaluate((s) => document.querySelector('.nd-touch').dataset.scheme === s, scheme), true, `${where}: scheme applied`);
-  assert.equal(await page.locator('.nd-tbtn-accel').isVisible(), false, `${where}: no Accelerate button with auto-accelerate`);
+  assert.equal(
+    await page.evaluate((s) => document.querySelector('.nd-touch').dataset.scheme === s, scheme),
+    true,
+    `${where}: scheme applied`,
+  );
+  assert.equal(
+    await page.locator('.nd-tbtn-accel').isVisible(),
+    false,
+    `${where}: no Accelerate button with auto-accelerate`,
+  );
 
   // Auto-accelerate: no finger down, and the kart pulls away at GO.
   await waitForRaceTime(page, 1.6, 60_000);
@@ -109,12 +120,18 @@ async function drive(page, context, view, scheme) {
   await wait('brake released', (s) => !s.down.includes('Brake'));
   await wait('pulling away again', (s) => s.kmh > 40 && s.x > stopped.x - 24, 10_000);
 
-
   // Steering: left and right push the kart to opposite sides.
   const steer = await steering(page, touch, scheme);
   await steer.hold(-1);
-  const goingLeft = await until(page, `${where}: steering left turns the kart`, () => drift(page, 120), (v) => Math.abs(v) > 1.5, 3000);
-  if (scheme === 'pad') assert.equal((await state()).slider, true, `${where}: the slider shows under the thumb`);
+  const goingLeft = await until(
+    page,
+    `${where}: steering left turns the kart`,
+    () => drift(page, 120),
+    (v) => Math.abs(v) > 1.5,
+    3000,
+  );
+  if (scheme === 'pad')
+    assert.equal((await state()).slider, true, `${where}: the slider shows under the thumb`);
   else assert.deepEqual((await state()).down, ['Steer left'], `${where}: the left arrow is held`);
   await steer.release();
   await steer.hold(1);
@@ -145,7 +162,10 @@ async function drive(page, context, view, scheme) {
   await steer.hold(side);
   await touch.press(2, driftButton.x, driftButton.y);
   now = await wait('drift charging with two fingers down', (s) => s.tier >= 1 && s.buttonTier >= 1, 6000);
-  assert.ok(now.down.includes('Drift') && (scheme === 'pad' ? now.slider : now.down.length === 2), `${where}: both fingers are held`);
+  assert.ok(
+    now.down.includes('Drift') && (scheme === 'pad' ? now.slider : now.down.length === 2),
+    `${where}: both fingers are held`,
+  );
   await touch.lift(2);
   await wait('drift boost', (s) => s.boosting, 3000);
   await steer.release();
@@ -154,7 +174,11 @@ async function drive(page, context, view, scheme) {
   // Item: one tap uses it.
   const held = await state();
   const item = await centre(page, '.nd-tbtn-item');
-  assert.equal(await page.locator('.nd-tbtn-item.is-empty').count(), 0, `${where}: the Item button shows the item`);
+  assert.equal(
+    await page.locator('.nd-tbtn-item.is-empty').count(),
+    0,
+    `${where}: the Item button shows the item`,
+  );
   // A quick tap, down and up with no frame guaranteed in between: it must not be lost.
   await touch.press(4, item.x, item.y);
   await touch.lift(4);
@@ -163,12 +187,18 @@ async function drive(page, context, view, scheme) {
   // Two fingers again; one lifts and the other stays down.
   await steer.hold(-1);
   await touch.press(2, driftButton.x, driftButton.y);
-  await wait('held again', (s) => s.down.includes('Drift') && (scheme === 'pad' ? s.slider : s.down.includes('Steer left')));
+  await wait(
+    'held again',
+    (s) => s.down.includes('Drift') && (scheme === 'pad' ? s.slider : s.down.includes('Steer left')),
+  );
   await steer.release();
   now = await wait('steering finger lifted', (s) => !s.slider && !s.down.includes('Steer left'));
   assert.deepEqual(now.down, ['Drift'], `${where}: lifting one finger leaves the other down`);
   await steer.hold(1);
-  await wait('steering again under a held Drift', (s) => s.down.includes('Drift') && (scheme === 'pad' ? s.slider : s.down.includes('Steer right')));
+  await wait(
+    'steering again under a held Drift',
+    (s) => s.down.includes('Drift') && (scheme === 'pad' ? s.slider : s.down.includes('Steer right')),
+  );
 
   // The system takes the fingers away mid-press: nothing stays held.
   await touch.cancel();
@@ -179,9 +209,18 @@ async function drive(page, context, view, scheme) {
   const pause = await centre(page, '.nd-tbtn-pause');
   await touch.press(5, pause.x, pause.y);
   await touch.lift(5);
-  await until(page, `${where}: pause menu`, () => readState(page), (s) => s.overlay === 'pause');
+  await until(
+    page,
+    `${where}: pause menu`,
+    () => readState(page),
+    (s) => s.overlay === 'pause',
+  );
   now = await wait('controls hidden while paused', (s) => !s.controls && s.paused);
-  assert.equal(await page.locator('.nd-tbtn-drift').isVisible(), false, `${where}: Drift is not on screen under the pause menu`);
+  assert.equal(
+    await page.locator('.nd-tbtn-drift').isVisible(),
+    false,
+    `${where}: Drift is not on screen under the pause menu`,
+  );
   await act(page, 'resume');
   await wait('controls back', (s) => s.controls && !s.paused);
 
@@ -193,21 +232,36 @@ async function drive(page, context, view, scheme) {
     `${where}: controls re-laid out after turning`,
     () =>
       page.evaluate(() => {
-        const visible = [...document.querySelectorAll('.nd-tbtn')].filter((n) => getComputedStyle(n).display !== 'none');
+        const visible = [...document.querySelectorAll('.nd-tbtn')].filter(
+          (n) => getComputedStyle(n).display !== 'none',
+        );
         const zone = document.querySelector('.nd-touch-zone').getBoundingClientRect();
         return {
           view: [window.innerWidth, window.innerHeight],
-          out: visible.filter((n) => {
-            const b = n.getBoundingClientRect();
-            return b.left < 20 || b.top < 4 || b.right > window.innerWidth - 20 || b.bottom > window.innerHeight - 12;
-          }).map((n) => n.getAttribute('aria-label')),
-          zone: [Math.round(zone.left), Math.round(zone.top), Math.round(zone.width), Math.round(zone.height)],
+          out: visible
+            .filter((n) => {
+              const b = n.getBoundingClientRect();
+              return (
+                b.left < 20 ||
+                b.top < 4 ||
+                b.right > window.innerWidth - 20 ||
+                b.bottom > window.innerHeight - 12
+              );
+            })
+            .map((n) => n.getAttribute('aria-label')),
+          zone: [
+            Math.round(zone.left),
+            Math.round(zone.top),
+            Math.round(zone.width),
+            Math.round(zone.height),
+          ],
         };
       }),
     (s) =>
       s.view[0] === other.width &&
       s.out.length === 0 &&
-      (scheme !== 'pad' || (s.zone[2] === Math.round(other.width / 2) && s.zone[1] + s.zone[3] === other.height)),
+      (scheme !== 'pad' ||
+        (s.zone[2] === Math.round(other.width / 2) && s.zone[1] + s.zone[3] === other.height)),
   );
   const turned = await centre(page, '.nd-tbtn-drift');
   await touch.press(6, turned.x, turned.y);
@@ -216,13 +270,23 @@ async function drive(page, context, view, scheme) {
   await wait('and releases', (s) => s.down.length === 0);
 
   assert.deepEqual(await readErrors(page), [], `${where}: window.__nd.errors`);
-  console.log(`${where}: sideways ${goingLeft.toFixed(1)} / ${goingRight.toFixed(1)} m/s, braked from ${before} km/h, item used, drift charged and boosted, cancel, pause and turning all behaved`);
+  console.log(
+    `${where}: sideways ${goingLeft.toFixed(1)} / ${goingRight.toFixed(1)} m/s, braked from ${before} km/h, item used, drift charged and boosted, cancel, pause and turning all behaved`,
+  );
 }
 
 run(async ({ browser, url }) => {
   for (const view of views.length ? views : ['phone', 'portrait']) {
     for (const scheme of schemes.length ? schemes : ['pad', 'buttons']) {
-      const address = gameUrl(url, { solo: 'megacity', laps: 1, cpu: 0, skipintro: 1, render: 0, mute: 1, seed: 5 });
+      const address = gameUrl(url, {
+        solo: 'megacity',
+        laps: 1,
+        cpu: 0,
+        skipintro: 1,
+        render: 0,
+        mute: 1,
+        seed: 5,
+      });
       const options = contextFor(view);
       await withPage(browser, address, options, (page) => drive(page, page.context(), view, scheme));
     }
