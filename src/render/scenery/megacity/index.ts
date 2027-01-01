@@ -86,7 +86,7 @@ export function buildMegacityScenery(ctx: SceneryContext): Scenery {
 
   const glyphs = makeGlyphTexture(rng.fork());
   const streets = makeStreetTexture(rng.fork());
-  const shared = makeShared(SKY.fog, SKY.horizon, SKY.top, city.floorY, bounds.minY);
+  const shared = makeShared(SKY.fog, SKY.horizon, SKY.top, city.floorY, bounds.minY, ctx.reducedMotion);
   const mats = makeMaterials(quality, shared, glyphs);
 
   planLanes(city);

@@ -59,9 +59,7 @@ const SKY = { top: 0x000003, horizon: 0x02060f, fog: 0x010206, fogDensity: 0.000
 
 export function buildOrbitalScenery(ctx: SceneryContext): Scenery {
   const { track } = ctx;
-  // reduced motion: the renderer does not pass its flag to scenery, so the system setting decides
-  const asked = (ctx as { reducedMotion?: boolean }).reducedMotion;
-  const calm = asked ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const calm = ctx.reducedMotion ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const kit = createKit(track, ctx.quality, calm);
   const group = new Group();
   group.name = 'halo-station';
