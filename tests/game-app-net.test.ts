@@ -153,6 +153,63 @@ describe('hosting', () => {
     expect(app.store.get()).toMatchObject({ screen: 'home', mode: null, shareUrl: null });
   });
 
+  describe('a page that is reloaded', () => {
+    /** A room with the host alone in it, at the code asked for (or a fresh one). */
+    const opener = (fresh: string, taken: string[] = []) => {
+      const asked: (string | undefined)[] = [];
+      const sessions: NetSession[] = [];
+      const net = factories({
+        createHostSession: (_t, _a, _p, options) => {
+          asked.push(options?.roomCode);
+          if (options?.roomCode && taken.includes(options.roomCode))
+            return Promise.reject(new TransportError('closed', 'in use'));
+          const { session } = fakeSession('host', 'p0');
+          const room = { ...lobby('lobby', ['Host']), roomCode: options?.roomCode ?? fresh };
+          const alone: NetSession = { ...session, room };
+          sessions.push(alone);
+          return Promise.resolve(alone);
+        },
+      });
+      return { net, asked, sessions };
+    };
+    const open = async (net: NetFactories, storage?: ReturnType<typeof rig>['storage']) => {
+      const made = rig('', { net, ...(storage ? { storage } : {}) });
+      made.app.actions.createRoom();
+      await settle();
+      return made;
+    };
+
+    it('opens the same room again while nobody has joined, so the link that was sent works', async () => {
+      const first = await open(opener('ABQ7K').net);
+      const next = opener('ZZZZZ');
+      const { app } = await open(next.net, first.storage);
+      expect(next.asked).toEqual(['ABQ7K']);
+      expect(app.store.get()).toMatchObject({ screen: 'lobby', shareUrl: 'https://example.org/racing/?r=ABQ7K' });
+    });
+
+    it('opens a fresh room when that code is still held', async () => {
+      const first = await open(opener('ABQ7K').net);
+      const next = opener('ZZZZZ', ['ABQ7K']);
+      const { app } = await open(next.net, first.storage);
+      expect(next.asked).toEqual(['ABQ7K', undefined]);
+      expect(app.store.get()).toMatchObject({ screen: 'lobby', shareUrl: 'https://example.org/racing/?r=ZZZZZ' });
+    });
+
+    it('opens a fresh room after leaving on purpose, and once a friend has been in the old one', async () => {
+      const first = await open(opener('ABQ7K').net);
+      first.app.actions.leaveRoom();
+      const second = opener('BBBBB');
+      await open(second.net, first.storage);
+      expect(second.asked).toEqual([undefined]);
+
+      const room = second.sessions[0]!;
+      room.handlers.room?.({ ...lobby('lobby', ['Host', 'Guest']), roomCode: 'BBBBB' });
+      const third = opener('CCCCC');
+      await open(third.net, first.storage);
+      expect(third.asked).toEqual([undefined]);
+    });
+  });
+
   it('shares with the share sheet, else the clipboard, else reports failure', async () => {
     const f = fakeSession('host', 'p0');
     const shared: string[] = [];
