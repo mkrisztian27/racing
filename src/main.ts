@@ -90,7 +90,13 @@ function reloadCost(): string | undefined {
   return app?.store.get().mode === 'host' ? 'Reloading closes your room for everyone in it.' : undefined;
 }
 
+/** The page's own "Loading..." line (index.html) has done its work, however the start turned out. */
+function endLoadingLine(): void {
+  document.querySelector('#boot')?.remove();
+}
+
 function showUnexpected(): void {
+  endLoadingLine();
   if (performance.now() < quietUntil) return;
   problemCard.show(UNEXPECTED, { canContinue: true, reloadCost: reloadCost(), tag: 'error' });
 }
@@ -365,3 +371,4 @@ if (renderer) {
     tag: 'no-webgl',
   });
 }
+endLoadingLine();
