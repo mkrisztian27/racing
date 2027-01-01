@@ -44,7 +44,7 @@ May import from `core` only. Never from `sim`, `render`, `input` or `ui`; only `
   kart's own. The finish fanfare dips it further for two seconds.
 - Other karts are quieter with distance and panned by the local kart's own right vector (`spatial.ts`).
 - Voices: 8 effect slots, and the engine lowers that while the score and the race sounds are busy
-  (`VOICE_BUDGET` = 24). A drum that is struck again stops ringing, which caps the score's percussion.
+  (`VOICE_BUDGET` = 24). The player's own sounds may always use a fourth slot, so rivals cannot swallow a boost. A drum that is struck again stops ringing, which caps the score's percussion.
   Effects such as wall scrapes have a minimum gap so a kart grinding along a wall is one sound.
 
 ## On phones
