@@ -16,6 +16,7 @@ import type { TrackRuntime } from '@/core/track';
 import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
+import { cancellableJoin, type CancellableJoin } from './joining';
 import { RaceRunner } from './race';
 import { estimateFinishes } from './results';
 import type { SessionOptions, TakeOver } from '@/net';
@@ -71,6 +72,8 @@ export function createSessions(shell: Shell): Sessions {
   let calledOff = false;
   /** True while a session that was just joined hands over what was going on when it got in. */
   let adopting = false;
+  /** The join under way, if any: leaving calls it off, so that it cannot take the seat later. */
+  let joining: CancellableJoin | null = null;
 
   /**
    * Host handover: the rules for a room this device takes over, from the room as it last saw it.
@@ -401,15 +404,18 @@ export function createSessions(shell: Shell): Sessions {
   }
 
   async function connectToRoom(my: number, code: string): Promise<void> {
+    let join: CancellableJoin | null = null;
     try {
-      const transport = shell.net.createTransport(flags.transport);
-      const s = await shell.net.createGuestSession(transport, code, shell.profile(), {
+      join = cancellableJoin(shell.net.createTransport(flags.transport));
+      joining = join;
+      const s = await shell.net.createGuestSession(join.transport, code, shell.profile(), {
         ...roomSessionOptions(),
         // Until the room answers, show whether we are still connecting or waiting for the host.
         onStatus: (status) => {
           if (my === shell.attempt && shell.connecting) store.update({ net: { ...status } });
         },
       });
+      join.settled();
       if (my !== shell.attempt) {
         s.leave();
         return;
@@ -425,6 +431,7 @@ export function createSessions(shell: Shell): Sessions {
       }
       shell.sound('join');
     } catch (error) {
+      join?.settled();
       if (my !== shell.attempt) return;
       shell.connecting = false;
       const text = connectErrorMessage(error);
@@ -449,6 +456,8 @@ export function createSessions(shell: Shell): Sessions {
   function leaveAll(): void {
     shell.attempt++;
     shell.connecting = false;
+    joining?.cancel();
+    joining = null;
     // Out of a room on purpose, or giving up on one that did not answer: it is not offered again.
     // (Backing out of the join card before trying keeps the offer: that room may well be there.)
     const wasInRoom = shell.session !== null && shell.session.role !== 'solo';
