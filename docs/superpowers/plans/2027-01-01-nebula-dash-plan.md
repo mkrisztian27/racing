@@ -85,7 +85,7 @@ earlier sections). Research: `docs/research/*.md`.
 - [x] Scaffold: Vite + TypeScript + Three.js + Vitest, deploy workflow, browser-test harness.
 - [x] Contracts in `src/core`, track builder, World skeleton with placeholder modules, stub
       entry points for render/audio/input/ui/net so everything compiles, 25 contract tests.
-- [ ] First push; confirm the site is live at `https://mkrisztian27.github.io/racing/`.
+- [x] First push; site confirmed live at `https://mkrisztian27.github.io/racing/` (01:13 UTC).
 
 ### Wave 1 — every stream in parallel against the contracts
 
@@ -133,3 +133,6 @@ Each task ends with its own tests green and one commit on its worktree branch.
 ## Status log
 
 - 01:10 UTC — Wave 0 contracts compile and pass 25 tests; research and design amendments filed.
+- 01:13 UTC — First push deployed by GitHub Actions; the live link serves the placeholder page.
+- 01:20 UTC — Wave 1 launched: 13 streams in worktrees (`wt/s1`…`wt/g1`), tracks queued behind the track tools.
+- 01:25 UTC — Computer drivers (S3) and effects (R3) started early alongside Wave 1.
