@@ -7,6 +7,8 @@ export interface UiContext {
   get(): AppState;
   /** Flashes a short message that the UI produced itself ("Link copied"). */
   toast(text: string): void;
+  /** The host has just shared (or tried to share) the link: a quiet moment to offer the how-to card. */
+  shared?(): void;
 }
 
 /**

@@ -17,7 +17,7 @@
   color: var(--dim);
 }
 .nd-field__hint {
-  font-size: 0.82em;
+  font-size: max(12px, 0.82em);
   font-weight: 600;
   opacity: 0.75;
 }
@@ -56,6 +56,7 @@
   box-shadow: inset 0 0 0 1.5px rgba(150, 196, 255, 0.2);
 }
 .nd-seg__opt {
+  position: relative;
   min-width: 0;
   margin: 0;
   padding: 0 2px;
@@ -72,6 +73,12 @@
   transition:
     background var(--ease),
     color var(--ease);
+}
+/* The row is the target: a tap in the 3 px rim above or below an option still counts. */
+.nd-seg__opt::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
 }
 .nd-seg__opt[aria-checked='true'] {
   color: #03152e;
@@ -259,7 +266,7 @@
   margin-right: 6px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 0.82em;
+  font-size: max(12px, 0.82em);
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -272,8 +279,10 @@
 .nd-toast {
   position: absolute;
   left: 50%;
-  bottom: max(16px, calc(var(--safe-bottom) + 10px));
+  /* At the top: the buttons a player is about to press (Start, Join, Done) sit at the bottom. */
+  top: max(12px, calc(var(--safe-top) + 8px));
   z-index: 5;
+  pointer-events: none;
   max-width: min(92%, 440px);
   padding: 11px 18px;
   border-radius: 16px;
@@ -287,9 +296,19 @@
   transform: translateX(-50%);
   animation: nd-toast-in 180ms ease-out;
 }
+/* A message that explains why the room is gone: unmissable. */
+.nd-toast--long {
+  padding: 14px 20px;
+  font-size: 1.08em;
+  color: #fff;
+  background: linear-gradient(180deg, #ff6f91, #d92b62);
+  box-shadow:
+    0 0 26px rgba(255, 80, 130, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
 @keyframes nd-toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 10px);
+    transform: translate(-50%, -10px);
   }
 }

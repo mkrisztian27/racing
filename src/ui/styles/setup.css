@@ -23,7 +23,7 @@
 }
 .nd-tracks__note {
   margin: 0;
-  font-size: 0.82em;
+  font-size: max(12px, 0.82em);
   text-align: center;
   color: var(--dim);
 }
@@ -70,7 +70,7 @@
 }
 .nd-track__blurb {
   overflow: hidden;
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -80,7 +80,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.78em;
+  font-size: max(12px, 0.78em);
   font-weight: 800;
   white-space: nowrap;
 }

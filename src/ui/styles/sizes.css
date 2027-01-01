@@ -21,7 +21,7 @@
 
 @media (max-width: 360px) {
   .nd-seg__opt {
-    font-size: 0.8em;
+    font-size: max(12px, 0.8em);
   }
 }
 

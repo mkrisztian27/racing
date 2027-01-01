@@ -17,7 +17,7 @@
   min-width: 0;
 }
 .nd-results__sub {
-  font-size: 0.84em;
+  font-size: max(12px, 0.84em);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -126,7 +126,7 @@
 }
 .nd-results--cup .nd-result__time {
   align-self: start;
-  font-size: 0.78em;
+  font-size: max(12px, 0.78em);
   line-height: 1.1;
   color: var(--dim);
 }
@@ -176,7 +176,7 @@
   }
   .nd-results--cup .nd-result__time {
     align-self: start;
-    font-size: 0.78em;
+    font-size: max(12px, 0.78em);
     line-height: 1.1;
     color: var(--dim);
   }

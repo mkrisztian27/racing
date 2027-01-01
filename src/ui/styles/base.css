@@ -138,7 +138,7 @@
 
 .nd-label {
   margin: 0;
-  font-size: 0.78em;
+  font-size: max(12px, 0.78em);
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -161,7 +161,7 @@
   flex: none;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.72em;
+  font-size: max(12px, 0.72em);
   font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
