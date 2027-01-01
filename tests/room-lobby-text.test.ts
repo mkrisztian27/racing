@@ -76,11 +76,26 @@ describe('lobby: what a waiting guest reads', () => {
     );
   });
 
-  it('says so when the cup has no seat left', () => {
+  it('promises a kart in a cup of friends only too, while the grid has places', () => {
     expect(lobbyStatusText(room('racing', cupOf(0, 0)), 'late', false)).toBe(
+      'Cup race 1 of 3 is on. You are in the next race!',
+    );
+  });
+
+  it('says so when eight people race for the cup', () => {
+    const base = { points: 0, bestRank: 0, upgrades: [] };
+    const eight = (raceIndex: number): LobbyState => {
+      const racers = Array.from({ length: 8 }, (_, i) => player(`r${i}`, i, i === 0));
+      const cup = cupOf(raceIndex, 0);
+      cup.entrants = racers.map(({ id, seat, name, pilot }) => ({ id, seat, name, pilot, human: true, ...base }));
+      // One of them has dropped out for now: their racer is still theirs.
+      racers[7] = { ...racers[7]!, connected: false };
+      return room('racing', cup, [...racers, player('late', 7)]);
+    };
+    expect(lobbyStatusText(eight(0), 'late', false)).toBe(
       'Cup race 1 of 3 is on. The cup is full: you race when it ends.',
     );
-    expect(lobbyStatusText(room('results', cupOf(1, 0)), 'late', false)).toBe(
+    expect(lobbyStatusText({ ...eight(1), phase: 'results' }, 'late', false)).toBe(
       'Cup race 2 of 3 just finished. The cup is full: you race when it ends.',
     );
   });

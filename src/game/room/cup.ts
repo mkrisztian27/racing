@@ -1,6 +1,7 @@
 /** Cup points and standings (design §6.4). Pure helpers: every function returns new objects. */
 import { CUP_POINTS } from '@/core/catalog';
 import type { CupState, Entrant, LobbyPlayer } from '@/core/net';
+import { MAX_KARTS } from '@/core/types';
 import { CUP_TRACKS } from '@/tracks';
 import { bySeat } from './players';
 
@@ -49,11 +50,6 @@ export function scoreRace(cup: CupState, results: unknown): CupState {
   return { ...cup, entrants: sortStandings(entrants) };
 }
 
-/** True when `player` is in the room but has no racer in the cup (they arrived after it began). */
-export function awaitsSeat(cup: CupState, player: LobbyPlayer): boolean {
-  return player.connected && !cup.entrants.some((e) => e.id === player.id);
-}
-
 /** The racer a newcomer may replace: the lowest-placed computer driver, else a person who has left for good. */
 function spareRacer(entrants: readonly Entrant[], players: readonly LobbyPlayer[]): Entrant | undefined {
   const fromLast = [...entrants].reverse();
@@ -62,9 +58,12 @@ function spareRacer(entrants: readonly Entrant[], players: readonly LobbyPlayer[
   );
 }
 
-/** True when the next race of the cup has a kart for a newcomer (see seatNewcomers). */
-export function hasSpareRacer(cup: CupState, players: readonly LobbyPlayer[]): boolean {
-  return spareRacer(cup.entrants, players) !== undefined;
+/** `wanted`, or the lowest seat (colour) no racer has. Only for a grid with a free place. */
+function ownColour(entrants: readonly Entrant[], wanted: number): number {
+  const taken = (seat: number): boolean => entrants.some((e) => e.seat === seat);
+  let seat = wanted;
+  for (let next = 0; taken(seat); next++) seat = next;
+  return seat;
 }
 
 /**
@@ -72,7 +71,9 @@ export function hasSpareRacer(cup: CupState, players: readonly LobbyPlayer[]): b
  * of the lowest-placed computer driver, with that driver's points and upgrades, so they are not
  * hopelessly behind. The replaced driver leaves the standings; nobody appears twice. The newcomer
  * races in their own colour; a computer driver that had it takes the colour that came free.
- * Returns the same object when nobody is waiting or no racer can be replaced.
+ * With nobody to replace (a cup of friends only) the newcomer gets a kart of their own, with no
+ * points, while the grid has places. Returns the same object when nobody is waiting, or eight
+ * people race already.
  */
 export function seatNewcomers(cup: CupState, players: readonly LobbyPlayer[]): CupState {
   if (cup.finished || cup.draft) return cup;
@@ -80,7 +81,13 @@ export function seatNewcomers(cup: CupState, players: readonly LobbyPlayer[]): C
   for (const player of bySeat(players)) {
     if (!player.connected || entrants.some((e) => e.id === player.id)) continue;
     const out = spareRacer(entrants, players);
-    if (!out) break;
+    if (!out) {
+      if (entrants.length >= MAX_KARTS) break;
+      const { id, name, pilot } = player;
+      const seat = ownColour(entrants, player.seat);
+      entrants = [...entrants, { id, seat, name, pilot, human: true, points: 0, bestRank: 0, upgrades: [] }];
+      continue;
+    }
     const clash = entrants.find((e) => e !== out && e.seat === player.seat);
     const movable = clash !== undefined && !clash.human;
     const seat = clash && !movable ? out.seat : player.seat;

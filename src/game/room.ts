@@ -10,7 +10,8 @@
  *  - `state.cup.entrants` are the racers of a cup, set when the cup starts and kept in standings
  *    order. A person's entrant has the player's id; it stays in the cup even if the player leaves
  *    for good, and a computer driver then drives its kart. Someone who arrives after the cup began
- *    takes the place of its lowest-placed computer driver between two races (see seatNewcomers).
+ *    takes the place of its lowest-placed computer driver between two races, or a free place on the
+ *    grid when there is none (see seatNewcomers).
  * Every method tolerates being called at the wrong time or with nonsense: it changes nothing.
  */
 import { cleanName } from '@/core/catalog';

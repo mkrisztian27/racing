@@ -13,23 +13,27 @@ const SHARE_LABEL = 'Share link';
 
 /** A cup that waits in the lobby: its race was interrupted when the host left, and Start runs it again. */
 function cupOnHold(room: LobbyState): CupState | null {
-  return room.phase === 'lobby' && room.cup && !room.cup.finished && room.settings.mode === 'cup' ? room.cup : null;
+  return room.phase === 'lobby' && room.cup && !room.cup.finished && room.settings.mode === 'cup'
+    ? room.cup
+    : null;
 }
 
-const raceOf = (cup: CupState): string => `race ${Math.min(cup.raceIndex + 1, cup.tracks.length)} of ${cup.tracks.length}`;
+const raceOf = (cup: CupState): string =>
+  `race ${Math.min(cup.raceIndex + 1, cup.tracks.length)} of ${cup.tracks.length}`;
 
 /**
  * True when the player has, or will be given, a kart in the cup's next race: its racers, and as many
- * newcomers (by seat) as there are computer drivers, or racers who left for good, to replace.
+ * newcomers (by seat) as there are free places on the grid, and computer drivers, or racers who
+ * left for good, to replace.
  */
 function seatInCup(room: LobbyState, cup: CupState, playerId: string | null): boolean {
   if (cup.entrants.some((e) => e.id === playerId)) return true;
-  const spare = cup.entrants.filter((e) => !e.human || !room.players.some((p) => p.id === e.id)).length;
+  const staying = cup.entrants.filter((e) => e.human && room.players.some((p) => p.id === e.id)).length;
   const waiting = room.players
     .filter((p) => p.connected && !cup.entrants.some((e) => e.id === p.id))
     .sort((a, b) => a.seat - b.seat);
   const place = waiting.findIndex((p) => p.id === playerId);
-  return place >= 0 && place < spare;
+  return place >= 0 && staying + place < MAX_PLAYERS;
 }
 
 /**
@@ -50,7 +54,8 @@ export function lobbyStatusText(room: LobbyState, myPlayerId: string | null, hos
   const NEXT = ' You are in the next one!';
   if (!cup) return (phase === 'results' ? 'The race just finished.' : 'A race is on.') + NEXT;
   const last = cup.raceIndex >= cup.tracks.length - 1;
-  if (cup.finished || phase === 'podium' || (phase === 'results' && last)) return `The cup just finished.${NEXT}`;
+  if (cup.finished || phase === 'podium' || (phase === 'results' && last))
+    return `The cup just finished.${NEXT}`;
   if (last && phase !== 'draft') return `The last cup race is on.${NEXT}`;
   const what =
     phase === 'draft'

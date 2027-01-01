@@ -5,6 +5,7 @@ import type { DraftState, RoomAuthority } from '@/core/net';
 import type { RaceResult, RaceSetup } from '@/core/sim';
 import { PILOT_IDS, UPGRADE_IDS } from '@/core/types';
 import { createRoomAuthority, handoverState, type RoomOptions } from '@/game/room';
+import { seatNewcomers } from '@/game/room/cup';
 import { DRAFT } from '@/game/tuning';
 import { CUP_TRACKS } from '@/tracks';
 
@@ -321,27 +322,39 @@ describe('room: people joining and leaving mid-cup', () => {
     expect(room.state.cup!.entrants.map((e) => e.id)).toContain('late');
   });
 
-  it('keeps a late joiner waiting only when the cup has no computer driver to replace', () => {
+  it('gives a late joiner a kart of their own in a cup of friends only, as long as the grid has places', () => {
     const room = cupRoom(['a', 'b'], {}, false);
     race(room, 1, ['a', 'b']);
     room.addPlayer({ id: 'late', name: 'Late', pilot: 'rook', host: false });
     room.advance(0);
-    expect(room.state.cup!.entrants.map((e) => e.id).sort()).toEqual(['a', 'b']);
+    const entrants = room.state.cup!.entrants;
+    expect(entrants.map((e) => e.id)).toEqual(['a', 'b', 'late']);
+    expect(entrants[2]).toMatchObject({ seat: 2, name: 'Late', pilot: 'rook', human: true, points: 0, bestRank: 0 });
+    // Last in the standings, so the first to pick an upgrade.
+    expect(draftOf(room).order).toEqual(['late', 'b', 'a']);
     everyonePicks(room);
     room.advance(0);
     const second = room.beginRace(2);
-    expect(second.karts.map((k) => k.entrant).sort()).toEqual(['a', 'b']);
-    // ... and the next cup has them from its first race.
-    room.raceStarted();
-    room.endRace([]);
-    room.advance(0);
-    everyonePicks(room);
-    room.advance(0);
-    race(room, 3, []);
-    expect(room.advance(0)).toBe('podium');
-    expect(room.advance(0)).toBe('lobby');
-    const next = room.beginRace(4);
-    expect(next.karts.filter((k) => k.human).map((k) => k.entrant).sort()).toEqual(['a', 'b', 'late']);
+    expect(second.karts.map((k) => k.entrant).sort()).toEqual(['a', 'b', 'late']);
+    expect(second.karts.find((k) => k.entrant === 'late')).toMatchObject({ human: true, id: 0 });
+    expect(second.karts.find((k) => k.entrant === 'late')!.upgrades).toHaveLength(1);
+  });
+
+  it('keeps a late joiner waiting only when eight people race for the cup', () => {
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const room = cupRoom(eight, {}, false);
+    race(room, 1, eight);
+    const full = room.state.cup!;
+    const late = { id: 'late', name: 'Late', pilot: PILOT_IDS[0]!, seat: 0, host: false, connected: true };
+    expect(seatNewcomers(full, [...room.state.players, late])).toBe(full);
+  });
+
+  it('never gives two racers of a cup the same colour', () => {
+    const room = cupRoom(['a', 'b'], {}, false);
+    race(room, 1, ['a', 'b']);
+    const late = { id: 'late', name: 'Late', pilot: PILOT_IDS[0]!, seat: 1, host: false, connected: true };
+    const seats = seatNewcomers(room.state.cup!, [...room.state.players, late]).entrants.map((e) => e.seat);
+    expect(new Set(seats).size).toBe(3);
   });
 
   it('gives a late joiner the seat of someone who left the cup for good when no computer driver is left', () => {
