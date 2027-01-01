@@ -1,0 +1,85 @@
+/*
+ * Page essentials for a full-viewport game on phones and laptops.
+ * Only what every screen needs lives here; screens and the HUD bring their own styles.
+ */
+
+:root {
+  --bg: #070a1a;
+  --text: #e8f1ff;
+
+  /* Notch, rounded corners and home indicator. Anything a thumb must reach stays inside these. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none; /* no pull-to-refresh, no rubber-band scrolling */
+}
+
+html {
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%; /* iOS must not enlarge text when the phone is turned sideways */
+  text-size-adjust: 100%;
+  /* No pinch or double-tap zoom anywhere (iOS ignores user-scalable=no); scrolling lists still scroll. */
+  touch-action: pan-x pan-y;
+}
+
+body {
+  /* Fixed, so that nothing (focus, touch drags, the on-screen keyboard) can scroll the page. */
+  position: fixed;
+  inset: 0;
+  height: 100vh; /* fallback for browsers without dynamic viewport units */
+  height: 100dvh; /* the visible height, which changes as mobile toolbars slide in and out */
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.3;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none; /* no long-press menu */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Text fields must stay selectable and editable. */
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none; /* touches on the game view are input, never scroll or zoom */
+}
+
+/*
+ * The DOM layer above the canvas: menus, HUD, touch controls.
+ * It lets pointer events through to the canvas; a child that needs input opts in with `pointer-events: auto`.
+ */
+#ui {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}

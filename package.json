@@ -1,0 +1,32 @@
+{
+  "name": "nebula-dash",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sci-fi kart racing for up to 8 — tap the link and race.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "node e2e/smoke.cjs",
+    "check": "npm run typecheck && npm test && npm run build",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "peerjs": "1.5.5",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
