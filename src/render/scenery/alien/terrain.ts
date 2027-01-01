@@ -7,7 +7,7 @@
  * that stands beside the road is still placed in the road's own frame.
  */
 import { BufferAttribute, BufferGeometry } from 'three';
-import { EDGE_WALL, type TrackRuntime } from '@/core/track';
+import { EDGE_WALL } from '@/core/track';
 import { roadClearance } from '../common/placement';
 import { C, gridGeometry, lerp, lin, makeNoise, painted, smoothstep } from './kit';
 import { isTunnel, type RoadInfo } from './roadinfo';
@@ -97,7 +97,12 @@ export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | nul
     for (let ix = 0; ix < nx; ix++) {
       const x = xs[ix]!;
       const z = zs[iz]!;
-      const cell = Math.max(ix > 0 ? x - xs[ix - 1]! : CELL, ix < nx - 1 ? xs[ix + 1]! - x : CELL, iz > 0 ? z - zs[iz - 1]! : CELL, iz < nz - 1 ? zs[iz + 1]! - z : CELL);
+      const cell = Math.max(
+        ix > 0 ? x - xs[ix - 1]! : CELL,
+        ix < nx - 1 ? xs[ix + 1]! - x : CELL,
+        iz > 0 ? z - zs[iz - 1]! : CELL,
+        iz < nz - 1 ? zs[iz + 1]! - z : CELL,
+      );
       let sumW = 0;
       let sumY = 0;
       let edge = Infinity;
@@ -216,11 +221,18 @@ export function buildTerrain(info: RoadInfo, seed: number, river: RiverCut | nul
     g = lerp(g, lerp(mossA[1], mossB[1], n2) * grain, moss);
     b = lerp(b, lerp(mossA[2], mossB[2], n2) * grain, moss);
     // glowmoss: a few bright patches, each a handful of triangles, not a sprinkle
-    const spark = flat * smoothstep(0.8, 0.84, noise(x / 15 + 80, z / 15 + 33)) * smoothstep(0.35, 0.6, noise(x / 5 + 3, z / 5 + 90));
+    const spark =
+      flat *
+      smoothstep(0.8, 0.84, noise(x / 15 + 80, z / 15 + 33)) *
+      smoothstep(0.35, 0.6, noise(x / 5 + 3, z / 5 + 90));
     r = lerp(r, glow[0], spark);
     g = lerp(g, glow[1], spark);
     b = lerp(b, glow[2], spark);
-    const far = smoothstep(120, 320, Math.min(Math.max(minX - x, x - maxX, 0) + Math.max(minZ - z, z - maxZ, 0), 400));
+    const far = smoothstep(
+      120,
+      320,
+      Math.min(Math.max(minX - x, x - maxX, 0) + Math.max(minZ - z, z - maxZ, 0), 400),
+    );
     r = lerp(r, haze[0], far * 0.8);
     g = lerp(g, haze[1], far * 0.8);
     b = lerp(b, haze[2], far * 0.8);
@@ -253,7 +265,8 @@ export function buildVerges(info: RoadInfo, terrain: Terrain): BufferGeometry[] 
       const edges = side < 0 ? rb.edgeL : rb.edgeR;
       let rows: Float32Array[] = [];
       const flush = (): void => {
-        if (rows.length > 1) out.push(painted(gridGeometry(rows), { c: C.moss, c2: C.mossBright, mottle: 0.12 }));
+        if (rows.length > 1)
+          out.push(painted(gridGeometry(rows), { c: C.moss, c2: C.mossBright, mottle: 0.12 }));
         rows = [];
       };
       const last = rb.closed ? rb.n : rb.n - 1;
@@ -263,18 +276,30 @@ export function buildVerges(info: RoadInfo, terrain: Terrain): BufferGeometry[] 
         const e = rb.halfWidth[i]! + (side < 0 ? rb.shoulderL[i]! : rb.shoulderR[i]!) + VERGE_START;
         const at = (off: number, drop: number): [number, number, number] => {
           const d = side * (e + off);
-          return [rb.pos[i3]! + rb.right[i3]! * d + rb.up[i3]! * drop, rb.pos[i3 + 1]! + rb.right[i3 + 1]! * d + rb.up[i3 + 1]! * drop, rb.pos[i3 + 2]! + rb.right[i3 + 2]! * d + rb.up[i3 + 2]! * drop];
+          return [
+            rb.pos[i3]! + rb.right[i3]! * d + rb.up[i3]! * drop,
+            rb.pos[i3 + 1]! + rb.right[i3 + 1]! * d + rb.up[i3 + 1]! * drop,
+            rb.pos[i3 + 2]! + rb.right[i3 + 2]! * d + rb.up[i3 + 2]! * drop,
+          ];
         };
         const a = at(0, -0.08);
         const b = at(VERGE_REACH, 0);
-        const blocked = edges[i] !== EDGE_WALL || isTunnel(rb, i) || roadClearance(track, b[0], b[1], b[2], 30, 30) < VERGE_REACH * 0.7 || roadClearance(track, a[0], a[1], a[2], 30, 30) < 0.3;
+        const blocked =
+          edges[i] !== EDGE_WALL ||
+          isTunnel(rb, i) ||
+          roadClearance(track, b[0], b[1], b[2], 30, 30) < VERGE_REACH * 0.7 ||
+          roadClearance(track, a[0], a[1], a[2], 30, 30) < 0.3;
         if (blocked) {
           flush();
           continue;
         }
         b[1] = terrain.heightAt(b[0], b[2]) - 0.3;
         // a low shoulder of earth a third of the way out keeps the bank from looking like a ramp
-        const m: [number, number, number] = [lerp(a[0], b[0], 0.35), lerp(a[1], b[1], 0.2), lerp(a[2], b[2], 0.35)];
+        const m: [number, number, number] = [
+          lerp(a[0], b[0], 0.35),
+          lerp(a[1], b[1], 0.2),
+          lerp(a[2], b[2], 0.35),
+        ];
         rows.push(Float32Array.from(side < 0 ? [...b, ...m, ...a] : [...a, ...m, ...b]));
       }
       flush();
@@ -288,12 +313,9 @@ export function groundBeside(terrain: Terrain, roadY: number, x: number, z: numb
   const land = terrain.heightAt(x, z);
   const t = Math.min(1, Math.max(0, (offset - VERGE_START) / VERGE_REACH));
   // matches the verge's two slopes closely enough for plants that are sunk a little
-  const bank = t < 0.35 ? lerp(roadY - 0.08, lerp(roadY, land, 0.2), t / 0.35) : lerp(lerp(roadY, land, 0.2), land, (t - 0.35) / 0.65);
+  const bank =
+    t < 0.35
+      ? lerp(roadY - 0.08, lerp(roadY, land, 0.2), t / 0.35)
+      : lerp(lerp(roadY, land, 0.2), land, (t - 0.35) / 0.65);
   return t >= 1 ? land : Math.max(bank, land);
-}
-
-export function trackDown(track: TrackRuntime): number {
-  let y = 0;
-  for (let i = 0; i < track.main.n; i++) y += track.main.up[i * 3 + 1]!;
-  return y / track.main.n;
 }

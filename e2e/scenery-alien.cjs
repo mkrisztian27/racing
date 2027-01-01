@@ -28,8 +28,10 @@ const SHOTS = [
   { name: 'geysers', query: 's=545', variants: ['high', 'low'] }, // [geyserIn] 532
   { name: 'waterfall', query: 's=598', variants: ['high', 'phone'] }, // [waterfall] 617
   { name: 'valley', query: 's=690', variants: ['high'] }, // [valley] 714
-  { name: 'tail', query: 's=800', variants: ['high', 'low', 'phone'] }, // [tail] 825
+  // karts that take the cave skip main-road distances 611-797: the tail shot starts beyond it
+  { name: 'tail', query: 's=832', variants: ['high', 'low', 'phone'] }, // [tail] 825
   { name: 'bridge', query: 's=868', variants: ['high', 'low'] }, // [bridgeIn] 865
+  { name: 'bridge-mid', query: 's=892&kart=1', variants: ['high'] }, // [bridgeMid] 900
   { name: 'hairpin1', query: 's=965', variants: ['high'] }, // [hairpin1] 985
   { name: 'climb', query: 's=1040', variants: ['high', 'phone'] }, // [climb] 1058
   { name: 'hairpin2', query: 's=1110', variants: ['high'] }, // [hairpin2] 1125
@@ -57,13 +59,16 @@ withPreview(async ({ open }) => {
         const w = (worst[quality] ??= { drawCalls: 0, triangles: 0 });
         w.drawCalls = Math.max(w.drawCalls, stats.drawCalls);
         w.triangles = Math.max(w.triangles, stats.triangles);
-        console.log(`${file}  calls=${stats.drawCalls} tris=${stats.triangles} q=${stats.quality} s=${stats.s.toFixed(0)}${problems.length ? '  PROBLEMS: ' + problems.join(' | ') : ''}`);
+        console.log(
+          `${file}  calls=${stats.drawCalls} tris=${stats.triangles} q=${stats.quality} s=${stats.s.toFixed(0)}${problems.length ? '  PROBLEMS: ' + problems.join(' | ') : ''}`,
+        );
         if (problems.length) process.exitCode = 1;
       });
     }
   }
   // whole-frame numbers (track, karts and effects included), against the game's own budgets
-  for (const [quality, w] of Object.entries(worst)) console.log(`worst ${quality}: ${w.drawCalls} draw calls, ${w.triangles} triangles`);
+  for (const [quality, w] of Object.entries(worst))
+    console.log(`worst ${quality}: ${w.drawCalls} draw calls, ${w.triangles} triangles`);
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;

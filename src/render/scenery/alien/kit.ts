@@ -2,7 +2,19 @@
  * Shared tools for the Glowmoss Canyon scenery: colours, noise, places in the road frame, merged
  * batches with baked vertex colours, swept surfaces and small generated textures.
  */
-import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, Matrix4, Mesh, RepeatWrapping, RGBAFormat, Vector3, type Material } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  LinearFilter,
+  Matrix4,
+  Mesh,
+  RepeatWrapping,
+  RGBAFormat,
+  Vector3,
+  type Material,
+} from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Vec3 } from '@/core/math';
 import { makeFrame, type TrackRuntime } from '@/core/track';
@@ -11,9 +23,9 @@ import { makeFrame, type TrackRuntime } from '@/core/track';
 export const GLOW = 1.7;
 
 export const C = {
-  rockDark: 0x1c1f3e,
-  rock: 0x2a2c56,
-  rockViolet: 0x3b2f6e,
+  rockDark: 0x24284e,
+  rock: 0x2e3060,
+  rockViolet: 0x44377c,
   rockPale: 0x5f5a9c,
   moss: 0x103c34,
   mossBright: 0x1c6450,
@@ -52,7 +64,11 @@ const F = makeFrame();
 export function placeOn(track: TrackRuntime, ribbon: number, s: number, d = 0, h = 0): RoadPlace {
   track.frameAt(ribbon, s, F);
   return {
-    pos: { x: F.p.x + F.r.x * d + F.n.x * h, y: F.p.y + F.r.y * d + F.n.y * h, z: F.p.z + F.r.z * d + F.n.z * h },
+    pos: {
+      x: F.p.x + F.r.x * d + F.n.x * h,
+      y: F.p.y + F.r.y * d + F.n.y * h,
+      z: F.p.z + F.r.z * d + F.n.z * h,
+    },
     fwd: { ...F.t },
     up: { ...F.n },
     right: { ...F.r },
@@ -90,7 +106,18 @@ const ma = new Matrix4();
 const mb = new Matrix4();
 
 /** placeMatrix · translate(d, h, −a) · rotY(yaw) · tilt · scale, for one-off transforms. */
-export function xf(p: Place, d = 0, h = 0, a = 0, sx = 1, sy = sx, sz = sx, yaw = 0, tiltX = 0, tiltZ = 0): Matrix4 {
+export function xf(
+  p: Place,
+  d = 0,
+  h = 0,
+  a = 0,
+  sx = 1,
+  sy = sx,
+  sz = sx,
+  yaw = 0,
+  tiltX = 0,
+  tiltZ = 0,
+): Matrix4 {
   const m = placeMatrix(p, new Matrix4());
   m.multiply(ma.makeTranslation(d, h, -a));
   if (yaw !== 0) m.multiply(mb.makeRotationY(yaw));
@@ -102,7 +129,11 @@ export function xf(p: Place, d = 0, h = 0, a = 0, sx = 1, sy = sx, sz = sx, yaw 
 const col = new Color();
 
 /** sRGB hex → linear RGB written into `out`, optionally brightened. */
-export function lin(hex: number, gain = 1, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+export function lin(
+  hex: number,
+  gain = 1,
+  out: [number, number, number] = [0, 0, 0],
+): [number, number, number] {
   col.setHex(hex);
   out[0] = col.r * gain;
   out[1] = col.g * gain;
@@ -282,14 +313,22 @@ const tt = new Vector3();
  * A tube through `points` (x, y, z triples) with a radius per point: vines, tentacles, arches,
  * cables, the creature's neck. Ends are left open (they are buried or tapered to nothing).
  */
-export function tubeGeometry(points: ArrayLike<number>, radius: (t: number) => number, sides = 5): BufferGeometry {
+export function tubeGeometry(
+  points: ArrayLike<number>,
+  radius: (t: number) => number,
+  sides = 5,
+): BufferGeometry {
   const n = points.length / 3;
   const rows: Float32Array[] = [];
   tn.set(0.13, 0.97, 0.21);
   for (let i = 0; i < n; i++) {
     const i0 = Math.max(0, i - 1) * 3;
     const i1 = Math.min(n - 1, i + 1) * 3;
-    tt.set(points[i1]! - points[i0]!, points[i1 + 1]! - points[i0 + 1]!, points[i1 + 2]! - points[i0 + 2]!).normalize();
+    tt.set(
+      points[i1]! - points[i0]!,
+      points[i1 + 1]! - points[i0 + 1]!,
+      points[i1 + 2]! - points[i0 + 2]!,
+    ).normalize();
     // carry the side vector along the curve so the tube does not twist
     ta.crossVectors(tt, tn);
     if (ta.lengthSq() < 1e-6) ta.set(1, 0, 0);
@@ -312,7 +351,12 @@ export function tubeGeometry(points: ArrayLike<number>, radius: (t: number) => n
 }
 
 /** A tiny RGBA texture filled by `fn(u, v)` → [r, g, b, a] in 0..1. No canvas, so it runs in Node. */
-export function dataTexture(width: number, height: number, fn: (u: number, v: number) => readonly [number, number, number, number], repeat = false): DataTexture {
+export function dataTexture(
+  width: number,
+  height: number,
+  fn: (u: number, v: number) => readonly [number, number, number, number],
+  repeat = false,
+): DataTexture {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

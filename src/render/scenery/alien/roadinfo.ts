@@ -7,7 +7,8 @@ import { EDGE_OPEN, SURF_TUNNEL, type RibbonRuntime, type TrackRuntime } from '@
 import { roadClearance } from '../common/placement';
 import { smoothstep } from './kit';
 
-export type ZoneId = 'outpost' | 'slalom' | 'canyon' | 'geysers' | 'valley' | 'tail' | 'bridge' | 'climb' | 'wild';
+export type ZoneId =
+  'outpost' | 'slalom' | 'canyon' | 'geysers' | 'valley' | 'tail' | 'bridge' | 'climb' | 'wild';
 
 export interface ZoneStyle {
   /** How high the land rises beside the road, metres. */
@@ -27,9 +28,9 @@ export const ZONES: Record<ZoneId, ZoneStyle> = {
   canyon: { wall: 20, cliff: 15, mushrooms: 0.12, crystals: 1, ferns: 0.25, rocks: 0.7 },
   geysers: { wall: 3, cliff: 0, mushrooms: 0.1, crystals: 0.3, ferns: 0.3, rocks: 0.6 },
   valley: { wall: 9, cliff: 0, mushrooms: 0.7, crystals: 0.3, ferns: 1, rocks: 0.4 },
-  tail: { wall: 4, cliff: 0, mushrooms: 0.4, crystals: 0.2, ferns: 0.8, rocks: 0.3 },
+  tail: { wall: 4, cliff: 0, mushrooms: 0.55, crystals: 0.3, ferns: 0.8, rocks: 0.3 },
   bridge: { wall: 0, cliff: 0, mushrooms: 0, crystals: 0, ferns: 0, rocks: 0 },
-  climb: { wall: 5, cliff: 0, mushrooms: 0.5, crystals: 0.5, ferns: 0.9, rocks: 0.8 },
+  climb: { wall: 9, cliff: 0, mushrooms: 0.9, crystals: 0.8, ferns: 0.9, rocks: 0.8 },
   wild: { wall: 6, cliff: 0, mushrooms: 0.6, crystals: 0.4, ferns: 0.8, rocks: 0.5 },
 };
 
@@ -93,7 +94,8 @@ export function buildRoadInfo(track: TrackRuntime): RoadInfo {
     const c = new Float32Array(rb.n);
     const blur = Math.round(24 / rb.step);
     const reach = Math.round(26 / rb.step);
-    const at = (i: number): number => (rb.closed ? ((i % rb.n) + rb.n) % rb.n : Math.min(rb.n - 1, Math.max(0, i)));
+    const at = (i: number): number =>
+      rb.closed ? ((i % rb.n) + rb.n) % rb.n : Math.min(rb.n - 1, Math.max(0, i));
     for (let i = 0; i < rb.n; i++) {
       let sum = 0;
       for (let k = -blur; k <= blur; k++) sum += raw[at(i + k)]!;
@@ -125,7 +127,10 @@ export function buildRoadInfo(track: TrackRuntime): RoadInfo {
     chasm,
     zoneAt(ribbon, s) {
       const rb = track.ribbons[ribbon]!;
-      return zoneOfSample[sampleOf(main, ribbon === 0 ? s : track.mainS(ribbon, s))] ?? (rb.index === 0 ? 'wild' : 'valley');
+      return (
+        zoneOfSample[sampleOf(main, ribbon === 0 ? s : track.mainS(ribbon, s))] ??
+        (rb.index === 0 ? 'wild' : 'valley')
+      );
     },
     inside(ribbon, sample, side) {
       return smoothstep(0.006, 0.02, bend[ribbon]![sample]! * side);
@@ -136,7 +141,14 @@ export function buildRoadInfo(track: TrackRuntime): RoadInfo {
       const edge = rb.halfWidth[sample]! + (side < 0 ? rb.shoulderL[sample]! : rb.shoulderR[sample]!);
       for (let k = 1; k <= max; k += 1.5) {
         const d = side * (edge + k);
-        const c = roadClearance(track, rb.pos[i3]! + rb.right[i3]! * d, rb.pos[i3 + 1]! + rb.right[i3 + 1]! * d, rb.pos[i3 + 2]! + rb.right[i3 + 2]! * d, 60, 60);
+        const c = roadClearance(
+          track,
+          rb.pos[i3]! + rb.right[i3]! * d,
+          rb.pos[i3 + 1]! + rb.right[i3 + 1]! * d,
+          rb.pos[i3 + 2]! + rb.right[i3 + 2]! * d,
+          60,
+          60,
+        );
         if (c < Math.min(k, margin) - 0.3) return Math.max(0, k - margin);
       }
       return max;

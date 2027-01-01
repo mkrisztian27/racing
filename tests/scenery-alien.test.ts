@@ -1,4 +1,13 @@
-import { InstancedMesh, LineSegments, Matrix4, Mesh, PerspectiveCamera, Points, Vector3, type Object3D } from 'three';
+import {
+  InstancedMesh,
+  LineSegments,
+  Matrix4,
+  Mesh,
+  PerspectiveCamera,
+  Points,
+  Vector3,
+  type Object3D,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Quality } from '@/core/types';
 import { findRoadIntrusions } from '@/render/scenery/common/roadcheck';
@@ -106,14 +115,39 @@ describe('Glowmoss Canyon scenery', () => {
 
   it('every named set piece of the layout is present', () => {
     const scenery = buildAlienScenery({ track, quality: 'low' });
-    for (const name of ['terrain', 'rock', 'lights', 'hazardStems', 'mushrooms0', 'crystals', 'ferns', 'colossus', 'colossusTail', 'waterfall', 'waterfallVeil', 'river', 'skyObjects', 'fireflies', 'mist', 'steam']) {
+    for (const name of [
+      'terrain',
+      'rock',
+      'lights',
+      'hazardStems',
+      'mushrooms0',
+      'crystals',
+      'ferns',
+      'colossus',
+      'colossusTail',
+      'waterfall',
+      'waterfallVeil',
+      'river',
+      'skyObjects',
+      'fireflies',
+      'mist',
+      'steam',
+    ]) {
       expect(scenery.group.getObjectByName(name), name).toBeDefined();
     }
     scenery.dispose();
   });
 
   it('also builds on a layout with none of the tags or props (general jungle only)', () => {
-    const oval = buildTrack(makeOvalDef('alien', 'Oval', 'alien', { straight: 130, radius: 36, halfWidth: 6.5, bank: 14, rise: 10 }));
+    const oval = buildTrack(
+      makeOvalDef('alien', 'Oval', 'alien', {
+        straight: 130,
+        radius: 36,
+        halfWidth: 6.5,
+        bank: 14,
+        rise: 10,
+      }),
+    );
     const scenery = buildAlienScenery({ track: oval, quality: 'medium' });
     expect(scenery.group.children.length).toBeGreaterThan(5);
     expect(findRoadIntrusions(oval, scenery.group)).toEqual([]);

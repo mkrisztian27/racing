@@ -3,7 +3,17 @@
  * the valley and comes down on the sweeper hazard, so the thing that crosses the road is
  * visibly the tip of its tail.
  */
-import { BoxGeometry, ConeGeometry, InstancedMesh, Matrix4, Mesh, SphereGeometry, TorusGeometry, Vector3, type Material } from 'three';
+import {
+  BoxGeometry,
+  ConeGeometry,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+  type Material,
+} from 'three';
 import { sweeperD } from '@/core/hazards';
 import type { SweeperRuntime } from '@/core/track';
 import { Batch, C, GLOW, offsetPlace, placeMatrix, tubeGeometry, type RoadPlace } from './kit';
@@ -20,7 +30,10 @@ const TAIL_SEGMENTS = 16;
 const HALF = Math.PI / 2;
 
 function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: number, yaw = 0): Matrix4 {
-  return new Matrix4().makeTranslation(x, y, z).multiply(new Matrix4().makeRotationY(yaw)).multiply(new Matrix4().makeScale(rx, ry, rz));
+  return new Matrix4()
+    .makeTranslation(x, y, z)
+    .multiply(new Matrix4().makeRotationY(yaw))
+    .multiply(new Matrix4().makeScale(rx, ry, rz));
 }
 
 /**
@@ -30,7 +43,15 @@ function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: 
  * @param span   overall length of the animal along the road, metres
  * @param height height of the tail's arch above the road, metres
  */
-export function buildColossus(p: RoadPlace, side: number, ground: number, span: number, height: number, sweeper: SweeperRuntime | null, material: Material): Colossus {
+export function buildColossus(
+  p: RoadPlace,
+  side: number,
+  ground: number,
+  span: number,
+  height: number,
+  sweeper: SweeperRuntime | null,
+  material: Material,
+): Colossus {
   const k = span / 90;
   const away = side * (p.halfWidth + (side < 0 ? p.shoulderL : p.shoulderR) + 32 * k);
   const origin = offsetPlace(p, away, ground, 0);
@@ -44,26 +65,65 @@ export function buildColossus(p: RoadPlace, side: number, ground: number, span: 
   // neck and head, laid along the road towards the driver's way on, chin on the ground
   const headX = -side * 17 * k;
   const headZ = -42 * k;
-  b.add(tubeGeometry([0, 12 * k, -16 * k, -side * 4 * k, 12 * k, -26 * k, -side * 11 * k, 8 * k, -34 * k, headX, 4.5 * k, headZ + 2 * k], (t) => (8 - 3.5 * t) * k, 8), SKIN);
+  b.add(
+    tubeGeometry(
+      [
+        0,
+        12 * k,
+        -16 * k,
+        -side * 4 * k,
+        12 * k,
+        -26 * k,
+        -side * 11 * k,
+        8 * k,
+        -34 * k,
+        headX,
+        4.5 * k,
+        headZ + 2 * k,
+      ],
+      (t) => (8 - 3.5 * t) * k,
+      8,
+    ),
+    SKIN,
+  );
   b.add(ball(), SKIN, ellipsoid(headX, 3.6 * k, headZ, 5 * k, 4.2 * k, 7 * k, -side * 0.35));
-  b.add(ball(), BELLY, ellipsoid(headX - side * 1.5 * k, 2.2 * k, headZ - 5.5 * k, 3.4 * k, 2.4 * k, 4 * k, -side * 0.35));
+  b.add(
+    ball(),
+    BELLY,
+    ellipsoid(headX - side * 1.5 * k, 2.2 * k, headZ - 5.5 * k, 3.4 * k, 2.4 * k, 4 * k, -side * 0.35),
+  );
   // closed eyes: a soft glowing line on each side of the head
   for (const e of [-1, 1]) {
-    b.add(new TorusGeometry(1.1 * k, 0.16 * k, 3, 8, Math.PI), { c: C.cyan, gain: GLOW }, new Matrix4().makeTranslation(headX + e * 4.3 * k, 4.6 * k, headZ - 1.5 * k).multiply(new Matrix4().makeRotationY(HALF)).multiply(new Matrix4().makeRotationZ(Math.PI)));
+    b.add(
+      new TorusGeometry(1.1 * k, 0.16 * k, 3, 8, Math.PI),
+      { c: C.cyan, gain: GLOW },
+      new Matrix4()
+        .makeTranslation(headX + e * 4.3 * k, 4.6 * k, headZ - 1.5 * k)
+        .multiply(new Matrix4().makeRotationY(HALF))
+        .multiply(new Matrix4().makeRotationZ(Math.PI)),
+    );
   }
   // a crest of glowing fins down the spine, and spots along the flank that faces the road
   for (let i = 0; i < 9; i++) {
     const t = i / 8;
     const z = (-20 + 42 * t) * k;
     const y = (17.5 + 5.5 * Math.sin(Math.min(1, t * 1.25) * Math.PI) - (t < 0.15 ? 4 : 0)) * k;
-    b.add(new ConeGeometry(1.5 * k, (3.2 + 2 * Math.sin(t * Math.PI)) * k, 4), { c: C.pink, c2: 0xffffff, gain: 1.3 }, new Matrix4().makeTranslation(0, y, z).multiply(new Matrix4().makeScale(0.45, 1, 1.3)));
+    b.add(
+      new ConeGeometry(1.5 * k, (3.2 + 2 * Math.sin(t * Math.PI)) * k, 4),
+      { c: C.pink, c2: 0xffffff, gain: 1.3 },
+      new Matrix4().makeTranslation(0, y, z).multiply(new Matrix4().makeScale(0.45, 1, 1.3)),
+    );
   }
   for (let i = 0; i < 10; i++) {
     const t = i / 9;
     const z = (-17 + 36 * t) * k;
     const y = (9 + 3 * Math.sin(t * 7)) * k;
     const r = (0.7 + 0.5 * ((i * 7) % 3)) * k;
-    b.add(new SphereGeometry(r, 6, 4), { c: i % 3 === 0 ? C.pink : C.cyan, gain: GLOW }, new Matrix4().makeTranslation(-side * (14.2 - 2.2 * Math.abs(t - 0.45) * 2) * k, y, z));
+    b.add(
+      new SphereGeometry(r, 6, 4),
+      { c: i % 3 === 0 ? C.pink : C.cyan, gain: GLOW },
+      new Matrix4().makeTranslation(-side * (14.2 - 2.2 * Math.abs(t - 0.45) * 2) * k, y, z),
+    );
   }
   b.add(new BoxGeometry(0.3 * k, 0.3 * k, 0.3 * k), SKIN, new Matrix4().makeTranslation(0, -2, 0));
   const body = b.mesh(material, 'colossus')!;
@@ -80,7 +140,12 @@ export function buildColossus(p: RoadPlace, side: number, ground: number, span: 
   // it follows the hazard across the road, inside the hazard's own footprint below the clear height
   tail.userData.ignoreRoadCheck = true;
 
-  const toWorld = (d: number, h: number, a: number, out: Vector3): Vector3 => out.set(p.pos.x + p.right.x * d + p.up.x * h + p.fwd.x * a, p.pos.y + p.right.y * d + p.up.y * h + p.fwd.y * a, p.pos.z + p.right.z * d + p.up.z * h + p.fwd.z * a);
+  const toWorld = (d: number, h: number, a: number, out: Vector3): Vector3 =>
+    out.set(
+      p.pos.x + p.right.x * d + p.up.x * h + p.fwd.x * a,
+      p.pos.y + p.right.y * d + p.up.y * h + p.fwd.y * a,
+      p.pos.z + p.right.z * d + p.up.z * h + p.fwd.z * a,
+    );
   const p0 = toWorld(away, ground + 15 * k, -22 * k, new Vector3());
   const p1 = toWorld(away * 0.8, height * 1.25, -30 * k, new Vector3());
   const p2 = new Vector3();
@@ -109,7 +174,11 @@ export function buildColossus(p: RoadPlace, side: number, ground: number, span: 
       const b1 = 3 * u * u * t;
       const b2 = 3 * u * t * t;
       const b3 = t * t * t;
-      pos.set(b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x, b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y, b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z);
+      pos.set(
+        b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+        b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y,
+        b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z,
+      );
       tan.set(
         3 * u * u * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * t * t * (p3.x - p2.x),
         3 * u * u * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * t * t * (p3.y - p2.y),
@@ -121,7 +190,7 @@ export function buildColossus(p: RoadPlace, side: number, ground: number, span: 
       if (ax.lengthSq() < 1e-4) ax.set(p.right.x, p.right.y, p.right.z);
       ax.normalize();
       az.crossVectors(ax, tan);
-      const r = (5.2 * k) * u + tipRadius * t;
+      const r = 5.2 * k * u + tipRadius * t;
       m.makeBasis(ax, tan, az);
       m.scale(breath.set(r, Math.max(r * 0.8, len * 0.62), r));
       m.setPosition(pos);
@@ -132,4 +201,3 @@ export function buildColossus(p: RoadPlace, side: number, ground: number, span: 
   update(0);
   return { body, tail, update };
 }
-
