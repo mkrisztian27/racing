@@ -62,8 +62,10 @@ void main() {
   float c = smoothstep(0.5, 0.76, n) * fade;
   float cover = clamp(s.a + c * 0.8, 0.0, 1.0);
   if (d.y > 0.0) {
-    col = moon(col, d, ${vec3(SKY_ART.megacityMoon)}, ${SKY_ART.megacityMoonRadius.toFixed(4)}, ${lin(0xffd9ec)}, normalize(vec3(-0.55, 0.45, 0.7)), cover);
-    col = moon(col, d, ${vec3(SKY_ART.megacityMoon2)}, ${SKY_ART.megacityMoon2Radius.toFixed(4)}, ${lin(0x9fe8ff)}, normalize(vec3(0.6, 0.3, 0.74)), cover);
+    // the drifting layer only veils the moons lightly; the painted clouds hide them
+    float veil = clamp(s.a + c * 0.3, 0.0, 1.0);
+    col = moon(col, d, ${vec3(SKY_ART.megacityMoon)}, ${SKY_ART.megacityMoonRadius.toFixed(4)}, ${lin(0xffd9ec)}, normalize(vec3(-0.55, 0.45, 0.7)), veil);
+    col = moon(col, d, ${vec3(SKY_ART.megacityMoon2)}, ${SKY_ART.megacityMoon2Radius.toFixed(4)}, ${lin(0x9fe8ff)}, normalize(vec3(0.6, 0.3, 0.74)), veil);
   }
   float light = exp(-e * 3.0);
   vec3 cloud = mix(${lin(0x17133c)}, ${lin(0x5a2a84)}, light);

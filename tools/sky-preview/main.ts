@@ -8,6 +8,7 @@
  *   reduced=1          the reduced-motion setting
  *   bloom=0|1          the High tier's bloom pass (default: on at high)
  *   compare=1          today's three-colour gradient dome instead, for comparison
+ *   stage=0            hide the road and the box (to see the whole sphere)
  *   ui=0               hide the readout
  *
  * `window.__sky.shot(options)` rebuilds the scene with the same options and returns measurements;
@@ -57,6 +58,7 @@ interface ShotOptions {
   reduced: boolean;
   bloom: boolean | null;
   compare: boolean;
+  stage: boolean;
   seed: number;
   /** Frames to time after the first (which compiles the shaders). */
   frames: number;
@@ -90,7 +92,13 @@ const readout = document.getElementById('readout') as HTMLDivElement;
 if (query.get('ui') === '0') readout.style.display = 'none';
 
 // the game's settings (src/render/core/renderer.ts)
-const gl = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, preserveDrawingBuffer: true });
+const gl = new WebGLRenderer({
+  canvas,
+  antialias: false,
+  alpha: false,
+  stencil: false,
+  preserveDrawingBuffer: true,
+});
 gl.outputColorSpace = SRGBColorSpace;
 gl.toneMapping = NeutralToneMapping;
 gl.toneMappingExposure = 1.15;
@@ -98,7 +106,12 @@ gl.setPixelRatio(1);
 gl.setSize(window.innerWidth, window.innerHeight, false);
 
 const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.3, 2000);
-const FOG_DENSITY: Record<SkyTheme, number> = { megacity: 0.0032, orbital: 0.0012, alien: 0.0042, menu: 0.0012 };
+const FOG_DENSITY: Record<SkyTheme, number> = {
+  megacity: 0.0032,
+  orbital: 0.0012,
+  alien: 0.0042,
+  menu: 0.0012,
+};
 /** Today's gradient (src/render/core/palette.ts): top, horizon, bottom, fog, fraction of 900 stars. */
 const OLD_SKY: Record<SkyTheme, [number, number, number, number, number]> = {
   megacity: [0x04051a, 0xb8329a, 0x120a38, 0x1a1245, 0.35],
@@ -113,7 +126,11 @@ function legacySky(theme: SkyTheme): { group: Group; dispose(): void } {
   const group = new Group();
   const domeGeometry = new SphereGeometry(900, 24, 16);
   const domeMaterial = new ShaderMaterial({
-    uniforms: { uTop: { value: new Color(top) }, uHorizon: { value: new Color(horizon) }, uBottom: { value: new Color(bottom) } },
+    uniforms: {
+      uTop: { value: new Color(top) },
+      uHorizon: { value: new Color(horizon) },
+      uBottom: { value: new Color(bottom) },
+    },
     vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom; varying vec3 vDir;
       void main() {
@@ -159,7 +176,15 @@ function legacySky(theme: SkyTheme): { group: Group; dispose(): void } {
   stars.renderOrder = -9;
   stars.frustumCulled = false;
   group.add(dome, stars);
-  return { group, dispose: () => (domeGeometry.dispose(), domeMaterial.dispose(), starGeometry.dispose(), starMaterial.dispose()) };
+  return {
+    group,
+    dispose: () => (
+      domeGeometry.dispose(),
+      domeMaterial.dispose(),
+      starGeometry.dispose(),
+      starMaterial.dispose()
+    ),
+  };
 }
 
 // ---- the stage: a strip of road and a kart-sized box ----------------------------------------------
@@ -213,6 +238,7 @@ let current: ShotOptions = {
   reduced: query.get('reduced') === '1',
   bloom: query.has('bloom') ? query.get('bloom') === '1' : null,
   compare: query.get('compare') === '1',
+  stage: query.get('stage') !== '0',
   seed: number('seed', 20270101),
   frames: 4,
 };
@@ -231,13 +257,20 @@ function build(o: ShotOptions): void {
     legacy = null;
   }
   current = o;
+  stage.visible = o.stage;
   let fog: number;
   if (o.compare) {
     legacy = legacySky(o.theme);
     scene.add(legacy.group);
     fog = OLD_SKY[o.theme][3];
   } else {
-    sky = createThemeSky(o.theme, { quality: o.quality, renderer: gl, reducedMotion: o.reduced, seed: o.seed, measure: true });
+    sky = createThemeSky(o.theme, {
+      quality: o.quality,
+      renderer: gl,
+      reducedMotion: o.reduced,
+      seed: o.seed,
+      measure: true,
+    });
     scene.add(sky.group);
     fog = sky.horizon;
     sun.position.set(sky.lightDirection[0], sky.lightDirection[1], sky.lightDirection[2]);
@@ -283,7 +316,7 @@ function shot(options: Partial<ShotOptions>): ShotInfo {
   stage.visible = false;
   gl.setRenderTarget(probe);
   gl.render(scene, camera);
-  stage.visible = true;
+  stage.visible = current.stage;
   const calls = gl.info.render.calls;
   const triangles = gl.info.render.triangles;
   const points = gl.info.render.points;

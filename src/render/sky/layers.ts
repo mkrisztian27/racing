@@ -101,7 +101,7 @@ export function createBeams(count: number, seed: number): Layer<BeamUniforms> {
       in vec3 vColor;
       void main() {
         float across = 1.0 - abs(vUv.y);
-        float along = (1.0 - vUv.x);
+        float along = max(1.0 - vUv.x, 0.0); // never below zero: the square root would poison the pixel
         float a = across * across * along * sqrt(along) * smoothstep(0.0, 0.03, vUv.x);
         gl_FragColor = vec4(vColor * a, 1.0);
         #include <colorspace_fragment>
@@ -222,10 +222,10 @@ export function createShootingStar(): Layer<ShootingUniforms> {
       void main() {
         float swell = sin(3.14159265 * uProgress);
         float head = uProgress * 0.42;
-        float at = head - (1.0 - position.x) * 0.16 * swell;
+        float at = head - (1.0 - position.x) * 0.2 * swell;
         vec3 dir = uFrom * cos(at) + uAlong * sin(at);
         vec3 forward = uAlong * cos(at) - uFrom * sin(at);
-        vec3 p = dir + cross(dir, forward) * (position.y * 0.0045);
+        vec3 p = dir + cross(dir, forward) * (position.y * 0.0055);
         vec4 clip = projectionMatrix * vec4(mat3(modelViewMatrix) * p * 100.0, 1.0);
         gl_Position = clip.xyww;
         vUv = position.xy;
@@ -236,7 +236,7 @@ export function createShootingStar(): Layer<ShootingUniforms> {
       in float vGain;
       void main() {
         float across = 1.0 - abs(vUv.y);
-        float tail = vUv.x * vUv.x * vUv.x;
+        float tail = max(vUv.x, 0.0) * vUv.x * vUv.x;
         float headGlow = smoothstep(0.9, 1.0, vUv.x) * (1.0 - smoothstep(0.985, 1.0, vUv.x));
         float a = across * across * (tail * 0.9 + headGlow * 1.2) * vGain;
         gl_FragColor = vec4(mix(vec3(0.45, 0.7, 1.0), vec3(1.0, 0.98, 0.95), vUv.x * vUv.x) * a * 1.5, 1.0);

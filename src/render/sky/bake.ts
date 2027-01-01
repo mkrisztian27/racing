@@ -82,10 +82,11 @@ export function bakeSky(renderer: SkyRenderer, o: BakeOptions): BakedSky {
       uUp: { value: new Vector3() },
       uFwd: { value: new Vector3() },
       uSeed: { value: new Vector3(...seedOffset(o.seed)) },
-      // painted star dust is sized in texels of the face, and the largest dots are dimmed on
-      // small faces where they would be magnified into blobs
+      // painted star dust is sized in texels of the face; the largest dots are dimmed on small
+      // faces, and left out on the smallest, where they would be magnified into blobs (the
+      // crisp star points on top carry the sky there)
       uStarScale: { value: o.faceSize >= 1024 ? 1 : o.faceSize >= 512 ? 0.7 : 0.55 },
-      uStarGain: { value: o.faceSize >= 1024 ? 1 : o.faceSize >= 512 ? 0.75 : 0.4 },
+      uStarGain: { value: o.faceSize >= 1024 ? 1 : o.faceSize >= 512 ? 0.7 : 0 },
       uNoise: { value: o.noise },
     },
     vertexShader: BAKE_VERTEX,

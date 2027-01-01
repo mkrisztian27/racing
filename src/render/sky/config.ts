@@ -29,7 +29,7 @@ export interface SkyTier {
 export const SKY_TIERS: Record<Quality, SkyTier> = {
   low: {
     faceSize: 256,
-    stars: { megacity: 90, orbital: 500, alien: 260, menu: 400 },
+    stars: { megacity: 90, orbital: 700, alien: 320, menu: 500 },
     auroraCurtains: 1,
     cloudTaps: 1,
     spores: 40,

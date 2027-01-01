@@ -104,6 +104,13 @@ vec2 starCells(vec3 d, float scale, float density) {
   float dist = length(f - o);
   return vec2(on * (0.2 + 0.8 * r.y * r.y) * smoothstep(0.17, 0.02, dist), r.z);
 }
+// The same on a flat plane: lamps of a city seen from above.
+vec2 lampCells(vec2 p, float density) {
+  vec2 i = floor(p);
+  vec3 r = hash33(vec3(i, 3.7));
+  vec2 o = 0.25 + 0.5 * hash33(vec3(i, 11.3)).xy;
+  return vec2(step(1.0 - density, r.x) * (0.25 + 0.75 * r.y) * smoothstep(0.13, 0.02, length(fract(p) - o)), r.z);
+}
 vec3 starTint(float t) {
   return mix(mix(vec3(0.62, 0.75, 1.0), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.55, t)), vec3(1.0, 0.72, 0.5), smoothstep(0.7, 1.0, t));
 }
@@ -125,9 +132,9 @@ vec3 curtain(vec3 d, vec2 ring, float base, float freq, vec2 offset, vec2 scroll
   float rays = texture(uNoise, ring * (freq * 4.6) + offset * 3.0 + vec2(w.g * 0.22, w.r * 0.1) - scroll * 2.0).b;
   rays = 0.3 + 0.7 * smoothstep(0.2, 0.8, rays);
   float gaps = smoothstep(0.3, 0.55, w.g);
-  float body = smoothstep(0.0, 0.03, t) * exp(-t * 4.6);
+  float body = smoothstep(0.0, 0.03, t) * (exp(-t * 4.6) * 0.72 + exp(-t * 16.0) * 0.5);
   float edge = smoothstep(0.0, 0.008, t) * exp(-t * 38.0);
-  vec3 tint = mix(${lin(0x2dffa0)}, ${lin(0xa850ff)}, smoothstep(0.02, 0.34, t));
+  vec3 tint = mix(${lin(0x2dffa0)}, ${lin(0xa850ff)}, smoothstep(0.06, 0.42, t));
   return (tint * (body * rays * 0.72) + ${lin(0x9dffd0)} * (edge * 0.6)) * gaps;
 }
 vec3 aurora(vec3 d, vec4 scroll) {
@@ -156,7 +163,8 @@ vec3 moon(vec3 col, vec3 d, vec3 centre, float radius, vec3 tint, vec3 light, fl
   vec3 upward = cross(centre, side);
   vec2 uv = vec2(dot(d, side), dot(d, upward)) / radius;
   float x = length(uv);
-  float halo = exp(-max(x - 1.0, 0.0) * 1.5) * 0.3 + exp(-x * 0.45) * 0.1;
+  // the wide haze fades out before the early return above, so that edge never shows
+  float halo = exp(-max(x - 1.0, 0.0) * 1.5) * 0.3 + exp(-x * 0.45) * 0.1 * smoothstep(0.5, 0.8, c);
   col += tint * halo * (1.0 - 0.55 * occlusion);
   if (x < 1.06) {
     float z = sqrt(max(0.0, 1.0 - x * x));
@@ -168,7 +176,8 @@ vec3 moon(vec3 col, vec3 d, vec3 centre, float radius, vec3 tint, vec3 light, fl
     // the sunlit limb is the one part allowed to glow
     surface += tint * 0.6 * lit * lit * smoothstep(0.8, 1.0, x);
     float disc = 1.0 - smoothstep(0.97, 1.03, x);
-    col = mix(col, surface, disc * (1.0 - 0.8 * occlusion));
+    // thick cloud hides the ball completely (its halo still glows through); thin cloud veils it
+    col = mix(col, surface, disc * (1.0 - 0.92 * smoothstep(0.2, 0.75, occlusion)));
   }
   return col;
 }
@@ -193,14 +202,16 @@ vec3 paint(vec3 d, out float mask) {
   col += ${lin(0xff8a5a)} * exp(-e * 26.0) * 0.28 * smoothstep(0.45, 0.8, district) * rise;
   // a few faint stars the haze lets through
   vec2 s1 = starCells(d, 70.0 * uStarScale, 0.07);
-  col += starTint(s1.y) * s1.x * smoothstep(0.25, 0.7, e) * 0.4;
+  col += starTint(s1.y) * s1.x * smoothstep(0.25, 0.7, e) * 0.4 * uStarGain;
   // clouds lit from below
   vec2 p = d.xz / (e + 0.1);
-  vec3 cp = vec3(p * 0.4, 1.3) + uSeed;
+  vec3 cp = vec3(p * 0.62, 1.3) + uSeed;
   float warp = fbm(cp * 2.1 + 4.0);
   float n = fbm(cp + vec3(warp * 0.7, warp * 0.45, 0.0));
-  float c = smoothstep(0.47, 0.68, n);
-  float fade = smoothstep(0.0, 0.08, h) * (1.0 - 0.45 * smoothstep(0.5, 1.0, e));
+  // the clouds part round the big moon, so it is never lost behind the painting
+  float c = smoothstep(0.47, 0.68, n) * (1.0 - 0.9 * smoothstep(0.93, 0.995, dot(d, MEGACITY_MOON)));
+  // thinner overhead, where the flat projection would show them hugely magnified
+  float fade = smoothstep(0.0, 0.08, h) * (1.0 - 0.75 * smoothstep(0.4, 0.95, e));
   float light = exp(-e * 3.0);
   float body = smoothstep(0.55, 0.8, n);
   vec3 cloud = mix(${lin(0x141238)}, ${lin(0x54287e)}, light * 0.8 + 0.12);
@@ -238,12 +249,13 @@ vec3 paint(vec3 d, out float mask) {
     float depth = -h;
     col = mix(HORIZON, ${lin(0x120930)}, smoothstep(0.0, 0.4, depth));
     vec2 g = d.xz / (depth + 0.03);
-    float far = exp(-length(g) * 0.11);
-    vec2 l1 = starCells(vec3(g * 3.0, 0.37) + uSeed, 1.0, 0.55);
-    vec2 l2 = starCells(vec3(g * 7.0, 0.61) + uSeed, 1.0, 0.5);
+    // lamps thin out with distance, and straight below they would be magnified into discs
+    float far = exp(-length(g) * 0.11) * (1.0 - smoothstep(0.16, 0.5, depth));
+    vec2 l1 = lampCells(g * 3.0 + uSeed.xy, 0.6);
+    vec2 l2 = lampCells(g * 7.0 + uSeed.yz, 0.55);
     vec3 lampCol = mix(${lin(0xff5fc8)}, ${lin(0x6ad8ff)}, step(0.55, l1.y));
     float blocks = smoothstep(0.35, 0.65, fbm3(vec3(g * 0.35, 5.0) + uSeed));
-    col += (lampCol * l1.x * 0.5 + ${lin(0xffc27a)} * l2.x * 0.3) * far * blocks * smoothstep(0.01, 0.07, depth);
+    col += (lampCol * l1.x * 0.6 + ${lin(0xffc27a)} * l2.x * 0.4) * far * (0.25 + 0.75 * blocks) * smoothstep(0.01, 0.07, depth);
     col += ${lin(0xb03aa0)} * 0.1 * blocks * far * smoothstep(0.0, 0.1, depth);
     mask = 0.0;
   }
@@ -290,7 +302,7 @@ vec3 paint(vec3 d, out float mask) {
   vec2 s1 = starCells(d, 60.0 * uStarScale, 0.55 * crowd);
   vec2 s2 = starCells(d + 0.37, 120.0 * uStarScale, 0.7 * crowd);
   vec2 s3 = starCells(d + 0.71, 230.0 * uStarScale, 0.75 * crowd);
-  col += starTint(s1.y) * s1.x * 0.8 * uStarGain + starTint(s2.y) * s2.x * 0.55 + starTint(s3.y) * s3.x * 0.4;
+  col += starTint(s1.y) * s1.x * 0.8 * uStarGain + starTint(s2.y) * s2.x * 0.55 * min(1.0, uStarGain + 0.45) + starTint(s3.y) * s3.x * 0.4;
   mask = clamp(teal + violet, 0.0, 1.0);
   return col;
 }
@@ -315,7 +327,7 @@ vec3 paint(vec3 d, out float mask) {
   vec2 s1 = starCells(d, 55.0 * uStarScale, 0.5);
   vec2 s2 = starCells(d + 0.41, 115.0 * uStarScale, 0.65);
   float starFade = smoothstep(0.08, 0.5, e);
-  col += (starTint(s1.y) * s1.x * 0.6 * uStarGain + starTint(s2.y) * s2.x * 0.42) * starFade;
+  col += (starTint(s1.y) * s1.x * 0.6 * uStarGain + starTint(s2.y) * s2.x * 0.42 * min(1.0, uStarGain + 0.45)) * starFade;
   // a faint milky river high up
   float river = exp(-pow(dot(d, normalize(vec3(0.5, 0.35, 0.8))), 2.0) * 22.0) * fbm(d * 5.0 + uSeed);
   col += ${lin(0x8f7bff)} * river * 0.16 * starFade;
@@ -366,6 +378,7 @@ export function bakeFragment(theme: SkyTheme, horizon: number): string {
 #define GALAXY_POLE ${vec3(SKY_ART.galaxyPole)}
 #define GALAXY_CORE ${vec3(SKY_ART.galaxyCore)}
 #define ALIEN_DUSK ${vec3(SKY_ART.alienDusk)}
+#define MEGACITY_MOON ${vec3(SKY_ART.megacityMoon)}
 #define NEBULA ${theme === 'menu' ? '0.7' : '1.0'}
 #define GALAXY ${theme === 'menu' ? '0.8' : '1.0'}
 uniform vec3 uRight;
