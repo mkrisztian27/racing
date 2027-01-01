@@ -2,7 +2,7 @@
 import type { KartState } from '@/core/sim';
 import type { Rng } from '@/core/rng';
 import type { ItemId } from '@/core/types';
-import { CPU } from '../tuning-ai';
+import { AI, CPU } from '../tuning-ai';
 import type { World } from '../world';
 
 export type Mistake = 'none' | 'lateBrake' | 'wide' | 'lift' | 'lateDrift';
@@ -13,6 +13,8 @@ export interface AiMemory {
   /** Race time at which the driver first presses the accelerator. */
   launchAt: number;
 
+  /** This driver's own preferred shift from the racing line, metres. */
+  lane: number;
   /** Sideways shift from the racing line the driver is currently holding, metres. */
   offset: number;
   /** Side picked to pass the current obstacle (-1 left, +1 right, 0 none) and until when it sticks. */
@@ -66,6 +68,7 @@ export function aiMemory(world: World, k: KartState): AiMemory {
       // Sharp drivers press inside the start-boost window before GO; slow ones react after it.
       launchAt:
         rng.range(-0.28, -0.05) + level.reaction * rng.range(0, 1.7) * (level.reaction > 0.15 ? 1 : 0),
+      lane: rng.range(-AI.laneSpread, AI.laneSpread),
       offset: 0,
       avoidSide: 0,
       avoidUntil: 0,

@@ -14,7 +14,7 @@ import {
 import { PILOT_IDS, type CpuLevel } from '@/core/types';
 import { aiInput } from '@/sim/ai';
 import { planAround, rubberBand, type Plan } from '@/sim/ai/awareness';
-import { yawLimit } from '@/sim/ai/driver';
+import { yawLimit } from '@/sim/ai/profile';
 import { bakedTrack, sampleAt } from '@/sim/ai/line';
 import { aiMemory } from '@/sim/ai/memory';
 import { buildTrack } from '@/sim/track/build';
@@ -101,7 +101,7 @@ class StraightRoadKart {
     else if (k.input.throttle > 0) v += Math.min(20, 0.8 * (top - v)) * k.input.throttle * DT;
     else v = Math.max(0, v - KART.coast * DT);
     this.steer += (k.input.steer - this.steer) * (1 - Math.exp(-12 * DT));
-    this.heading += yawLimit(v, top, k.mods.turn) * this.steer * DT;
+    this.heading += yawLimit(v, top) * k.mods.turn * this.steer * DT;
     this.travel += (this.heading - this.travel) * (1 - Math.exp(-10 * DT));
     const f = world.track.frameAt(0, k.at.s, frame);
     const hw = f.halfWidth - KART.radius;
@@ -225,7 +225,7 @@ describe('hazard timing', () => {
 });
 
 describe('planning round obstacles', () => {
-  const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false };
+  const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0 };
 
   function setUp(
     features: FeatureDef[],
@@ -258,7 +258,8 @@ describe('planning round obstacles', () => {
       planAround(world, k, aiMemory(world, k), bakedTrack(world.track), 25, 0, plan);
       const aim = lineAt(200) + plan.shift;
       expect(aim * openSide).toBeGreaterThanOrEqual(KART.radius + 0.5);
-      expect(plan.speedCap).toBe(Infinity);
+      // (No slowing down for it either.)
+      expect(plan.speedCap).toBeGreaterThanOrEqual(25);
     }
   });
 

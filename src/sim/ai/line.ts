@@ -1,7 +1,6 @@
 /**
  * The racing line: for every ribbon of a track, a lateral offset d(s) that cuts the corners
- * inside the road, the curvature of that line, and where drifting pays off. Baked once per
- * TrackRuntime and cached.
+ * inside the road, and the curvature of that line. Baked once per TrackRuntime and cached.
  *
  * The line is found in track coordinates from the ribbon's own lateral curvature, so it holds on
  * banked corners and inside the ring; its final curvature is measured on the actual 3D points.
@@ -32,8 +31,6 @@ export interface BakedRibbon {
   readonly hi: Float32Array;
   /** Signed curvature of the line, 1/m, positive = turning right. */
   readonly curv: Float32Array;
-  /** Drift zones: -1 drift left, +1 drift right, 0 do not drift. */
-  readonly drift: Int8Array;
   /** Branches: where the first and last point sit on the main ribbon (s); 0 on main. */
   readonly entryS: number;
   readonly exitS: number;
@@ -278,36 +275,6 @@ function lineCurvature(track: TrackRuntime, rb: RibbonRuntime, line: Float32Arra
   return curv;
 }
 
-/** Marks stretches where the line turns one way tighter than the drift radius for long enough. */
-function driftZones(rb: RibbonRuntime, curv: Float32Array): Int8Array {
-  const { n, closed } = rb;
-  const zones = new Int8Array(n);
-  const limit = 1 / AI.driftRadius;
-  const side = (i: number): number => (curv[i]! > limit ? 1 : curv[i]! < -limit ? -1 : 0);
-  // On a closed ribbon start scanning where no zone is running, so a zone across the seam stays whole.
-  let start = 0;
-  if (closed) {
-    while (start < n && side(start) !== 0) start++;
-    if (start === n) start = 0;
-  }
-  let i = 0;
-  while (i < n) {
-    const a = (start + i) % n;
-    const dir = side(a);
-    if (dir === 0) {
-      i++;
-      continue;
-    }
-    let len = 1;
-    while (i + len < n && side((start + i + len) % n) === dir) len++;
-    if (len * rb.step >= AI.driftMinLength) {
-      for (let k = 0; k < len; k++) zones[(start + i + k) % n] = dir;
-    }
-    i += len;
-  }
-  return zones;
-}
-
 function bakeRibbon(track: TrackRuntime, rb: RibbonRuntime): BakedRibbon {
   const { lo, hi } = wallBounds(rb);
   let line = solveLine(rb, lo, hi);
@@ -343,7 +310,6 @@ function bakeRibbon(track: TrackRuntime, rb: RibbonRuntime): BakedRibbon {
     lo,
     hi,
     curv,
-    drift: driftZones(rb, curv),
     entryS,
     exitS,
   };

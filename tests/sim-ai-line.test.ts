@@ -121,15 +121,17 @@ describe('racing line shape', () => {
   });
 
   it('marks the corners as drift zones in the direction of the turn and leaves the straights alone', () => {
+    const zones = speedProfiles(track, TOP_SPEED.race)[0]!.zones;
     let zone = 0;
     for (let i = 0; i < main.n; i++) {
-      if (main.drift[i] !== 0) {
+      if (zones[i] !== 0) {
         zone++;
-        expect(main.drift[i]).toBe(1);
-        expect(Math.abs(main.curv[i]!)).toBeGreaterThan(1 / AI.driftRadius);
+        expect(zones[i]).toBe(1);
+        // Inside a zone the line needs more turning than the least a drift can give.
+        expect(main.curv[i]!).toBeGreaterThan(1 / 70);
       }
     }
-    expect(zone * main.step).toBeGreaterThan(2 * AI.driftMinLength);
+    expect(zone * main.step).toBeGreaterThan(50);
     expect(zone).toBeLessThan(main.n / 2);
   });
 

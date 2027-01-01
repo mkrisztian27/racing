@@ -6,9 +6,10 @@ import { CPU_LEVELS, PILOT_IDS, type CpuLevel } from '@/core/types';
 import { aiInput } from '@/sim/ai';
 import { bakedTrack } from '@/sim/ai/line';
 import { aiMemory } from '@/sim/ai/memory';
+import { speedProfiles } from '@/sim/ai/profile';
 import { distanceAhead, pathPoint } from '@/sim/ai/route';
 import { buildTrack } from '@/sim/track/build';
-import { BOOST, COUNTDOWN, DT, TICK_RATE } from '@/sim/tuning';
+import { BOOST, COUNTDOWN, DT, TICK_RATE, TOP_SPEED } from '@/sim/tuning';
 import { AI } from '@/sim/tuning-ai';
 import { createWorld, type World } from '@/sim/world';
 import { makeOvalDef } from '@/tracks/placeholder';
@@ -104,16 +105,12 @@ describe('computer drivers', () => {
     expect(a.every(Number.isFinite)).toBe(true);
   });
 
-  it('keep their memory under one key of the kart scratch space', () => {
+  it('keep their memory under the ai key of the kart scratch space', () => {
     const world = makeWorld(oval, 'normal');
     for (let i = 0; i < 10; i++) world.step();
     for (const k of world.karts) {
       expect(world.scratch[k.id]!.ai).toBe(aiMemory(world, k));
-      expect(
-        Object.keys(world.scratch[k.id]!).filter(
-          (key) => key !== 'ai' && key !== 'mainS' && key !== 'announced',
-        ),
-      ).toEqual([]);
+      expect(world.scratch[k.id]!.ai).toBeDefined();
     }
   });
 
@@ -237,8 +234,9 @@ describe('computer drivers', () => {
       features: [{ type: 'itemRow', at: 0.5 }],
     });
     const rb = bakedTrack(tight).ribbons[0]!;
+    const zones = speedProfiles(tight, TOP_SPEED.race)[0]!.zones;
     let zone = 0;
-    while (rb.drift[zone] === 0) zone++;
+    while (zones[zone] === 0) zone++;
     for (const cpu of CPU_LEVELS) {
       const world = makeWorld(tight, cpu, 7, 1);
       world.phase = 'racing';

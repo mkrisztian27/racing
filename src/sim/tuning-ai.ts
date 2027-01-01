@@ -18,7 +18,7 @@ export interface CpuProfile {
 }
 
 export const CPU: Record<CpuLevel, CpuProfile> = {
-  easy: { speed: 0.9, mistakes: 1, drift: false, itemSkill: 0.4, reaction: 0.35, corner: 0.86, shortcut: 0 },
+  easy: { speed: 0.9, mistakes: 1, drift: false, itemSkill: 0.4, reaction: 0.35, corner: 0.8, shortcut: 0 },
   normal: {
     speed: 0.96,
     mistakes: 0.5,
@@ -28,7 +28,7 @@ export const CPU: Record<CpuLevel, CpuProfile> = {
     corner: 0.93,
     shortcut: 0,
   },
-  hard: { speed: 1, mistakes: 0.15, drift: true, itemSkill: 1, reaction: 0.1, corner: 1, shortcut: 0.85 },
+  hard: { speed: 1, mistakes: 0.15, drift: true, itemSkill: 1, reaction: 0.1, corner: 1.03, shortcut: 0.85 },
 };
 /** Mild rubber band for computer drivers: top-speed change at most this far ahead of / behind the humans. */
 export const CPU_RUBBER_BAND = 0.05;
@@ -37,8 +37,8 @@ export const CPU_RUBBER_BAND = 0.05;
 export const RUBBER_BAND = { near: 30, far: 120, delay: 10 } as const;
 
 /**
- * How the drivers read the track and the kart. The steering numbers mirror the driving model
- * (design §18.3) so that a wanted turn rate can be turned into a stick position.
+ * How the drivers read the track. What the kart itself can do (turn-rate limit, drift arc, charge
+ * rates) is read from sim/tuning.ts, so the drivers follow any retuning of the driving model.
  */
 export const AI = {
   // ---- racing line ----
@@ -54,15 +54,6 @@ export const AI = {
    */
   lineShorten: 0.005,
 
-  // ---- the kart as the driver understands it ----
-  /** Turn-rate limit: min(v / yawLowSpeed, yawMax × (1 − yawFalloff × v / vmax)) rad/s. */
-  yawMax: 1.9,
-  yawFalloff: 0.25,
-  yawLowSpeed: 3.5,
-  /** A drifting kart turns at limit × (driftYawBase + driftYawRange × steer-into-the-corner). */
-  driftYawBase: 0.8,
-  driftYawRange: 0.5,
-
   // ---- speed profile ----
   /** Share of the theoretical corner speed used when baking the profile. */
   cornerSafety: 0.94,
@@ -77,26 +68,51 @@ export const AI = {
   /** Look-ahead distance = lookBase + lookTime × speed. */
   lookBase: 5,
   lookTime: 0.3,
+  /** A drifting kart answers the stick more slowly, so it looks further ahead. */
+  lookTimeDrift: 0.42,
 
   // ---- drifting ----
-  /** Drift where the line's radius is under this. */
-  driftRadius: 60,
-  /** Zones shorter than this are not worth a drift (no time to reach the first tier). */
-  driftMinLength: 26,
+  /**
+   * A drifting kart cannot turn less than a set share of its turn-rate limit. A drift zone starts
+   * where the line needs that share plus driftEnterMargin and lasts while it needs at least the
+   * share plus driftStayMargin.
+   */
+  driftEnterMargin: 0.15,
+  driftStayMargin: 0.08,
+  /** A zone is worth drifting if the charge it gives is at least this multiple of the first tier. */
+  driftWorth: 1.15,
+  /** …and a drift is only started while what is left of the zone still gives this multiple. */
+  driftWorthLeft: 1.05,
   /** Press Drift this long before the zone starts (the hop takes a moment). */
   driftLead: 0.12,
   driftMinSpeedShare: 0.55,
 
   // ---- traffic and hazards ----
+  /** Each driver's own line sits up to this far either side of the baked one. */
+  laneSpread: 0.6,
+  /** Corner speed given up per metre off the line (passing, dodging), up to offLineMax. */
+  offLineSlow: 0.03,
+  offLineMax: 0.15,
   /** How far ahead hazards are considered: horizonBase + horizonTime × speed. */
   horizonBase: 18,
   horizonTime: 2.3,
+  /** A hazard this many seconds away or less is dealt with before any kart. */
+  hazardFirst: 1.6,
+  /** Extra room kept from the end of a gate barrier, metres. */
+  gateClear: 1.2,
+  /** Share of top speed a driver eases to while no way past a moving hazard is open. */
+  hazardEase: 0.6,
+  /** To get past something a driver will use this much of the wall margin. */
+  dodgeSqueeze: 0.6,
   /** How fast the driver moves its line sideways, m/s. */
   offsetRate: 5,
   /** Sideways speed the driver counts on when judging whether it can get round something in time. */
   lateralSpeed: 4,
   /** Sideways room given to another kart when passing. */
-  passGap: 2.6,
+  passGap: 2.8,
+  /** A kart counts as alongside from this far ahead of the driver to this far behind it. */
+  besideFront: 4.5,
+  besideBack: 3.5,
   /** A kart ahead matters inside passRange metres, or passTime seconds at the closing speed if that is further. */
   passRange: 14,
   passTime: 1.7,

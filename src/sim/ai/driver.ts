@@ -16,24 +16,18 @@ import type { World } from '../world';
 import { planAround, rubberBand, type Plan } from './awareness';
 import { bakedTrack, sampleAt, sampleIndex, signedDistance, type BakedTrack } from './line';
 import type { AiMemory } from './memory';
-import { speedProfiles, type SpeedProfile } from './profile';
+import { speedProfiles, yawLimit, type SpeedProfile } from './profile';
 import { pathPoint, type PathPoint } from './route';
 import { shouldUseItem } from './use-items';
 
 const frame = makeFrame();
 const point: PathPoint = { ribbon: 0, s: 0 };
 const target = vec3();
-const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false };
+const plan: Plan = { shift: 0, rate: 0, speedCap: Infinity, busy: false, squeeze: 0 };
 const itemView = { skill: 0, straightAhead: false, heldFor: 0 };
 
 /** Distances ahead at which the speed profile is checked, so braking also works across junctions. */
 const SPEED_PROBES = [0, 10, 22, 36, 52, 70];
-
-/** The turn rate the kart can reach at this speed, rad/s (design §18.3). */
-export function yawLimit(speed: number, top: number, turn: number): number {
-  const v = Math.max(speed, 0.5);
-  return Math.min(v / AI.yawLowSpeed, AI.yawMax * (1 - AI.yawFalloff * Math.min(1, v / top))) * turn;
-}
 
 function chooseShortcut(k: KartState, mem: AiMemory, baked: BakedTrack, level: CpuProfile): void {
   if (baked.ribbons.length < 2) return;
@@ -107,10 +101,15 @@ function plannedSpeed(
   planned.min = min;
 }
 
-function driftZoneAt(baked: BakedTrack, k: KartState, mem: AiMemory, ahead: number): -1 | 0 | 1 {
+function driftZoneAt(
+  baked: BakedTrack,
+  profiles: SpeedProfile[],
+  k: KartState,
+  mem: AiMemory,
+  ahead: number,
+): -1 | 0 | 1 {
   pathPoint(baked, k.at.ribbon, k.at.s, ahead, mem.branch, point);
-  const rb = baked.ribbons[point.ribbon]!;
-  return rb.drift[sampleIndex(rb, point.s)]! as -1 | 0 | 1;
+  return profiles[point.ribbon]!.zones[sampleIndex(baked.ribbons[point.ribbon]!, point.s)]! as -1 | 0 | 1;
 }
 
 /** Handles being stuck. Returns true when it has taken over the controls this tick. */
@@ -221,36 +220,67 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   const mistake = k.finished ? 'none' : mem.mistake;
 
   // ---- line: where across the road to be ----
-  const baseShift = mistake === 'wide' ? MISTAKE.wide * mem.mistakeSide : 0;
+  // Each driver favours a slightly different line, so a pack does not queue on one rail.
+  const baseShift = mem.lane + (mistake === 'wide' ? MISTAKE.wide * mem.mistakeSide : 0);
   planAround(world, k, mem, baked, speed, baseShift, plan);
+  // Dodging a hazard rules out drifting; making room for another kart does not (a drift can
+  // still widen or tighten its arc), unless it means braking hard behind it.
+  const swerving =
+    plan.busy &&
+    (plan.squeeze > 0
+      ? Math.abs(plan.shift - mem.offset) > 1.2 || plan.speedCap < Infinity
+      : plan.speedCap < speed - 3);
   mem.offset = approach(mem.offset, plan.shift, plan.rate * DT);
 
   // ---- steering: pure pursuit toward a point on the line ahead ----
-  const look = AI.lookBase + AI.lookTime * speed;
+  const look = AI.lookBase + (k.driftDir !== 0 ? AI.lookTimeDrift : AI.lookTime) * speed;
   pathPoint(baked, k.at.ribbon, k.at.s, look, mem.branch, point);
   const rb = baked.ribbons[point.ribbon]!;
   const lineD = sampleAt(rb.d, rb, point.s);
-  const wantD = clamp(lineD + mem.offset, sampleAt(rb.lo, rb, point.s), sampleAt(rb.hi, rb, point.s));
+  const squeeze = plan.squeeze;
+  const wantD = clamp(
+    lineD + mem.offset,
+    sampleAt(rb.lo, rb, point.s) - squeeze,
+    sampleAt(rb.hi, rb, point.s) + squeeze,
+  );
   track.toWorld(point.ribbon, point.s, wantD, 0, target);
   const tx = target.x - k.pos.x;
   const ty = target.y - k.pos.y;
   const tz = target.z - k.pos.z;
-  const f = k.fwd;
   const u = k.up;
-  // right = fwd × up
-  const rx = f.y * u.z - f.z * u.y;
-  const ry = f.z * u.x - f.x * u.z;
-  const rz = f.x * u.y - f.y * u.x;
-  const ahead = tx * f.x + ty * f.y + tz * f.z;
+  // Aim with a direction halfway between the nose and the direction of travel. In a slide (most
+  // of all in a drift) the kart moves several degrees outside where it points: aiming the nose
+  // alone runs it wide, aiming the travel direction alone reacts late and weaves.
+  let fx = k.fwd.x;
+  let fy = k.fwd.y;
+  let fz = k.fwd.z;
+  const vn = k.vel.x * u.x + k.vel.y * u.y + k.vel.z * u.z;
+  const px = k.vel.x - u.x * vn;
+  const py = k.vel.y - u.y * vn;
+  const pz = k.vel.z - u.z * vn;
+  const planar = Math.hypot(px, py, pz);
+  if (planar > 4 && px * fx + py * fy + pz * fz > 0) {
+    fx += px / planar;
+    fy += py / planar;
+    fz += pz / planar;
+    const l = Math.hypot(fx, fy, fz);
+    fx /= l;
+    fy /= l;
+    fz /= l;
+  }
+  // right = forward × up
+  const rx = fy * u.z - fz * u.y;
+  const ry = fz * u.x - fx * u.z;
+  const rz = fx * u.y - fy * u.x;
+  const ahead = tx * fx + ty * fy + tz * fz;
   const side = tx * rx + ty * ry + tz * rz;
-  const limit = yawLimit(speed, top, k.mods.turn);
-  // The arc through the kart and the target, tangent to the heading, has curvature 2·side/dist².
+  const limit = yawLimit(speed, top) * k.mods.turn;
+  // The arc through the kart and the target, tangent to that direction, has curvature 2·side/dist².
   const yawWanted = ((2 * side) / Math.max(1, ahead * ahead + side * side)) * Math.max(speed, 2);
   let steer: number;
   if (ahead < 1) steer = side >= 0 ? 1 : -1;
   else if (k.driftDir !== 0)
-    steer =
-      k.driftDir * clamp(((yawWanted * k.driftDir) / limit - AI.driftYawBase) / AI.driftYawRange, -1, 1);
+    steer = k.driftDir * clamp(((yawWanted * k.driftDir) / limit - DRIFT.arcBase) / DRIFT.arcSteer, -1, 1);
   else steer = clamp(yawWanted / limit, -1, 1);
 
   // ---- speed ----
@@ -260,12 +290,15 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
   let share = level.speed + rubberBand(world, k);
   if (mistake === 'lift') share -= MISTAKE.lift;
   if (k.finished) share = Math.min(share, 0.6);
-  const corner = level.corner * (mistake === 'lateBrake' ? MISTAKE.lateBrake : 1);
+  // Off the racing line the corner is tighter or the exit wider than the profile assumes.
+  const offLine = 1 - Math.min(AI.offLineMax, AI.offLineSlow * Math.abs(mem.offset - mem.lane));
+  const corner = level.corner * offLine * (mistake === 'lateBrake' ? MISTAKE.lateBrake : 1);
   const targetSpeed = Math.min(planned.now * corner, top * share, plan.speedCap);
   if (speed > targetSpeed + (drifting ? 4 : 1.5)) {
     out.brake = clamp01((speed - targetSpeed) / 4);
   } else {
-    out.throttle = clamp01((targetSpeed - speed) * 0.8 + 0.4);
+    // The pedal asks for a share of top speed; the kart coasts down to it when it is going faster.
+    out.throttle = clamp(targetSpeed / top, 0.1, 1);
   }
 
   // ---- drift ----
@@ -274,11 +307,15 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
     const heldFor = now - mem.driftSince;
     // The kart may take a moment to hop into the drift; after that, losing it means it ended.
     const lost = heldFor > DRIFT.hopTime + 0.25 && k.driftDir !== dir && k.hopT <= 0;
-    const zoneOver = heldFor > 0.3 && driftZoneAt(baked, k, mem, speed * 0.1) !== dir;
+    const zoneOver = heldFor > 0.3 && driftZoneAt(baked, profiles, k, mem, speed * 0.1) !== dir;
     // A drift cannot straighten past a point: let go when the line needs less turning than that.
-    const slack = (yawWanted * dir) / limit < AI.driftYawBase - AI.driftYawRange + 0.05;
+    // (With room on the inside it can simply run a little inside the line instead.)
+    const here = baked.ribbons[k.at.ribbon]!;
+    const roomInside =
+      dir > 0 ? sampleAt(here.hi, here, k.at.s) - k.at.d : k.at.d - sampleAt(here.lo, here, k.at.s);
+    const slack = (yawWanted * dir) / limit < DRIFT.arcBase - DRIFT.arcSteer + 0.02 && roomInside < 1.5;
     mem.driftSlackT = slack ? mem.driftSlackT + DT : 0;
-    if (lost || zoneOver || mem.driftSlackT > 0.25 || !k.grounded || k.spinT > 0 || plan.busy) {
+    if (lost || zoneOver || mem.driftSlackT > 0.25 || !k.grounded || k.spinT > 0 || swerving) {
       mem.driftHeld = false;
       mem.driftCooldownUntil = now + 0.35;
     } else {
@@ -290,20 +327,22 @@ export function drive(world: World, k: KartState, mem: AiMemory, out: InputState
     !k.finished &&
     k.grounded &&
     k.spinT <= 0 &&
-    !plan.busy &&
+    !swerving &&
     now >= mem.driftCooldownUntil
   ) {
     const lead = mistake === 'lateDrift' ? -0.35 : AI.driftLead;
-    const dir = driftZoneAt(baked, k, mem, Math.max(0, speed * lead));
+    const dir = driftZoneAt(baked, profiles, k, mem, Math.max(0, speed * lead));
+    // (driftZoneAt leaves the place it looked at in `point`.)
+    const charge = profiles[point.ribbon]!.zoneCharge[sampleIndex(baked.ribbons[point.ribbon]!, point.s)]!;
     const fastEnough = speed > Math.max(DRIFT.minSpeed + 1, top * AI.driftMinSpeedShare);
-    // Only with the nose already turning that way and the kart near its line: a drift started
-    // out of position ends in the wall.
+    // Only with the nose already turning that way, the kart near its line (a drift started out
+    // of position ends in the wall) and enough of the corner left to charge a boost.
     if (
       dir !== 0 &&
       fastEnough &&
       steer * dir > 0.05 &&
-      Math.abs(mem.offset) < 1.5 &&
-      driftZoneAt(baked, k, mem, speed * 0.5) === dir
+      Math.abs(mem.offset - mem.lane) < 2 &&
+      charge >= DRIFT.tiers[0] * AI.driftWorthLeft
     ) {
       mem.driftHeld = true;
       mem.driftDir = dir;
