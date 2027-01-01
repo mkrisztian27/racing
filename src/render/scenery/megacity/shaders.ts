@@ -47,7 +47,7 @@ export interface Shared {
 
 export function makeShared(fog: number, horizon: number, top: number, floorY: number, roadY: number): Shared {
   const near = new Color(fog);
-  const far = new Color(fog).lerp(new Color(horizon), 0.5);
+  const far = new Color(fog).lerp(new Color(horizon), 0.45);
   const sky = new Color(top).lerp(new Color(fog), 0.5);
   let calm = 0;
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) calm = 1;
@@ -87,7 +87,8 @@ float vnoise(vec2 p) {
 }
 // distance haze toward the horizon colour, thicker toward the streets below; keep < 1 spares lights
 vec3 applyHaze(vec3 c, vec3 world, float dist, float keep) {
-  float f = 1.0 - exp(-dist * uHaze.x);
+  // the first stretch of air is clear: what stands by the road keeps its full contrast
+  float f = 1.0 - exp(-max(dist - 55.0, 0.0) * uHaze.x);
   float ground = clamp((uHaze.y - world.y) / uHaze.z, 0.0, 1.0);
   // mist lies below eye level too: the feet of far towers sink into a calm band behind the road's edge
   float low = clamp((cameraPosition.y + 5.0 - world.y) / 55.0, 0.0, 1.0) * smoothstep(60.0, 260.0, dist);

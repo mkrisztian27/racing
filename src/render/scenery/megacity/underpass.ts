@@ -141,7 +141,8 @@ export function tunnelInterior(city: City, ribbon: number, s0: number, s1: numbe
       const edgeG = side < 0 ? G.left : G.right;
       const tint = side < 0 ? NEON.magenta : NEON.cyan;
       // cable trunks in the upper corner: a fat duct and a thin lit conduit under it
-      trunks[side < 0 ? 0 : 1]!.push(at(F.b, side * (edge - 0.3), CEILING - 0.46, 0));
+      // (tucked closer to the wall where the tunnel bends, for the same reason as `proud` below)
+      trunks[side < 0 ? 0 : 1]!.push(at(F.b, side * (edge - 0.3 + Math.min(0.16, 8 * Math.abs(F.curvature))), CEILING - 0.46, 0));
       trunks[side < 0 ? 2 : 3]!.push(at(F.b, side * (edge - 0.16), CEILING - 0.98, 0));
       // chevrons run along the wall the way the karts drive
       if (i < count) {
@@ -179,6 +180,12 @@ export function tunnelInterior(city: City, ribbon: number, s0: number, s1: numbe
         );
         flat.box(F.b, side * edge, side * (edge - proud - 0.32), 5.45, CEILING - 0.02, -0.5, 0.5, BODY.steel);
         flat.box(F.b, side * (edge - proud), side * (edge - proud - 0.02), 1.5, 4.3, -0.09, 0.09, tint, { neon: true });
+        // a clamp round the trunk where the haunch carries it
+        if (!low && Math.abs(F.curvature) < 0.004 && i > 8 && i < count - 6) {
+          const clamp: Basis = { o: at(F.b, side * (edge - 0.3), CEILING - 0.46, 0), r: F.b.r, u: F.b.f, f: F.b.u };
+          flat.torus(clamp, 0.25, 0.055, -0.32, 8, 4, BODY.light);
+          flat.torus(clamp, 0.25, 0.055, 0.32, 8, 4, BODY.light);
+        }
       } else if (i % 4 === 0 && i > 0 && i < count) {
         const bay = i / 4;
         if (bay % 3 === 1 && (bay % 2 === 0 ? side < 0 : side > 0) && poster < 4) {
@@ -236,7 +243,7 @@ export function tunnelInterior(city: City, ribbon: number, s0: number, s1: numbe
         );
     }
   }
-  const sides = low ? 4 : 6;
+  const sides = low ? 4 : city.quality === 'high' ? 8 : 6;
   flat.tube(trunks[0]!, 0.24, sides, BODY.roof);
   flat.tube(trunks[1]!, 0.24, sides, BODY.roof);
   flat.tube(trunks[2]!, 0.09, 4, scaled(NEON.amber, 0.8), true);

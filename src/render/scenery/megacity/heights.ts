@@ -93,12 +93,18 @@ function rampBand(city: City, o: V3, radius: number, rampY: readonly number[], g
     const edge = (j: number): number =>
       j <= k ? yOf(k) - (yOf(Math.min(k + 1, end)) - yOf(k)) / 2 : j > end ? yOf(end) + (yOf(end) - yOf(Math.max(end - 1, k))) / 2 : (yOf(j - 1) + yOf(j)) / 2;
     const rails: V3[][] = [[], [], [], []];
+    // the rails are the roundest thing beside the road: better tiers bend them in shorter steps
+    const fine = low ? 1 : city.quality === 'high' ? 3 : 2;
     for (let j = k; j <= end + 1; j++) {
       const y = edge(j);
-      rails[0]!.push(W(j, radius + proud * 0.45, y + 1.85));
-      rails[1]!.push(W(j, radius + proud * 0.55, y + 7.05));
-      rails[2]!.push(W(j, radius + proud * 0.5, y + 2.62));
-      rails[3]!.push(W(j, radius + proud * 0.6, y + 6.2));
+      for (let t = 0; t < (j <= end ? fine : 1); t++) {
+        const jj = j + t / fine;
+        const yy = y + (edge(j + 1) - y) * (t / fine);
+        rails[0]!.push(W(jj, radius + proud * 0.45, yy + 1.85));
+        rails[1]!.push(W(jj, radius + proud * 0.55, yy + 7.05));
+        rails[2]!.push(W(jj, radius + proud * 0.5, yy + 2.62));
+        rails[3]!.push(W(jj, radius + proud * 0.6, yy + 6.2));
+      }
       const out: V3 = [Math.cos((j / SECTORS) * Math.PI * 2), 0, Math.sin((j / SECTORS) * Math.PI * 2)];
       if (j <= end) {
         const y1 = edge(j + 1);
@@ -127,7 +133,7 @@ function rampBand(city: City, o: V3, radius: number, rampY: readonly number[], g
         if ((j - k) % 8 === 4) {
           // a lantern pod half sunk into the shaft above the ramp: bowl, a band of warm window, dome, finial
           const pod = uprightBasis([o[0] + out[0] * (radius + 0.9), y + 9.0, o[2] + out[2] * (radius + 0.9)], out);
-          const sides = low ? 8 : 12;
+          const sides = low ? 8 : city.quality === 'high' ? 16 : 12;
           flat.lathe(pod, [[0, 0], [1.2, 0.25], [2.0, 1.0], [2.25, 1.8]], sides, BODY.steel);
           flat.prism(pod, 2.05, 2.05, 1.8, 2.75, sides, [1.0, 0.62, 0.26], true, false);
           flat.lathe(pod, [[2.3, 2.75], [2.0, 3.35], [1.1, 3.85], [0, 4.0]], sides, BODY.roof);
@@ -136,7 +142,7 @@ function rampBand(city: City, o: V3, radius: number, rampY: readonly number[], g
         }
       }
     }
-    const sides = low ? 5 : 7;
+    const sides = low ? 5 : city.quality === 'high' ? 10 : 7;
     flat.tube(rails[0]!, 0.42 + proud * 0.25, sides, BODY.light);
     flat.tube(rails[1]!, 0.5 + proud * 0.3, sides, BODY.roof);
     flat.tube(rails[2]!, 0.1, 4, NEON.magenta, true);

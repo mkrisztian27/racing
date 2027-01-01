@@ -12,7 +12,7 @@ import {
   type Object3D,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { TrackRuntime } from '@/core/track';
+import { SURF_TUNNEL, type TrackRuntime } from '@/core/track';
 import type { Quality } from '@/core/types';
 import { roadClearance } from '@/render/scenery/common/placement';
 import { findRoadIntrusions } from '@/render/scenery/common/roadcheck';
@@ -259,10 +259,10 @@ describe('megacity scenery', () => {
     });
     // neon that blinks in sequence, buzzes and pulses; lifts, the train, swaying lanterns, drones
     for (const mode of [1, 2, 3, 10, 11, 12, 13]) expect(modes.body.has(mode), `body mode ${mode}`).toBe(true);
-    // tickers, hologram lettering, the eye, the drink, the arrows, the backdrop
-    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8]) expect(modes.sign.has(mode), `sign mode ${mode}`).toBe(true);
-    // beams, steam, light pools, the horizon glow, ribbons of light
-    for (const mode of [1, 2, 3, 4, 5]) expect(modes.fx.has(mode), `fx mode ${mode}`).toBe(true);
+    // tickers, hologram lettering, the eye, the drink, the arrows, the backdrop, the tunnel's fans
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(modes.sign.has(mode), `sign mode ${mode}`).toBe(true);
+    // beams, steam, light pools, the horizon glow, ribbons of light, drips off the tunnel's lintel
+    for (const mode of [1, 2, 3, 4, 5, 6]) expect(modes.fx.has(mode), `fx mode ${mode}`).toBe(true);
     // the airship and the koi travel
     const camera = new PerspectiveCamera();
     const ship = scenery.group.getObjectByName('megacity-airship-group')!;
@@ -272,6 +272,128 @@ describe('megacity scenery', () => {
     scenery.update(8, 1 / 60, camera);
     expect(ship.position.distanceTo(before[0]!)).toBeGreaterThan(20);
     expect(koi.position.distanceTo(before[1]!)).toBeGreaterThan(5);
+    scenery.dispose();
+  });
+
+  it('makes the underpass a place: parts on its walls, arches at its mouths, light on its ceiling', () => {
+    const rb = track.main;
+    const roofed: number[] = [];
+    for (let i = 0; i < rb.n; i++) if ((rb.surface[i]! & SURF_TUNNEL) !== 0) roofed.push(i);
+    expect(roofed.length).toBeGreaterThan(10);
+    const first = roofed[0]!;
+    const last = roofed[roofed.length - 1]!;
+    // where a point is in the road's own frame at the nearest sample of the roofed stretch (and a little beyond)
+    const local = (x: number, y: number, z: number): { i: number; lat: number; h: number } | null => {
+      let best = -1;
+      let bestD = 36;
+      for (let i = first - 3; i <= last + 3; i++) {
+        const d = (x - rb.pos[i * 3]!) ** 2 + (y - rb.pos[i * 3 + 1]!) ** 2 + (z - rb.pos[i * 3 + 2]!) ** 2;
+        if (d < bestD * bestD) {
+          bestD = Math.sqrt(d);
+          best = i;
+        }
+      }
+      if (best < 0) return null;
+      const px = x - rb.pos[best * 3]!;
+      const py = y - rb.pos[best * 3 + 1]!;
+      const pz = z - rb.pos[best * 3 + 2]!;
+      return {
+        i: best,
+        lat: px * rb.right[best * 3]! + py * rb.right[best * 3 + 1]! + pz * rb.right[best * 3 + 2]!,
+        h: px * rb.up[best * 3]! + py * rb.up[best * 3 + 1]! + pz * rb.up[best * 3 + 2]!,
+      };
+    };
+    for (const quality of QUALITIES) {
+      const scenery = buildMegacityScenery({ track, quality });
+      let onWalls = 0;
+      let inCorners = 0;
+      let overMouths = 0;
+      let ceilingLight = 0;
+      let wallLight = 0;
+      const p = new Vector3();
+      scenery.group.traverse((o) => {
+        if (!(o instanceof Mesh) || o instanceof InstancedMesh) return;
+        const solid = o.name.startsWith('megacity-city');
+        const light = o.name.startsWith('megacity-signs');
+        if (!solid && !light) return;
+        const position = o.geometry.getAttribute('position');
+        for (let v = 0; v < position.count; v++) {
+          p.fromBufferAttribute(position, v);
+          if (Math.abs(p.y - rb.pos[first * 3 + 1]!) > 20) continue;
+          const q = local(p.x, p.y, p.z);
+          if (!q) continue;
+          const edge = rb.halfWidth[q.i]! + (q.lat < 0 ? rb.shoulderL[q.i]! : rb.shoulderR[q.i]!);
+          const off = edge - Math.abs(q.lat);
+          const inside = q.i > first + 1 && q.i < last - 1;
+          if (solid && inside && off > 0.02 && off < 0.3 && q.h > 0 && q.h < 5) onWalls++;
+          if (solid && inside && off > 0.02 && off < 0.75 && q.h > 5 && q.h < 6.5) inCorners++;
+          if (solid && !inside && q.h > 7.9 && q.h < 12 && Math.abs(q.lat) < edge) overMouths++;
+          if (light && inside && q.h > 6.3 && q.h < 6.5 && Math.abs(q.lat) < 3) ceilingLight++;
+          if (light && inside && off > 0 && off < 0.2 && q.h > 1 && q.h < 5) wallLight++;
+        }
+      });
+      expect(onWalls, `${quality}: pilasters, lamps and posters`).toBeGreaterThan(200);
+      expect(inCorners, `${quality}: haunches and cable trunks`).toBeGreaterThan(200);
+      expect(overMouths, `${quality}: lintels of the arches`).toBeGreaterThan(16);
+      expect(ceilingLight, `${quality}: fans`).toBeGreaterThanOrEqual(8);
+      expect(wallLight, `${quality}: chevrons and posters`).toBeGreaterThan(100);
+      scenery.dispose();
+    }
+  });
+
+  it('wraps the spiral tower in a band of running letters that climbs with the ramp', () => {
+    const prop = track.props.find((q) => q.kind === 'spiralTower')!;
+    const radius = typeof prop.params.radius === 'number' ? prop.params.radius : 18;
+    for (const quality of QUALITIES) {
+      const scenery = buildMegacityScenery({ track, quality });
+      const signs = scenery.group.getObjectByName('megacity-signs-0') as Mesh;
+      const position = signs.geometry.getAttribute('position');
+      const aux = signs.geometry.getAttribute('aux');
+      let lowest = Infinity;
+      let highest = -Infinity;
+      let letters = 0;
+      for (let v = 0; v < position.count; v++) {
+        if (aux.getY(v) !== 3) continue;
+        const r = Math.hypot(position.getX(v) - prop.pos.x, position.getZ(v) - prop.pos.z);
+        if (r < radius || r > radius + 0.5) continue;
+        letters++;
+        lowest = Math.min(lowest, position.getY(v));
+        highest = Math.max(highest, position.getY(v));
+      }
+      // three quarters of a turn of letters, rising about as far as the ramp does
+      expect(letters, quality).toBeGreaterThan(100);
+      expect(highest - lowest, quality).toBeGreaterThan(10);
+      // and it stays beside the road: nothing of the band is over it
+      expect(findRoadIntrusions(track, scenery.group)).toEqual([]);
+      scenery.dispose();
+    }
+  });
+
+  it('keeps window walls steady: one seed per face, and a calm average far away', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'high' });
+    const glass = shaderMaterials(scenery.group).find((m) => m.name === 'megacity-glass')!;
+    // an interpolated seed wobbles from pixel to pixel and turns windows near a threshold into static
+    expect(glass.vertexShader).toMatch(/flat out vec3 vAux/);
+    expect(glass.fragmentShader).toMatch(/flat in vec3 vAux/);
+    expect(glass.fragmentShader).toMatch(/fwidth/);
+    scenery.dispose();
+  });
+
+  it('keeps swaying lantern strings and halo cards on Low, which has no bloom', () => {
+    const scenery = buildMegacityScenery({ track, quality: 'low' });
+    let swaying = 0;
+    let halos = 0;
+    scenery.group.traverse((o) => {
+      if (!(o instanceof Mesh) || !(o.material instanceof ShaderMaterial)) return;
+      const aux = o.geometry.getAttribute('aux');
+      if (!aux) return;
+      for (let i = 0; i < aux.count; i += 4) {
+        if (o.material.name === 'megacity-body' && aux.getY(i) === 12) swaying++;
+        if (o.material.name === 'megacity-fx' && aux.getY(i) === 0) halos++;
+      }
+    });
+    expect(swaying).toBeGreaterThan(20);
+    expect(halos).toBeGreaterThan(20);
     scenery.dispose();
   });
 

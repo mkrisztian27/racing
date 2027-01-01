@@ -102,7 +102,7 @@ export function lampMasts(city: City): void {
     const top = at(b, 0, 8.1, 0);
     const from = last[slot];
     last[slot] = { top, s: p.s };
-    if (!from || city.quality === 'low' || Math.abs(p.s - from.s) > 60) continue;
+    if (!from || Math.abs(p.s - from.s) > 60) continue;
     const cable: V3[] = [];
     let clear = true;
     for (let j = 0; j <= 8 && clear; j++) {
@@ -117,11 +117,12 @@ export function lampMasts(city: City): void {
     }
     if (!clear) continue;
     flat.tube(cable, 0.05, 3, BODY.panel);
-    for (let j = 1; j < 8; j += city.quality === 'high' ? 1 : 2) {
+    // Low keeps the strings with three lanterns each: they are what sways beside the road
+    for (let j = city.quality === 'low' ? 2 : 1; j < 8; j += city.quality === 'high' ? 1 : 2) {
       const q = cable[j]!;
       const tint = NEON_LIST[(j + slot) % 3]!;
       flat.withAux([rng.next(), 12, 0.12], () =>
-        flat.ball({ o: [q[0], q[1] - 0.5, q[2]], r: b.r, u: [0, 1, 0], f: b.f }, 0.3, 5, 2, tint, { neon: true, flatten: 1.2 }),
+        flat.ball({ o: [q[0], q[1] - 0.5, q[2]], r: b.r, u: [0, 1, 0], f: b.f }, 0.3, city.quality === 'low' ? 4 : 5, 2, tint, { neon: true, flatten: 1.2 }),
       );
     }
   }
