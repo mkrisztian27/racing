@@ -1,5 +1,13 @@
 /** The three small generated textures of the city: tower windows, made-up sign glyphs, the streets far below. */
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace } from 'three';
+import {
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NearestFilter,
+  RepeatWrapping,
+  RGBAFormat,
+  SRGBColorSpace,
+} from 'three';
 import type { Rng } from '@/core/rng';
 
 const SIZE = 256;
@@ -37,7 +45,7 @@ export function makeWindowTexture(rng: Rng): DataTexture {
   const cell = 16;
   for (let row = 0; row < SIZE / cell; row++) {
     const kind = rng.next();
-    const lit = kind < 0.2 ? 0.06 : kind > 0.86 ? 0.92 : 0.42;
+    const lit = kind < 0.22 ? 0.05 : kind > 0.88 ? 0.85 : 0.36;
     const floorTint = rng.weighted([5, 3, 1.2, 1.5]);
     for (let column = 0; column < SIZE / cell; column++) {
       const on = rng.chance(lit);
@@ -46,7 +54,8 @@ export function makeWindowTexture(rng: Rng): DataTexture {
       for (let y = 0; y < cell; y++) {
         for (let x = 0; x < cell; x++) {
           const glass = x >= 3 && x <= 12 && y >= 4 && y <= 12;
-          if (glass && on) put(data, column * cell + x, row * cell + y, tint[0] * level, tint[1] * level, tint[2] * level);
+          if (glass && on)
+            put(data, column * cell + x, row * cell + y, tint[0] * level, tint[1] * level, tint[2] * level);
           else if (glass) put(data, column * cell + x, row * cell + y, 17, 21, 54);
           else if (y <= 1) put(data, column * cell + x, row * cell + y, 24, 27, 70);
           else put(data, column * cell + x, row * cell + y, 36, 40, 96);
@@ -91,12 +100,21 @@ export function makeGlyphTexture(rng: Rng): DataTexture {
     data[i + 1] = level;
     data[i + 2] = level;
   };
-  const stroke = (cx: number, cy: number, x0: number, y0: number, x1: number, y1: number, width = 3): void => {
+  const stroke = (
+    cx: number,
+    cy: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    width = 3,
+  ): void => {
     const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0)) * 2 + 1;
     for (let k = 0; k <= steps; k++) {
       const x = x0 + ((x1 - x0) * k) / steps;
       const y = y0 + ((y1 - y0) * k) / steps;
-      for (let dy = -width / 2; dy <= width / 2; dy++) for (let dx = -width / 2; dx <= width / 2; dx++) plot(cx, cy, x + dx, y + dy, 255);
+      for (let dy = -width / 2; dy <= width / 2; dy++)
+        for (let dx = -width / 2; dx <= width / 2; dx++) plot(cx, cy, x + dx, y + dy, 255);
     }
   };
   const xs = [7, 16, 25];
@@ -134,7 +152,15 @@ export function makeGlyphTexture(rng: Rng): DataTexture {
   for (let k = 0; k < 40; k++) {
     const a0 = (k / 40) * Math.PI * 2;
     const a1 = ((k + 1) / 40) * Math.PI * 2;
-    stroke(ICON_RING, iy, 16 + Math.cos(a0) * 10, 16 + Math.sin(a0) * 10, 16 + Math.cos(a1) * 10, 16 + Math.sin(a1) * 10, 4);
+    stroke(
+      ICON_RING,
+      iy,
+      16 + Math.cos(a0) * 10,
+      16 + Math.sin(a0) * 10,
+      16 + Math.cos(a1) * 10,
+      16 + Math.sin(a1) * 10,
+      4,
+    );
   }
   for (const y of [7, 16, 25]) stroke(ICON_BARS, iy, 4, y, 27, y, 4);
   stroke(ICON_DIAMOND, iy, 16, 4, 27, 16, 4);
@@ -173,7 +199,8 @@ export function makeStreetTexture(rng: Rng): DataTexture {
       const glow = rng.next();
       if (glow < 0.45) continue;
       const tint = glow > 0.85 ? [70, 30, 120] : glow > 0.7 ? [24, 44, 110] : [34, 18, 80];
-      for (let y = 4; y < 29; y++) for (let x = 4; x < 29; x++) put(data, bx * 32 + x, by * 32 + y, tint[0]!, tint[1]!, tint[2]!);
+      for (let y = 4; y < 29; y++)
+        for (let x = 4; x < 29; x++) put(data, bx * 32 + x, by * 32 + y, tint[0]!, tint[1]!, tint[2]!);
     }
   }
   for (let k = 0; k < SIZE; k++) {

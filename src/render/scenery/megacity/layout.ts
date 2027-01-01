@@ -4,11 +4,11 @@
  */
 import { SURF_GAP, type SweeperRuntime } from '@/core/track';
 import { arcadeAlley, arcadeCore, arcadeSign } from './arcade';
-import type { Basis } from './batch';
+import { turned, type Basis } from './batch';
 import { roadBasis, type City } from './city';
 import { hologramBillboard, jumpArch, rooftopTower, spiralTower } from './heights';
-import { crossStreet, finishArch, grandstand, placeOnRoad, signalGantry, tunnelBuilding, tunnelPortal, tunnelRuns, type Place } from './street';
-import { turned } from './batch';
+import { crossStreet, finishArch, grandstand, placeOnRoad, signalGantry, type Place } from './street';
+import { tunnelBuilding, tunnelPortal, tunnelRuns } from './tunnel';
 
 function num(value: number | string | boolean | undefined, fallback: number): number {
   return typeof value === 'number' ? value : fallback;
@@ -44,7 +44,12 @@ export function placeSetPieces(city: City): void {
   for (const prop of track.props) {
     const onRoad = prop.ribbon >= 0;
     const place = onRoad ? placeOnRoad(track, prop.ribbon, prop.s) : null;
-    const own: Basis = { o: [prop.pos.x, prop.pos.y, prop.pos.z], r: [prop.right.x, prop.right.y, prop.right.z], u: [prop.up.x, prop.up.y, prop.up.z], f: [prop.fwd.x, prop.fwd.y, prop.fwd.z] };
+    const own: Basis = {
+      o: [prop.pos.x, prop.pos.y, prop.pos.z],
+      r: [prop.right.x, prop.right.y, prop.right.z],
+      u: [prop.up.x, prop.up.y, prop.up.z],
+      f: [prop.fwd.x, prop.fwd.y, prop.fwd.z],
+    };
     switch (prop.kind) {
       case 'hologramGantry':
         if (place) startLine(city, prop.ribbon, prop.s);
@@ -53,7 +58,13 @@ export function placeSetPieces(city: City): void {
         spiralTower(city, own.o, num(prop.params.radius, 18), num(prop.params.height, 70));
         break;
       case 'rooftopTower':
-        rooftopTower(city, own.o, num(prop.params.length, 40), num(prop.params.width, 40), prop.params.side === 'landing' ? 'landing' : 'takeoff');
+        rooftopTower(
+          city,
+          own.o,
+          num(prop.params.length, 40),
+          num(prop.params.width, 40),
+          prop.params.side === 'landing' ? 'landing' : 'takeoff',
+        );
         break;
       case 'jumpArch':
         if (place) jumpArch(city, place);
@@ -83,7 +94,8 @@ export function placeSetPieces(city: City): void {
     // the block stands inside the alley's tightest bend
     const rb = track.ribbons[arcadeRibbon]!;
     let tightest = 0;
-    for (let i = 1; i < rb.n; i++) if (Math.abs(rb.curvature[i]!) > Math.abs(rb.curvature[tightest]!)) tightest = i;
+    for (let i = 1; i < rb.n; i++)
+      if (Math.abs(rb.curvature[i]!) > Math.abs(rb.curvature[tightest]!)) tightest = i;
     const tag = track.tags.get('arcadeMid');
     arcadeCore(city, arcadeRibbon, tag && tag.ribbon === arcadeRibbon ? tag.s : tightest * rb.step);
   }
@@ -94,7 +106,12 @@ export function placeSetPieces(city: City): void {
   if (!kinds.has('jumpArch')) {
     const rb = track.main;
     for (let i = 1; i < rb.n; i++) {
-      if ((rb.surface[i]! & SURF_GAP) !== 0 && (rb.surface[i - 1]! & SURF_GAP) === 0 && rb.up[i * 3 + 1]! > 0.85) jumpArch(city, placeOnRoad(track, 0, (i - 2) * rb.step));
+      if (
+        (rb.surface[i]! & SURF_GAP) !== 0 &&
+        (rb.surface[i - 1]! & SURF_GAP) === 0 &&
+        rb.up[i * 3 + 1]! > 0.85
+      )
+        jumpArch(city, placeOnRoad(track, 0, (i - 2) * rb.step));
     }
   }
 }
@@ -104,6 +121,9 @@ function crossTraffic(city: City, ribbon: number, s: number): SweeperRuntime[] {
   const { track } = city;
   const length = track.ribbons[ribbon]!.length;
   const ahead = (f: SweeperRuntime): number => (((f.s - s) % length) + length) % length;
-  const list = track.features.filter((f): f is SweeperRuntime => f.type === 'sweeper' && f.motion === 'cross' && f.ribbon === ribbon && ahead(f) < 80);
+  const list = track.features.filter(
+    (f): f is SweeperRuntime =>
+      f.type === 'sweeper' && f.motion === 'cross' && f.ribbon === ribbon && ahead(f) < 80,
+  );
   return list.sort((a, b) => ahead(a) - ahead(b));
 }

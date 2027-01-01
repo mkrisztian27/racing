@@ -91,13 +91,31 @@ export interface City {
 export const WORLD: Basis = { o: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, -1] };
 
 export function basisOfFrame(F: Frame): Basis {
-  return { o: [F.p.x, F.p.y, F.p.z], r: [F.r.x, F.r.y, F.r.z], u: [F.n.x, F.n.y, F.n.z], f: [F.t.x, F.t.y, F.t.z] };
+  return {
+    o: [F.p.x, F.p.y, F.p.z],
+    r: [F.r.x, F.r.y, F.r.z],
+    u: [F.n.x, F.n.y, F.n.z],
+    f: [F.t.x, F.t.y, F.t.z],
+  };
 }
 
 const scratch = makeFrame();
 
 /** The road frame at a place, as a basis, with the road's half-width including the shoulders. */
-export function roadBasis(track: TrackRuntime, ribbon: number, s: number): { b: Basis; half: number; left: number; right: number; surface: number; curvature: number; edgeL: number; edgeR: number } {
+export function roadBasis(
+  track: TrackRuntime,
+  ribbon: number,
+  s: number,
+): {
+  b: Basis;
+  half: number;
+  left: number;
+  right: number;
+  surface: number;
+  curvature: number;
+  edgeL: number;
+  edgeR: number;
+} {
   const F = track.frameAt(ribbon, s, scratch);
   return {
     b: basisOfFrame(F),
@@ -196,32 +214,93 @@ export function inKeepout(city: City, x: number, z: number, r: number): boolean 
  * A line of made-up letters on an upright panel centred on the basis origin, facing along +f,
  * `width` along r and `height` along u. One quad however many letters.
  */
-export function glyphLine(city: City, b: Basis, width: number, height: number, letters: number, color: V3, group = -1): void {
+export function glyphLine(
+  city: City,
+  b: Basis,
+  width: number,
+  height: number,
+  letters: number,
+  color: V3,
+  group = -1,
+): void {
   const n = Math.max(1, Math.min(GLYPH_CELLS, Math.round(letters)));
   const row = city.rng.int(GLYPH_ROWS);
   const first = city.rng.int(GLYPH_CELLS - n + 1);
   const batch = city.signs[group < 0 ? city.rng.int(city.signs.length) : group % city.signs.length]!;
-  const uv = [first / GLYPH_CELLS, row / GLYPH_CELLS, (first + n) / GLYPH_CELLS, (row + 1) / GLYPH_CELLS] as const;
-  batch.quad(at(b, -width / 2, -height / 2, 0), at(b, width / 2, -height / 2, 0), at(b, width / 2, height / 2, 0), at(b, -width / 2, height / 2, 0), color, true, undefined, uv);
+  const uv = [
+    first / GLYPH_CELLS,
+    row / GLYPH_CELLS,
+    (first + n) / GLYPH_CELLS,
+    (row + 1) / GLYPH_CELLS,
+  ] as const;
+  batch.quad(
+    at(b, -width / 2, -height / 2, 0),
+    at(b, width / 2, -height / 2, 0),
+    at(b, width / 2, height / 2, 0),
+    at(b, -width / 2, height / 2, 0),
+    color,
+    true,
+    undefined,
+    uv,
+  );
 }
 
 /** One cell of the glyph sheet (an icon or a fill) on an upright panel. `flipU` mirrors it. */
-export function glyphCell(city: City, b: Basis, width: number, height: number, row: number, cell: number, color: V3, group = -1, flipU = false): void {
+export function glyphCell(
+  city: City,
+  b: Basis,
+  width: number,
+  height: number,
+  row: number,
+  cell: number,
+  color: V3,
+  group = -1,
+  flipU = false,
+): void {
   const batch = city.signs[group < 0 ? city.rng.int(city.signs.length) : group % city.signs.length]!;
   // fills are sampled well inside their cell so the neighbour never bleeds in
   const inset = row === FILL_ROW ? 0.02 : 0;
   const u0 = cell / GLYPH_CELLS + inset;
   const u1 = (cell + 1) / GLYPH_CELLS - inset;
-  const uv = [flipU ? u1 : u0, row / GLYPH_CELLS + inset, flipU ? u0 : u1, (row + 1) / GLYPH_CELLS - inset] as const;
-  batch.quad(at(b, -width / 2, -height / 2, 0), at(b, width / 2, -height / 2, 0), at(b, width / 2, height / 2, 0), at(b, -width / 2, height / 2, 0), color, true, undefined, uv);
+  const uv = [
+    flipU ? u1 : u0,
+    row / GLYPH_CELLS + inset,
+    flipU ? u0 : u1,
+    (row + 1) / GLYPH_CELLS - inset,
+  ] as const;
+  batch.quad(
+    at(b, -width / 2, -height / 2, 0),
+    at(b, width / 2, -height / 2, 0),
+    at(b, width / 2, height / 2, 0),
+    at(b, -width / 2, height / 2, 0),
+    color,
+    true,
+    undefined,
+    uv,
+  );
 }
 
-export function icon(city: City, b: Basis, size: number, which: number, color: V3, group = -1, flipU = false): void {
+export function icon(
+  city: City,
+  b: Basis,
+  size: number,
+  which: number,
+  color: V3,
+  group = -1,
+  flipU = false,
+): void {
   glyphCell(city, b, size, size, ICON_ROW, which, color, group, flipU);
 }
 
 /** A neon picture frame around an upright panel (four thin bars, lying just proud of it). */
-export function neonFrame(batch: Batch, b: Basis, width: number, height: number, bar: number, color: V3): void {
+export function neonFrame(
+  batch: Batch,
+  b: Basis,
+  width: number,
+  height: number,
+  bar: number,
+  color: V3,
+): void {
   const w = width / 2;
   const h = height / 2;
   batch.box(b, -w - bar, w + bar, h, h + bar, -0.1, 0.25, color, { neon: true });

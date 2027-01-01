@@ -81,7 +81,10 @@ export function buildTraffic(city: City): Animated | null {
       const y = lane.y + dir * 2.5 + rng.range(-0.8, 0.8);
       const start = dir > 0 ? lane.from : lane.to;
       origin.set(lane.axis === 0 ? [start, y, across] : [across, y, start], i * 3);
-      motion.set([lane.axis === 0 ? dir : 0, lane.axis === 0 ? 0 : dir, rng.range(34, 58), rng.next() * length], i * 4);
+      motion.set(
+        [lane.axis === 0 ? dir : 0, lane.axis === 0 ? 0 : dir, rng.range(34, 58), rng.next() * length],
+        i * 4,
+      );
       m.makeRotationY(lane.axis === 0 ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI);
       const scale = rng.range(1.1, 1.7);
       m.scale(size.set(scale, scale, scale));
@@ -124,9 +127,24 @@ export function buildSearchlights(city: City): Animated | null {
   for (let k = 0; k < sides; k++) {
     const a0 = (k / sides) * Math.PI * 2;
     const a1 = ((k + 1) / sides) * Math.PI * 2;
-    cone.gradientQuad([Math.cos(a0) * 0.006, 0, Math.sin(a0) * 0.006], [Math.cos(a1) * 0.006, 0, Math.sin(a1) * 0.006], [Math.cos(a1) * 0.055, 1, Math.sin(a1) * 0.055], [Math.cos(a0) * 0.055, 1, Math.sin(a0) * 0.055], beam, [0, 0, 0]);
+    cone.gradientQuad(
+      [Math.cos(a0) * 0.006, 0, Math.sin(a0) * 0.006],
+      [Math.cos(a1) * 0.006, 0, Math.sin(a1) * 0.006],
+      [Math.cos(a1) * 0.055, 1, Math.sin(a1) * 0.055],
+      [Math.cos(a0) * 0.055, 1, Math.sin(a0) * 0.055],
+      beam,
+      [0, 0, 0],
+    );
   }
-  const material = new MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false });
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    toneMapped: false,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    fog: false,
+  });
   const mesh = new InstancedMesh(cone.build()!, material, count);
   mesh.name = 'megacity-searchlights';
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -140,7 +158,11 @@ export function buildSearchlights(city: City): Animated | null {
   const q = new Quaternion();
   const m = new Matrix4();
   const phases = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) phases.set([rng.next() * Math.PI * 2, rng.range(0.1, 0.22) * (i % 2 === 0 ? 1 : -1), rng.next() * 6], i * 3);
+  for (let i = 0; i < count; i++)
+    phases.set(
+      [rng.next() * Math.PI * 2, rng.range(0.1, 0.22) * (i % 2 === 0 ? 1 : -1), rng.next() * 6],
+      i * 3,
+    );
   const place = (time: number): void => {
     for (let i = 0; i < count; i++) {
       const src = sources[i >> 1]!;
@@ -190,7 +212,7 @@ export function buildBeacons(city: City): Animated | null {
   }
   const paint = (time: number): void => {
     for (let i = 0; i < count; i++) {
-      const level = fract(time * timing[i * 3]! + timing[i * 3 + 1]!) < timing[i * 3 + 2]! ? 1 : 0.07;
+      const level = fract(time * timing[i * 3]! + timing[i * 3 + 1]!) < timing[i * 3 + 2]! ? 1 : 0.1;
       colors[i * 3] = base[i * 3]! * level;
       colors[i * 3 + 1] = base[i * 3 + 1]! * level;
       colors[i * 3 + 2] = base[i * 3 + 2]! * level;
@@ -230,18 +252,27 @@ export function buildPlanet(): Animated {
   const geometry = mergeGeometries([sphere, ring])!;
   sphere.dispose();
   ring.dispose();
-  const material = new MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false, side: DoubleSide });
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    toneMapped: false,
+    fog: false,
+    side: DoubleSide,
+  });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'megacity-planet';
   mesh.frustumCulled = false;
   // behind every tower, in front of the sky dome
   mesh.renderOrder = -5;
-  const offset = new Vector3(0.93, 0.2, -0.3).normalize().multiplyScalar(840);
+  const offset = new Vector3(0.88, 0.38, -0.27).normalize().multiplyScalar(840);
   mesh.position.copy(offset);
   return {
     object: mesh,
     update(_time, _dt, camera) {
-      mesh.position.set(camera.position.x + offset.x, camera.position.y + offset.y, camera.position.z + offset.z);
+      mesh.position.set(
+        camera.position.x + offset.x,
+        camera.position.y + offset.y,
+        camera.position.z + offset.z,
+      );
     },
   };
 }
@@ -261,7 +292,12 @@ export function buildCrowd(city: City): Animated[] {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    const material = new PointsMaterial({ size: 0.7, vertexColors: true, toneMapped: false, sizeAttenuation: true });
+    const material = new PointsMaterial({
+      size: 0.7,
+      vertexColors: true,
+      toneMapped: false,
+      sizeAttenuation: true,
+    });
     const points = new Points(geometry, material);
     points.name = `megacity-crowd-${k}`;
     out.push({
@@ -282,8 +318,20 @@ export function buildStreets(city: City, texture: Texture): Mesh {
   const half = 1500;
   const tile = 250;
   const sheet = new Batch(true);
-  sheet.quad([cx - half, city.floorY, cz + half], [cx + half, city.floorY, cz + half], [cx + half, city.floorY, cz - half], [cx - half, city.floorY, cz - half], [1.5, 1.5, 1.5], true, [0, 1, 0], [0, 0, (2 * half) / tile, (2 * half) / tile]);
-  const mesh = new Mesh(sheet.build()!, new MeshBasicMaterial({ map: texture, vertexColors: true, toneMapped: false }));
+  sheet.quad(
+    [cx - half, city.floorY, cz + half],
+    [cx + half, city.floorY, cz + half],
+    [cx + half, city.floorY, cz - half],
+    [cx - half, city.floorY, cz - half],
+    [1.5, 1.5, 1.5],
+    true,
+    [0, 1, 0],
+    [0, 0, (2 * half) / tile, (2 * half) / tile],
+  );
+  const mesh = new Mesh(
+    sheet.build()!,
+    new MeshBasicMaterial({ map: texture, vertexColors: true, toneMapped: false }),
+  );
   mesh.name = 'megacity-streets';
   return mesh;
 }

@@ -5,7 +5,20 @@
  */
 import { linear } from '../../core/palette';
 import { at, mix, moved, scaled, turned, type Basis, type V3 } from './batch';
-import { BODY, NEON, NEON_LIST, SKY, glyphLine, icon, inKeepout, makeNearRoad, nearestRoad, neonFrame, uprightBasis, type City } from './city';
+import {
+  BODY,
+  NEON,
+  NEON_LIST,
+  SKY,
+  glyphLine,
+  icon,
+  inKeepout,
+  makeNearRoad,
+  nearestRoad,
+  neonFrame,
+  uprightBasis,
+  type City,
+} from './city';
 import { roofProps } from './rooftops';
 import { ICON_ARROW_DOWN, ICON_DIAMOND, ICON_RING } from './textures';
 
@@ -36,7 +49,10 @@ export function planLanes(city: City): void {
     const mid = axis === 0 ? cz : cx;
     const role = k % 3;
     // 0: high over the track, 1: down in the streets below it, 2: out in the distance
-    const cross = role === 2 ? mid + (rng.chance(0.5) ? -1 : 1) * (span / 2 + rng.range(70, 190)) : mid + rng.range(-0.42, 0.42) * span;
+    const cross =
+      role === 2
+        ? mid + (rng.chance(0.5) ? -1 : 1) * (span / 2 + rng.range(70, 190))
+        : mid + rng.range(-0.42, 0.42) * span;
     const y = role === 1 ? bounds.minY - rng.range(34, 80) : bounds.maxY + rng.range(26, 64);
     const centre = axis === 0 ? cx : cz;
     city.lanes.push({ axis, cross, y, from: centre - 420, to: centre + 420 });
@@ -72,15 +88,36 @@ export function walls(city: City, b: Basis, hx: number, hz: number, h0: number, 
     const out: V3 = [b.r[0] * mx + b.f[0] * mz, 0, b.r[2] * mx + b.f[2] * mz];
     const v0 = (b.o[1] + h0) / TILE_H;
     const v1 = (b.o[1] + h1) / TILE_H;
-    city.towers.quad(at(b, d0, h0, a0), at(b, d1, h0, a1), at(b, d1, h1, a1), at(b, d0, h1, a0), tint, false, out, [u, v0, u + width / TILE_W, v1]);
+    city.towers.quad(
+      at(b, d0, h0, a0),
+      at(b, d1, h0, a1),
+      at(b, d1, h1, a1),
+      at(b, d0, h1, a0),
+      tint,
+      false,
+      out,
+      [u, v0, u + width / TILE_W, v1],
+    );
     u += width / TILE_W;
   }
 }
 
 /** A glowing band round a tier, just proud of the walls. */
-export function band(city: City, b: Basis, hx: number, hz: number, h: number, thick: number, color: V3): void {
+export function band(
+  city: City,
+  b: Basis,
+  hx: number,
+  hz: number,
+  h: number,
+  thick: number,
+  color: V3,
+): void {
   const e = 0.25;
-  city.flat.box(b, -hx - e, hx + e, h, h + thick, -hz - e, hz + e, color, { neon: true, skipTop: true, skipBottom: true });
+  city.flat.box(b, -hx - e, hx + e, h, h + thick, -hz - e, hz + e, color, {
+    neon: true,
+    skipTop: true,
+    skipBottom: true,
+  });
 }
 
 interface TowerPlan {
@@ -113,7 +150,15 @@ function tower(city: City, t: TowerPlan): void {
     const h1 = k === tiers - 1 ? height : height - above * (1 - (k + 1) / tiers) * rng.range(0.75, 1);
     walls(city, base, hx, hz, h0, h1, tint);
     const roofTone = mix(BODY.roof, BODY.dark, rng.range(0.2, 0.7));
-    city.flat.quad(at(base, -hx, h1, -hz), at(base, hx, h1, -hz), at(base, hx, h1, hz), at(base, -hx, h1, hz), roofTone, false, [0, 1, 0]);
+    city.flat.quad(
+      at(base, -hx, h1, -hz),
+      at(base, hx, h1, -hz),
+      at(base, hx, h1, hz),
+      at(base, -hx, h1, hz),
+      roofTone,
+      false,
+      [0, 1, 0],
+    );
     if (t.detail && (k === tiers - 1 || rng.chance(0.6))) band(city, base, hx, hz, h1 - 1.4, 0.9, accent);
     if (k < tiers - 1) {
       hx *= rng.range(0.62, 0.82);
@@ -128,7 +173,17 @@ function tower(city: City, t: TowerPlan): void {
     for (const side of [-1, 1] as const) {
       const strip = rng.range(0.6, 1.1);
       const offset = rng.range(-0.6, 0.6) * hz;
-      city.flat.box(top, side * hx - 0.2, side * hx + 0.2, -span, -1.6, offset - strip, offset + strip, accent, { neon: true, skipTop: true, skipBottom: true });
+      city.flat.box(
+        top,
+        side * hx - 0.2,
+        side * hx + 0.2,
+        -span,
+        -1.6,
+        offset - strip,
+        offset + strip,
+        accent,
+        { neon: true, skipTop: true, skipBottom: true },
+      );
     }
   }
   if (above > 45) {
@@ -136,7 +191,14 @@ function tower(city: City, t: TowerPlan): void {
     const mast = rng.range(8, 26);
     if (t.detail) city.flat.box(top, -0.5, 0.5, 0, mast, -0.5, 0.5, BODY.light, { skipBottom: true });
     const beaconColor = rng.chance(0.7) ? NEON.red : NEON.amber;
-    city.beacons.push({ p: at(top, 0, (t.detail ? mast : 0) + 1.2, 0), color: beaconColor, size: t.clearance > 120 ? 3.2 : 2.2, period: rng.range(1.6, 3.2), phase: rng.next(), duty: 0.45 });
+    city.beacons.push({
+      p: at(top, 0, (t.detail ? mast : 0) + 1.2, 0),
+      color: beaconColor,
+      size: t.clearance > 120 ? 3.2 : 2.2,
+      period: rng.range(1.6, 3.2),
+      phase: rng.next(),
+      duty: 0.45,
+    });
     if (t.clearance > 40) city.roofs.push({ p: at(top, 0, 0.5, 0), clearance: t.clearance });
   } else if (t.detail && t.clearance < 110) {
     roofProps(city, top, hx, hz, above);
@@ -159,7 +221,12 @@ function billboard(city: City, t: TowerPlan, base: Basis, hx: number, hz: number
   const normal: V3 = alongR ? scaled(base.r, sign) : scaled(base.f, sign);
   const width = Math.min(wallHalf * 1.7, rng.range(12, 22));
   const heightAboveRoad = rng.range(9, Math.min(34, t.top - t.roadY - 6));
-  const centre = at(base, alongR ? sign * (reach + 0.5) : 0, t.roadY - city.floorY + heightAboveRoad, alongR ? 0 : sign * (reach + 0.5));
+  const centre = at(
+    base,
+    alongR ? sign * (reach + 0.5) : 0,
+    t.roadY - city.floorY + heightAboveRoad,
+    alongR ? 0 : sign * (reach + 0.5),
+  );
   const panel = uprightBasis(centre, normal);
   const color = NEON_LIST[rng.weighted([4, 4, 2])]!;
   if (rng.chance(0.3)) {
@@ -169,7 +236,8 @@ function billboard(city: City, t: TowerPlan, base: Basis, hx: number, hz: number
     city.flat.box(panel, -w / 2 - 0.4, w / 2 + 0.4, -n * 1.9 - 0.4, n * 1.9 + 0.4, -0.5, 0, BODY.panel);
     neonFrame(city.flat, panel, w, n * 3.8, 0.35, color);
     const group = rng.int(3);
-    for (let k = 0; k < n; k++) glyphLine(city, moved(panel, 0, (k - (n - 1) / 2) * 3.8, 0.3), w * 0.86, 3.3, 1, NEON.white, group);
+    for (let k = 0; k < n; k++)
+      glyphLine(city, moved(panel, 0, (k - (n - 1) / 2) * 3.8, 0.3), w * 0.86, 3.3, 1, NEON.white, group);
     return;
   }
   const h = width * rng.range(0.4, 0.55);
@@ -178,8 +246,23 @@ function billboard(city: City, t: TowerPlan, base: Basis, hx: number, hz: number
   const group = rng.int(3);
   const second = NEON_LIST[rng.int(3)]!;
   glyphLine(city, moved(panel, 0, h * 0.14, 0.3), width * 0.86, h * 0.5, 3 + rng.int(3), NEON.white, group);
-  glyphLine(city, moved(panel, -width * 0.12, -h * 0.28, 0.3), width * 0.6, h * 0.2, 5 + rng.int(3), second, group);
-  icon(city, moved(panel, width * 0.34, -h * 0.27, 0.3), h * 0.26, rng.pick([ICON_RING, ICON_DIAMOND, ICON_ARROW_DOWN]), color, group);
+  glyphLine(
+    city,
+    moved(panel, -width * 0.12, -h * 0.28, 0.3),
+    width * 0.6,
+    h * 0.2,
+    5 + rng.int(3),
+    second,
+    group,
+  );
+  icon(
+    city,
+    moved(panel, width * 0.34, -h * 0.27, 0.3),
+    h * 0.26,
+    rng.pick([ICON_RING, ICON_DIAMOND, ICON_ARROW_DOWN]),
+    color,
+    group,
+  );
 }
 
 export function buildTowers(city: City): void {
@@ -210,13 +293,24 @@ export function buildTowers(city: City): void {
       half = Math.min(half, fit);
       if (inKeepout(city, x, z, half * 1.3)) continue;
       let top: number;
-      if (isNear) top = lowRoll < 0.3 ? near.y - 6 - heightRoll * 34 : near.y + 24 + heightRoll * heightRoll * 120;
+      if (isNear)
+        top = lowRoll < 0.3 ? near.y - 6 - heightRoll * 34 : near.y + 24 + heightRoll * heightRoll * 120;
       else top = near.y - 20 + heightRoll * 150 + clearance * 0.12;
       top = Math.min(top, laneCeiling(city, x, z, half));
       if (top < city.floorY + 30) continue;
       const saved = city.rng;
       city.rng = r;
-      tower(city, { x, z, half, top, clearance, roadY: near.y, roadX: near.x, roadZ: near.z, detail: isNear || city.quality !== 'low' });
+      tower(city, {
+        x,
+        z,
+        half,
+        top,
+        clearance,
+        roadY: near.y,
+        roadX: near.x,
+        roadZ: near.z,
+        detail: isNear || city.quality !== 'low',
+      });
       city.rng = saved;
     }
   }
@@ -236,7 +330,13 @@ export function buildFarRing(city: City): void {
     const distance = reach + 330 + layer * 90 + rng.range(-30, 30);
     const half = rng.range(22, 46) * (1 + layer * 0.25);
     const top = bounds.maxY + rng.range(60, 190) + layer * 70 + (rng.chance(0.12) ? 140 : 0);
-    const base = turned(uprightBasis([cx + Math.cos(angle) * distance, city.floorY, cz + Math.sin(angle) * distance], [0, 0, -1]), rng.range(0, Math.PI));
+    const base = turned(
+      uprightBasis(
+        [cx + Math.cos(angle) * distance, city.floorY, cz + Math.sin(angle) * distance],
+        [0, 0, -1],
+      ),
+      rng.range(0, Math.PI),
+    );
     const height = top - city.floorY;
     // further layers are paler: distance reads as haze, and the ring never merges into one wall
     const body = scaled([0.55 + layer * 0.16, 0.5 + layer * 0.1, 0.95 + layer * 0.2], 0.85);
@@ -254,9 +354,33 @@ export function buildFarRing(city: City): void {
       const [d1, a1] = corners[(c + 1) % 4]!;
       const width = Math.hypot(d1 - d0, a1 - a0);
       // the wall sinks into the colour of the haze below, as the fogged towers in front of it do
-      city.far.gradientQuad(at(base, d1, 0, a1), at(base, d0, 0, a0), at(base, d0, height, a0), at(base, d1, height, a1), bottom, body, [u0, 0, u0 + width / 150, height / 200]);
+      city.far.gradientQuad(
+        at(base, d1, 0, a1),
+        at(base, d0, 0, a0),
+        at(base, d0, height, a0),
+        at(base, d1, height, a1),
+        bottom,
+        body,
+        [u0, 0, u0 + width / 150, height / 200],
+      );
     }
-    city.far.gradientQuad(at(base, -half, height, -hz), at(base, half, height, -hz), at(base, half, height, hz), at(base, -half, height, hz), body, body, [0.02, 0.02, 0.03, 0.03]);
-    if (rng.chance(0.55)) city.beacons.push({ p: at(base, 0, height + 4, 0), color: NEON.red, size: 6, period: rng.range(2, 3.6), phase: rng.next(), duty: 0.5 });
+    city.far.gradientQuad(
+      at(base, -half, height, -hz),
+      at(base, half, height, -hz),
+      at(base, half, height, hz),
+      at(base, -half, height, hz),
+      body,
+      body,
+      [0.02, 0.02, 0.03, 0.03],
+    );
+    if (rng.chance(0.55))
+      city.beacons.push({
+        p: at(base, 0, height + 4, 0),
+        color: NEON.red,
+        size: 6,
+        period: rng.range(2, 3.6),
+        phase: rng.next(),
+        duty: 0.5,
+      });
   }
 }

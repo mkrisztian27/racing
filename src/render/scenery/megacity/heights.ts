@@ -4,25 +4,53 @@
  */
 import { SURF_GAP, SURF_TUNNEL, makeTrackPos } from '@/core/track';
 import { at, moved, scaled, turned, type Basis, type V3 } from './batch';
-import { BODY, NEON, NEON_LIST, glyphCell, glyphLine, icon, keepout, roadBasis, uprightBasis, type City } from './city';
+import {
+  BODY,
+  NEON,
+  NEON_LIST,
+  glyphCell,
+  glyphLine,
+  icon,
+  keepout,
+  roadBasis,
+  uprightBasis,
+  type City,
+} from './city';
 import { antenna, landingPad, tank, vent } from './rooftops';
 import { band, walls } from './skyline';
 import type { Place } from './street';
-import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_CHEVRON_UP, ICON_RING } from './textures';
+import { FILL_ROW, FILL_SCAN, ICON_ARROW_DOWN, ICON_CHEVRON, ICON_CHEVRON_UP, ICON_RING } from './textures';
 
 const TILE_W = 44;
 const TILE_H = 58;
 
 /** Window walls round an upright many-sided shaft. */
-function roundWalls(city: City, b: Basis, radius: number, h0: number, h1: number, sides: number, tint: V3): void {
+function roundWalls(
+  city: City,
+  b: Basis,
+  radius: number,
+  h0: number,
+  h1: number,
+  sides: number,
+  tint: V3,
+): void {
   const width = (2 * Math.PI * radius) / sides;
   for (let k = 0; k < sides; k++) {
     const a0 = (k / sides) * Math.PI * 2;
     const a1 = ((k + 1) / sides) * Math.PI * 2;
     const mid = (a0 + a1) / 2;
-    const out: V3 = [b.r[0] * Math.cos(mid) + b.f[0] * Math.sin(mid), 0, b.r[2] * Math.cos(mid) + b.f[2] * Math.sin(mid)];
+    const out: V3 = [
+      b.r[0] * Math.cos(mid) + b.f[0] * Math.sin(mid),
+      0,
+      b.r[2] * Math.cos(mid) + b.f[2] * Math.sin(mid),
+    ];
     const p = (a: number, h: number): V3 => at(b, Math.cos(a) * radius, h, Math.sin(a) * radius);
-    city.towers.quad(p(a0, h0), p(a1, h0), p(a1, h1), p(a0, h1), tint, false, out, [(k * width) / TILE_W, (b.o[1] + h0) / TILE_H, ((k + 1) * width) / TILE_W, (b.o[1] + h1) / TILE_H]);
+    city.towers.quad(p(a0, h0), p(a1, h0), p(a1, h1), p(a0, h1), tint, false, out, [
+      (k * width) / TILE_W,
+      (b.o[1] + h0) / TILE_H,
+      ((k + 1) * width) / TILE_W,
+      (b.o[1] + h1) / TILE_H,
+    ]);
   }
 }
 
@@ -43,8 +71,16 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
   roundWalls(city, b, radius * 0.72, shoulder + 3, top, sides, [0.85, 1.0, 1.3]);
   flat.prism(b, radius * 0.72, radius * 0.2, top, top + 7, sides, BODY.steel);
   flat.box(b, -0.6, 0.6, top + 7, top + 26, -0.6, 0.6, BODY.light, { skipBottom: true });
-  city.beacons.push({ p: at(b, 0, top + 27.5, 0), color: NEON.red, size: 2.6, period: 2, phase: 0, duty: 0.5 });
-  for (let h = foot + 5, k = 0; h < shoulder - 2; h += 11, k++) flat.prism(b, radius + 0.3, radius + 0.3, h, h + 0.9, sides, NEON_LIST[k % 2]!, true, false);
+  city.beacons.push({
+    p: at(b, 0, top + 27.5, 0),
+    color: NEON.red,
+    size: 2.6,
+    period: 2,
+    phase: 0,
+    duty: 0.5,
+  });
+  for (let h = foot + 5, k = 0; h < shoulder - 2; h += 11, k++)
+    flat.prism(b, radius + 0.3, radius + 0.3, h, h + 0.9, sides, NEON_LIST[k % 2]!, true, false);
   flat.prism(b, radius * 0.72 + 0.3, radius * 0.72 + 0.3, top - 2, top - 0.8, sides, NEON.amber, true, false);
 
   // brackets from the shaft to the inside edge of the ramp, every 24 m or so
@@ -58,13 +94,24 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
     const z = rb.pos[i * 3 + 2]! - o[2];
     const distance = Math.hypot(x, z);
     const inner = distance - rb.halfWidth[i]! - rb.shoulderL[i]!;
-    if (inner < radius + 0.5 || distance > radius + 30 || y < o[1] - 2 || y > o[1] + height || (rb.surface[i]! & SURF_TUNNEL) !== 0) continue;
+    if (
+      inner < radius + 0.5 ||
+      distance > radius + 30 ||
+      y < o[1] - 2 ||
+      y > o[1] + height ||
+      (rb.surface[i]! & SURF_TUNNEL) !== 0
+    )
+      continue;
     highest = Math.max(highest, y);
     roadRadius = Math.max(roadRadius, distance);
     if (i % every !== 0) continue;
     const arm = uprightBasis([o[0], y - 2.4, o[2]], [x, 0, z]);
     flat.box(arm, -0.7, 0.7, 0, 1.5, radius - 0.5, inner + 1.5, BODY.steel);
-    flat.box(arm, -0.75, 0.75, 0.5, 0.9, radius, inner + 1.2, NEON.cyan, { neon: true, skipTop: true, skipBottom: true });
+    flat.box(arm, -0.75, 0.75, 0.5, 0.9, radius, inner + 1.2, NEON.cyan, {
+      neon: true,
+      skipTop: true,
+      skipBottom: true,
+    });
   }
   // halos: two flat rings of light well above the top of the ramp, the wider one right over it
   const clear = highest - city.floorY + 11;
@@ -74,7 +121,11 @@ export function spiralTower(city: City, o: V3, radius: number, height: number): 
   const panels = 8;
   for (let k = 0; k < panels; k++) {
     const a = (k / panels) * Math.PI * 2;
-    const panel = uprightBasis(at(b, Math.cos(a) * (radius + 2.5), clear + 6, Math.sin(a) * (radius + 2.5)), [Math.cos(a), 0, Math.sin(a)]);
+    const panel = uprightBasis(at(b, Math.cos(a) * (radius + 2.5), clear + 6, Math.sin(a) * (radius + 2.5)), [
+      Math.cos(a),
+      0,
+      Math.sin(a),
+    ]);
     glyphLine(city, panel, 11, 4.2, 3, k % 2 === 0 ? NEON.white : NEON.amber, k);
   }
   keepout(city, o, roadRadius + 4);
@@ -88,7 +139,13 @@ const locate = makeTrackPos();
  * `role` 'takeoff' gets runway lights that chase toward the jump; 'landing' gets green ones and
  * arrows on the wall the karts fly toward.
  */
-export function rooftopTower(city: City, o: V3, length: number, width: number, role: 'takeoff' | 'landing'): void {
+export function rooftopTower(
+  city: City,
+  o: V3,
+  length: number,
+  width: number,
+  role: 'takeoff' | 'landing',
+): void {
   const { track, flat, rng } = city;
   track.locateGlobal({ x: o[0], y: o[1], z: o[2] }, locate);
   const ribbon = locate.ribbon;
@@ -102,7 +159,15 @@ export function rooftopTower(city: City, o: V3, length: number, width: number, r
   const hx = width / 2;
   const hz = length / 2;
   walls(city, base, hx, hz, 0, H, [1.1, 0.95, 1.25]);
-  flat.quad(at(base, -hx, H, -hz), at(base, hx, H, -hz), at(base, hx, H, hz), at(base, -hx, H, hz), BODY.deck, false, [0, 1, 0]);
+  flat.quad(
+    at(base, -hx, H, -hz),
+    at(base, hx, H, -hz),
+    at(base, hx, H, hz),
+    at(base, -hx, H, hz),
+    BODY.deck,
+    false,
+    [0, 1, 0],
+  );
   band(city, base, hx, hz, H - 2.2, 1.1, role === 'takeoff' ? NEON.amber : NEON.green);
   const top = moved(base, 0, H, 0);
   const road = mid.half + 1.6;
@@ -122,13 +187,34 @@ export function rooftopTower(city: City, o: V3, length: number, width: number, r
       const db = side * ((side < 0 ? fb.left : fb.right) + 0.45);
       const a0 = at(fa.b, da, -0.55, 0);
       const b0 = at(fb.b, db, -0.55, 0);
-      if (a0[1] - roofY > 0.1 || b0[1] - roofY > 0.1) flat.quad([a0[0], roofY, a0[2]], [b0[0], roofY, b0[2]], b0, a0, BODY.steel, false, scaled(fa.b.r, side));
+      const lift = a0[1] - roofY;
+      if (lift > 0.1 || b0[1] - roofY > 0.1) {
+        const out = scaled(fa.b.r, side);
+        flat.quad([a0[0], roofY, a0[2]], [b0[0], roofY, b0[2]], b0, a0, BODY.steel, false, out);
+        // a ramp is a big blank wall from the side: mark it with chevrons that point up the road
+        if (lift > 1.3 && k % 2 === 0) {
+          const face: Basis = {
+            o: [a0[0] + out[0] * 0.15, roofY + lift / 2, a0[2] + out[2] * 0.15],
+            r: fa.b.f,
+            u: [0, 1, 0],
+            f: out,
+          };
+          icon(city, face, Math.min(lift * 0.8, 2.4), ICON_CHEVRON, lights, k);
+        }
+      }
       if (k % 2 === 0) {
         const q = at(fa.b, side * ((side < 0 ? fa.left : fa.right) + 1.5), 0, 0);
         const stud = uprightBasis([q[0], roofY, q[2]], fa.b.f);
         flat.box(stud, -0.3, 0.3, 0, q[1] - roofY + 0.15, -0.3, 0.3, BODY.steel, { skipBottom: true });
         const order = role === 'takeoff' ? k : steps - k;
-        city.beacons.push({ p: [q[0], q[1] + 0.45, q[2]], color: lights, size: 0.6, period: 1.2, phase: (order / steps) * 1.5, duty: 0.35 });
+        city.beacons.push({
+          p: [q[0], q[1] + 0.45, q[2]],
+          color: lights,
+          size: 0.6,
+          period: 1.2,
+          phase: (order / steps) * 1.5,
+          duty: 0.35,
+        });
       }
     }
   }
@@ -165,7 +251,8 @@ export function jumpArch(city: City, p: Place): void {
   ] as const) {
     flat.box(b, d - 0.8, d + 0.8, -8, 13.5, -0.8, 0.8, BODY.steel, { skipBottom: true });
     flat.box(b, d - 0.3, d + 0.3, -1, 13.2, -0.95, 0.95, color, { neon: true });
-    for (let k = 0; k < 3; k++) icon(city, turned(moved(b, d, 3 + k * 3.2, -1.1), Math.PI), 2.6, ICON_CHEVRON_UP, NEON.amber, k);
+    for (let k = 0; k < 3; k++)
+      icon(city, turned(moved(b, d, 3 + k * 3.2, -1.1), Math.PI), 2.6, ICON_CHEVRON_UP, NEON.amber, k);
   }
   flat.box(b, dl - 0.8, dr + 0.8, 11.4, 13.5, -0.8, 0.8, BODY.dark);
   flat.box(b, dl, dr, 11.1, 11.4, -0.5, 0.5, NEON.amber, { neon: true });
@@ -185,12 +272,32 @@ export function hologramBillboard(city: City, b: Basis, width = 16, height = 8):
   const group = rng.int(3);
   const foot = at(b, 0, -height / 2 - 1.2, 0);
   const mast = uprightBasis(foot, b.f);
-  flat.box(mast, -0.7, 0.7, -(foot[1] - city.floorY), 0, -0.7, 0.7, BODY.steel, { skipBottom: true, skipTop: true });
+  flat.box(mast, -0.7, 0.7, -(foot[1] - city.floorY), 0, -0.7, 0.7, BODY.steel, {
+    skipBottom: true,
+    skipTop: true,
+  });
   flat.box(b, -width / 2, width / 2, -height / 2 - 1.2, -height / 2 - 0.5, -0.9, 0.9, BODY.dark);
   flat.box(b, -width / 2, width / 2, -height / 2 - 0.5, -height / 2 - 0.25, -0.5, 0.5, color, { neon: true });
-  glyphCell(city, b, width, height, FILL_ROW, FILL_SCAN, scaled(color, 0.13), group);
-  glyphLine(city, moved(b, 0, height * 0.15, 0.1), width * 0.84, height * 0.46, 3 + rng.int(2), NEON.white, group);
+  // a dark plate behind the picture: light alone cannot be read against a wall of lit windows
+  flat.box(b, -width / 2, width / 2, -height / 2, height / 2, -0.4, -0.2, BODY.panel);
+  glyphCell(city, b, width, height, FILL_ROW, FILL_SCAN, scaled(color, 0.16), group);
+  glyphLine(
+    city,
+    moved(b, 0, height * 0.15, 0.1),
+    width * 0.84,
+    height * 0.46,
+    3 + rng.int(2),
+    NEON.white,
+    group,
+  );
   glyphLine(city, moved(b, -width * 0.1, -height * 0.27, 0.1), width * 0.6, height * 0.17, 6, color, group);
-  icon(city, moved(b, width * 0.36, -height * 0.27, 0.1), height * 0.24, rng.pick([ICON_RING, ICON_ARROW_DOWN]), NEON.amber, group);
+  icon(
+    city,
+    moved(b, width * 0.36, -height * 0.27, 0.1),
+    height * 0.24,
+    rng.pick([ICON_RING, ICON_ARROW_DOWN]),
+    NEON.amber,
+    group,
+  );
   keepout(city, at(b, 0, 0, 0), width / 2 + 3);
 }

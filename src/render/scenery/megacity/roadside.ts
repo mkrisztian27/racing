@@ -5,7 +5,19 @@
 import { EDGE_WALL, SURF_GAP, SURF_TUNNEL } from '@/core/track';
 import { scatterAlongRoad } from '../common/placement';
 import { at, moved, turned } from './batch';
-import { BODY, NEON, icon, inKeepout, keepout, makeNearRoad, nearestRoad, roadBasis, roadCrossing, uprightBasis, type City } from './city';
+import {
+  BODY,
+  NEON,
+  icon,
+  inKeepout,
+  keepout,
+  makeNearRoad,
+  nearestRoad,
+  roadBasis,
+  roadCrossing,
+  uprightBasis,
+  type City,
+} from './city';
 import { hologramBillboard } from './heights';
 import { ICON_CHEVRON } from './textures';
 
@@ -29,11 +41,22 @@ export function pylons(city: City): void {
       if (roadCrossing(track, f.b.o, 14, 3) < 0) continue;
       const w = Math.min(f.left, f.right) * 0.8;
       flat.box(f.b, -w, w, -2.1, -0.62, -1.6, 1.6, BODY.steel, { skipTop: true });
-      flat.box(f.b, -w, w, -1.5, -1.1, -1.7, 1.7, NEON.magenta, { neon: true, skipTop: true, skipBottom: true });
+      flat.box(f.b, -w, w, -1.5, -1.1, -1.7, 1.7, NEON.magenta, {
+        neon: true,
+        skipTop: true,
+        skipBottom: true,
+      });
       const foot = at(f.b, 0, -2.1, 0);
       const column = uprightBasis(foot, f.b.f);
-      flat.box(column, -1.7, 1.7, -(foot[1] - city.floorY), 0.2, -1.4, 1.4, BODY.dark, { skipBottom: true, skipTop: true });
-      flat.box(column, -1.8, 1.8, -9, -8.2, -1.5, 1.5, NEON.cyan, { neon: true, skipTop: true, skipBottom: true });
+      flat.box(column, -1.7, 1.7, -(foot[1] - city.floorY), 0.2, -1.4, 1.4, BODY.dark, {
+        skipBottom: true,
+        skipTop: true,
+      });
+      flat.box(column, -1.8, 1.8, -9, -8.2, -1.5, 1.5, NEON.cyan, {
+        neon: true,
+        skipTop: true,
+        skipBottom: true,
+      });
     }
   }
 }
@@ -53,7 +76,8 @@ export function lampMasts(city: City): void {
   for (const p of places) {
     const f = roadBasis(track, p.ribbon, p.s);
     if ((p.side < 0 ? f.edgeL : f.edgeR) !== EDGE_WALL) continue;
-    if (nearestRoad(track, p.pos.x, p.pos.z, probe).clearance < 0.9 || inKeepout(city, p.pos.x, p.pos.z, -2)) continue;
+    if (nearestRoad(track, p.pos.x, p.pos.z, probe).clearance < 0.9 || inKeepout(city, p.pos.x, p.pos.z, -2))
+      continue;
     const b = { o: [p.pos.x, p.pos.y, p.pos.z] as const, r: f.b.r, u: f.b.u, f: f.b.f };
     flat.box(b, -0.18, 0.18, -1.5, 9, -0.18, 0.18, BODY.light, { skipBottom: true });
     flat.box(b, -0.3, 0.3, 8.4, 9.3, -1.5, 1.5, p.side < 0 ? NEON.magenta : NEON.cyan, { neon: true });
@@ -75,7 +99,15 @@ export function cornerChevrons(city: City): void {
     if (nearestRoad(track, q[0], q[2], probe).clearance < 2.8 || inKeepout(city, q[0], q[2], -3)) continue;
     // faces back down the road; the picture points right, so mirror it in left-hand corners
     const panel = turned(moved(f.b, d, 3.1, 0), Math.PI);
-    icon(city, panel, 3.4, ICON_CHEVRON, f.curvature > 0 ? NEON.cyan : NEON.magenta, Math.floor(s / spacing), f.curvature > 0);
+    icon(
+      city,
+      panel,
+      3.4,
+      ICON_CHEVRON,
+      f.curvature > 0 ? NEON.cyan : NEON.magenta,
+      Math.floor(s / spacing),
+      f.curvature > 0,
+    );
   }
 }
 
@@ -94,7 +126,8 @@ export function roadsideHolograms(city: City): void {
     const f = roadBasis(track, p.ribbon, p.s);
     // never on the inside of a corner, where it would stand between the kart and the exit
     if (f.curvature * p.side > 0.006) continue;
-    if (nearestRoad(track, p.pos.x, p.pos.z, probe).clearance < 8.5 || inKeepout(city, p.pos.x, p.pos.z, 9)) continue;
+    if (nearestRoad(track, p.pos.x, p.pos.z, probe).clearance < 8.5 || inKeepout(city, p.pos.x, p.pos.z, 9))
+      continue;
     const height = rng.range(7, 13);
     const centre = at(f.b, p.side * ((p.side < 0 ? f.left : f.right) + p.offset), height, 0);
     // three-quarters on to the traffic: readable on the way in, out of the way on the way past
