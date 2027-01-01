@@ -31,7 +31,7 @@ import {
   type TrackPos,
   type TrackRuntime,
 } from '@/core/track';
-import { DEG, clamp, mix, smoothstep, vec3, wrap, type Vec3 } from '@/core/math';
+import { DEG, clamp, mix, smoothstep, vec3, wrap, wrapDelta, type Vec3 } from '@/core/math';
 import { KART, RACE } from '../tuning';
 
 /** Target spacing of runtime samples, metres. */
@@ -93,13 +93,32 @@ function resolvePoints(def: RibbonDef, label: string): Point[] {
       uy = cp.up[1] / l;
       uz = cp.up[2] / l;
     }
-    out.push({ x: cp.p[0], y: cp.p[1], z: cp.p[2], w, sl, sr, bank: (cp.bank ?? 0) * DEG, ux, uy, uz, tag: cp.tag });
+    out.push({
+      x: cp.p[0],
+      y: cp.p[1],
+      z: cp.p[2],
+      w,
+      sl,
+      sr,
+      bank: (cp.bank ?? 0) * DEG,
+      ux,
+      uy,
+      uz,
+      tag: cp.tag,
+    });
   }
   return out;
 }
 
 /** Centripetal Catmull-Rom between p1 and p2 at t in [0,1]. */
-function catmullRom(p0: Point | Vec3, p1: Point | Vec3, p2: Point | Vec3, p3: Point | Vec3, t: number, out: Vec3): Vec3 {
+function catmullRom(
+  p0: Point | Vec3,
+  p1: Point | Vec3,
+  p2: Point | Vec3,
+  p3: Point | Vec3,
+  t: number,
+  out: Vec3,
+): Vec3 {
   const d01 = Math.sqrt(Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)) || 1e-4;
   const d12 = Math.sqrt(Math.hypot(p2.x - p1.x, p2.y - p1.y, p2.z - p1.z)) || 1e-4;
   const d23 = Math.sqrt(Math.hypot(p3.x - p2.x, p3.y - p2.y, p3.z - p2.z)) || 1e-4;
@@ -188,13 +207,17 @@ function buildRibbon(def: RibbonDef, index: number, id: string, closed: boolean)
   const M = dx.length;
   const dlen: number[] = [0];
   for (let i = 1; i < M; i++) {
-    dlen.push((dlen[i - 1] as number) + Math.hypot(dx[i]! - dx[i - 1]!, dy[i]! - dy[i - 1]!, dz[i]! - dz[i - 1]!));
+    dlen.push(
+      (dlen[i - 1] as number) + Math.hypot(dx[i]! - dx[i - 1]!, dy[i]! - dy[i - 1]!, dz[i]! - dz[i - 1]!),
+    );
   }
   const closing = closed ? Math.hypot(dx[0]! - dx[M - 1]!, dy[0]! - dy[M - 1]!, dz[0]! - dz[M - 1]!) : 0;
   const total = (dlen[M - 1] as number) + closing;
 
   // ---- uniform resample ----
-  const n = closed ? Math.max(8, Math.round(total / SAMPLE_STEP)) : Math.max(2, Math.round(total / SAMPLE_STEP) + 1);
+  const n = closed
+    ? Math.max(8, Math.round(total / SAMPLE_STEP))
+    : Math.max(2, Math.round(total / SAMPLE_STEP) + 1);
   const step = closed ? total / n : total / (n - 1);
   const pos = new Float32Array(n * 3);
   const tan = new Float32Array(n * 3);
@@ -593,11 +616,19 @@ class Track implements TrackRuntime {
     if (side === null && !atEnd) return out;
     const cand = this.tp;
     for (const link of rb.links) {
-      if (out.s < link.from - 1 || out.s > link.to + 1) continue;
+      const inside =
+        link.from <= link.to
+          ? out.s >= link.from - 1 && out.s <= link.to + 1
+          : out.s >= link.from - 1 || out.s <= link.to + 1;
+      if (!inside) continue;
       if (!atEnd && link.side !== side) continue;
       this.locate(link.other, link.otherS, pos, cand, 30);
       const G = this.frameAt(cand.ribbon, cand.s, this.fB);
-      if (cand.d >= -(G.halfWidth + G.shoulderL) && cand.d <= G.halfWidth + G.shoulderR && Math.abs(cand.h) < 2.5) {
+      if (
+        cand.d >= -(G.halfWidth + G.shoulderL) &&
+        cand.d <= G.halfWidth + G.shoulderR &&
+        Math.abs(cand.h) < 2.5
+      ) {
         out.ribbon = cand.ribbon;
         out.s = cand.s;
         out.d = cand.d;
@@ -616,18 +647,51 @@ class Track implements TrackRuntime {
   }
 }
 
-/** Finds where a branch overlaps the main ribbon at one of its ends and records the junction on both. */
+/** True when a world point lies on the drivable surface of a ribbon (searching near sHint). */
+function onSurface(
+  track: Track,
+  rb: RibbonRuntime,
+  sHint: number,
+  p: Vec3,
+  window: number,
+  tp: TrackPos,
+  f: Frame,
+): boolean {
+  track.locate(rb.index, sHint, p, tp, window);
+  track.frameAt(rb.index, tp.s, f);
+  // Open ribbons clamp s at their ends: a point beyond an end is not on the ribbon.
+  const along = (p.x - f.p.x) * f.t.x + (p.y - f.p.y) * f.t.y + (p.z - f.p.z) * f.t.z;
+  if (Math.abs(along) > rb.step) return false;
+  const margin = 0.3;
+  return (
+    tp.d >= -(f.halfWidth + f.shoulderL + margin) &&
+    tp.d <= f.halfWidth + f.shoulderR + margin &&
+    Math.abs(tp.h) < 2
+  );
+}
+
+/**
+ * Finds where a branch overlaps the main ribbon at one of its ends and opens the edges there:
+ * a stretch of edge becomes EDGE_JUNCTION exactly where the other ribbon's surface lies beyond it,
+ * so the opening in the main road is as wide as the branch and the branch's outer side keeps its
+ * own wall. Records the link on both ribbons for Track.resolve().
+ */
 function linkBranchEnd(track: Track, branch: RibbonRuntime, atStart: boolean): void {
   const main = track.main;
+  const L = main.length;
   const tp = makeTrackPos();
+  const f = makeFrame();
   const p = vec3();
-  const reach = Math.min(60, branch.length / 2);
-  let sMin = Infinity;
-  let sMax = -Infinity;
+  const reach = Math.min(80, branch.length / 2);
+  const hint = atStart ? branch.mainFrom : branch.mainTo;
+  const mainWindow = 45;
+
+  // 1. The zone: branch samples near this end whose road touches the main road.
+  let relMin = Infinity;
+  let relMax = -Infinity;
   let dSum = 0;
   let count = 0;
   let zoneEnd = 0;
-  const hint = atStart ? branch.mainFrom : branch.mainTo;
   for (let i = 0; i < branch.n; i++) {
     const sb = i * branch.step;
     const fromEnd = atStart ? sb : branch.length - sb;
@@ -635,12 +699,14 @@ function linkBranchEnd(track: Track, branch: RibbonRuntime, atStart: boolean): v
     p.x = branch.pos[i * 3]!;
     p.y = branch.pos[i * 3 + 1]!;
     p.z = branch.pos[i * 3 + 2]!;
-    track.locate(0, hint, p, tp, 40);
+    track.locate(0, hint, p, tp, mainWindow);
     const k = Math.round(tp.s / main.step) % main.n;
-    const limit = main.halfWidth[k]! + Math.max(main.shoulderL[k]!, main.shoulderR[k]!) + branch.halfWidth[i]!;
+    const limit =
+      main.halfWidth[k]! + Math.max(main.shoulderL[k]!, main.shoulderR[k]!) + branch.halfWidth[i]!;
     if (Math.abs(tp.d) <= limit && Math.abs(tp.h) < 2) {
-      sMin = Math.min(sMin, tp.s);
-      sMax = Math.max(sMax, tp.s);
+      const rel = wrapDelta(tp.s - hint, L);
+      relMin = Math.min(relMin, rel);
+      relMax = Math.max(relMax, rel);
       dSum += tp.d;
       count++;
       zoneEnd = Math.max(zoneEnd, fromEnd);
@@ -648,26 +714,68 @@ function linkBranchEnd(track: Track, branch: RibbonRuntime, atStart: boolean): v
   }
   if (count === 0) return;
   const side: 'L' | 'R' = dSum < 0 ? 'L' : 'R';
-  const from = sMin - 2;
-  const to = sMax + 2;
-  const otherS = atStart ? zoneEnd / 2 : branch.length - zoneEnd / 2;
-  main.links.push({ side, from, to, other: branch.index, otherS });
-  forSamplesIn(main, Math.max(from, 0), Math.min(to, main.length), (i) => {
-    if (side === 'L') main.edgeL[i] = EDGE_JUNCTION;
-    else main.edgeR[i] = EDGE_JUNCTION;
+  const branchHint = atStart ? zoneEnd / 2 : branch.length - zoneEnd / 2;
+  const branchWindow = Math.ceil(reach / branch.step) + 8;
+
+  // 2. Open the main road's edge where the branch's surface lies beyond it.
+  let openMin = Infinity;
+  let openMax = -Infinity;
+  const k0 = Math.floor((hint + relMin - 12) / main.step);
+  const k1 = Math.ceil((hint + relMax + 12) / main.step);
+  for (let kk = k0; kk <= k1; kk++) {
+    const k = ((kk % main.n) + main.n) % main.n;
+    const reachOut = main.halfWidth[k]! + (side === 'L' ? main.shoulderL[k]! : main.shoulderR[k]!) + 0.6;
+    const sign = side === 'L' ? -1 : 1;
+    p.x = main.pos[k * 3]! + main.right[k * 3]! * reachOut * sign;
+    p.y = main.pos[k * 3 + 1]! + main.right[k * 3 + 1]! * reachOut * sign;
+    p.z = main.pos[k * 3 + 2]! + main.right[k * 3 + 2]! * reachOut * sign;
+    if (!onSurface(track, branch, branchHint, p, branchWindow, tp, f)) continue;
+    if (side === 'L') main.edgeL[k] = EDGE_JUNCTION;
+    else main.edgeR[k] = EDGE_JUNCTION;
+    const rel = kk * main.step - hint;
+    openMin = Math.min(openMin, rel);
+    openMax = Math.max(openMax, rel);
+  }
+  if (openMin === Infinity) {
+    // The branch never crosses the main road's edge here (it starts or ends inside the road):
+    // fall back to the whole zone so karts can still change ribbon.
+    openMin = relMin;
+    openMax = relMax;
+  }
+  main.links.push({
+    side,
+    from: wrap(hint + openMin - 3, L),
+    to: wrap(hint + openMax + 3, L),
+    other: branch.index,
+    otherS: branchHint,
   });
-  const bFrom = atStart ? 0 : branch.length - zoneEnd;
-  const bTo = atStart ? zoneEnd : branch.length;
-  const mainS = (sMin + sMax) / 2;
-  const links: RibbonLink[] = [
+
+  // 3. Open each side of the branch where the main road's surface lies beyond it.
+  let bMin = Infinity;
+  let bMax = -Infinity;
+  for (let i = 0; i < branch.n; i++) {
+    const sb = i * branch.step;
+    const fromEnd = atStart ? sb : branch.length - sb;
+    if (fromEnd > zoneEnd + 6) continue;
+    for (const sign of [-1, 1] as const) {
+      const reachOut = branch.halfWidth[i]! + (sign < 0 ? branch.shoulderL[i]! : branch.shoulderR[i]!) + 0.6;
+      p.x = branch.pos[i * 3]! + branch.right[i * 3]! * reachOut * sign;
+      p.y = branch.pos[i * 3 + 1]! + branch.right[i * 3 + 1]! * reachOut * sign;
+      p.z = branch.pos[i * 3 + 2]! + branch.right[i * 3 + 2]! * reachOut * sign;
+      if (!onSurface(track, main, hint, p, mainWindow, tp, f)) continue;
+      if (sign < 0) branch.edgeL[i] = EDGE_JUNCTION;
+      else branch.edgeR[i] = EDGE_JUNCTION;
+      bMin = Math.min(bMin, sb);
+      bMax = Math.max(bMax, sb);
+    }
+  }
+  const bFrom = atStart ? 0 : Math.min(bMin, branch.length - zoneEnd);
+  const bTo = atStart ? Math.max(bMax, zoneEnd) : branch.length;
+  const mainS = wrap(hint + (relMin + relMax) / 2, L);
+  branch.links.push(
     { side: 'L', from: bFrom, to: bTo, other: 0, otherS: mainS },
     { side: 'R', from: bFrom, to: bTo, other: 0, otherS: mainS },
-  ];
-  branch.links.push(...links);
-  forSamplesIn(branch, bFrom, bTo, (i) => {
-    branch.edgeL[i] = EDGE_JUNCTION;
-    branch.edgeR[i] = EDGE_JUNCTION;
-  });
+  );
 }
 
 function buildFeatures(track: Track, built: BuiltRibbon[], defs: readonly FeatureDef[]): void {
@@ -681,7 +789,15 @@ function buildFeatures(track: Track, built: BuiltRibbon[], defs: readonly Featur
     track.frameAt(ribbon, s, F);
     switch (def.type) {
       case 'boostPad':
-        track.features.push({ type: 'boostPad', id: nextId++, ribbon, s, d: def.d ?? 0, width: def.width ?? 4, length: def.length ?? 6 });
+        track.features.push({
+          type: 'boostPad',
+          id: nextId++,
+          ribbon,
+          s,
+          d: def.d ?? 0,
+          width: def.width ?? 4,
+          length: def.length ?? 6,
+        });
         break;
       case 'itemRow': {
         const count = def.count ?? 4;
@@ -694,7 +810,15 @@ function buildFeatures(track: Track, built: BuiltRibbon[], defs: readonly Featur
         break;
       }
       case 'pillar':
-        track.features.push({ type: 'pillar', id: nextId++, ribbon, s, d: def.d, radius: def.radius, look: def.look ?? 'pillar' });
+        track.features.push({
+          type: 'pillar',
+          id: nextId++,
+          ribbon,
+          s,
+          d: def.d,
+          radius: def.radius,
+          look: def.look ?? 'pillar',
+        });
         break;
       case 'sweeper':
         track.features.push({
@@ -713,7 +837,15 @@ function buildFeatures(track: Track, built: BuiltRibbon[], defs: readonly Featur
         });
         break;
       case 'gate':
-        track.features.push({ type: 'gate', id: nextId++, ribbon, s, period: def.period, phase: def.phase ?? 0, look: def.look ?? 'gate' });
+        track.features.push({
+          type: 'gate',
+          id: nextId++,
+          ribbon,
+          s,
+          period: def.period,
+          phase: def.phase ?? 0,
+          look: def.look ?? 'gate',
+        });
         break;
       case 'geyser':
         track.features.push({
