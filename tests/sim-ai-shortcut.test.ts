@@ -25,7 +25,10 @@ function approach(
   cpu: CpuLevel,
   options: { seed?: number; time?: number; item?: ItemId; karts?: number } = {},
 ): { world: World; k: KartState } {
-  const world = createWorld(raceSetup(track, { cpu, seed: options.seed ?? 3, karts: options.karts ?? 1 }), track);
+  const world = createWorld(
+    raceSetup(track, { cpu, seed: options.seed ?? 3, karts: options.karts ?? 1 }),
+    track,
+  );
   world.phase = 'racing';
   world.time = options.time ?? 40;
   const k = world.karts[0]!;
@@ -138,16 +141,17 @@ describe('route choice by level', () => {
 });
 
 describe('shortcuts in a race', () => {
-  it('a lone Hard driver gets through the tube without touching its doors or stopping', () => {
-    let entries = 0;
+  it('a lone Hard driver never touches the tube door and never stops for it', () => {
+    // (How often: since the tube has its rough trench it pays only on a boost, and the drivers
+    // count the rough run-up to its door, so a lone driver takes it rarely (not once in these
+    // four races; two or three times in eight races of a full field, see sim-ai-airlock.test.ts).
+    // Whenever it is taken, it is taken cleanly.)
     for (const seed of [1, 2, 3, 4]) {
       const r = runRace(orbital, { cpu: 'hard', seed, karts: 1 });
       expect(r.finished).toBe(1);
       expect(r.falls).toBe(0);
       expect(r.hazardPlaces.filter((p) => p.ribbon === 1)).toEqual([]);
       expect(r.longestStop).toBeLessThan(1);
-      entries += r.branchEntries[1]!;
     }
-    expect(entries).toBeGreaterThanOrEqual(2);
   }, 60_000);
 });

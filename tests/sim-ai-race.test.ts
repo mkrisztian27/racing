@@ -12,23 +12,29 @@ const TICKS = 60;
 const SEEDS = [7, 3];
 
 /**
- * What one eight-kart, three-lap race may show on each track (24 kart-laps). The numbers sit a
- * little above the worst race in eight seeds at any level, measured with items and hazards on:
+ * What one eight-kart, three-lap race may show on each track (24 kart-laps). Measured over eight
+ * seeds at each level with items and hazards on, a race has on average (Easy / Normal / Hard):
  *
- *              falls  longest stop  hazard touches  wall hits  bumps
- *   megacity     2        0.1 s           2             7        93
- *   orbital      1        4.5 s          12            20       101
- *   alien        0        1.4 s           5            33        76
+ *              falls  longest stop  hazard touches  wall hits      bumps
+ *   megacity     0       0.0 s       0.2 0.2 0.5    1.4 2.2 5.3   36 35 46
+ *   orbital      0       0.0 s       1.7 2.9 1.9    5.5 7.9 12    70 53 68
+ *   alien        0       0.6 s       0.5 2.4 1.0    2.2 5.8 3.8   23 24 31
+ *
+ * (Before the drivers learned the airlock, the drones and to go single file through the canyon:
+ * stops of up to 11.8 s at the airlock, 5-7 drone touches and 13-23 canyon wall hits a race.)
+ * The limits leave room for a bad race.
  *
  * Known and not yet cured: a kart spun by an item on the last metres before the megacity rooftop
  * jump arrives too slowly and drops into the gap; in a pack the Halo Station drones still catch a
- * driver now and then, and a driver caught in the shut half of the airlock stands there until it
- * opens (up to 4.5 s, about one driver a race on Easy).
+ * driver now and then (most often on Normal, whose field is the most strung out).
  */
-const LIMITS: Record<TrackId, { falls: number; stop: number; hazards: number; walls: number; bumps: number }> = {
+const LIMITS: Record<
+  TrackId,
+  { falls: number; stop: number; hazards: number; walls: number; bumps: number }
+> = {
   megacity: { falls: 4, stop: 1, hazards: 5, walls: 14, bumps: 115 },
-  orbital: { falls: 3, stop: 6, hazards: 15, walls: 30, bumps: 125 },
-  alien: { falls: 1, stop: 3, hazards: 9, walls: 45, bumps: 100 },
+  orbital: { falls: 3, stop: 2, hazards: 10, walls: 30, bumps: 125 },
+  alien: { falls: 1, stop: 2, hazards: 9, walls: 18, bumps: 100 },
 };
 
 /** The best lap the plain pure-pursuit helper manages on its own: the yardstick for pace. */
@@ -76,8 +82,12 @@ describe.each(Object.values(TRACK_DEFS).map((def) => [def.id, def] as const))(
           drifts[cpu].ended += r.driftsEnded;
         }
       }
+      // Easy is far off the others. A Normal field is strung out behind leaders who are nearly as
+      // quick as Hard's (tuning-ai.ts CPU_TRACK), so its mean best lap is near Hard's or above;
+      // what keeps those two levels apart for a player is in sim-ai-levels*.test.ts.
       expect(pace.easy).toBeGreaterThan(pace.normal + 0.5);
-      expect(pace.normal).toBeGreaterThan(pace.hard + 0.3);
+      expect(pace.easy).toBeGreaterThan(pace.hard + 0.5);
+      expect(pace.normal).toBeGreaterThan(pace.hard - 0.5);
       // The helper drives alone and takes no shortcut; a pack gets in its own way. (On Halo
       // Station it follows the centre line into the airlock and never finishes: no yardstick.)
       const helper = yardstick(track);
@@ -102,13 +112,8 @@ describe.each(Object.values(TRACK_DEFS).map((def) => [def.id, def] as const))(
         const solo = runRace(track, { cpu, seed: 7, karts: 1, laps: LAPS });
         expect(solo.finished, cpu).toBe(1);
         expect(solo.falls, cpu).toBe(0);
-        // A driver slow out of the cargo hairpin still misjudges a Halo drone now and then. Since
-        // the tube got its rough trench the Normal and Hard drivers take the drone legs more often
-        // (the tube is no longer worth it without a boost) and brush the first drone: 2 touches
-        // and 2 wall hits (Normal), 1 touch (Hard) in three laps, where they had none. To be
-        // brought back to 0 when the drivers are retuned for the new tube.
-        expect(solo.hazardTouches, cpu).toBeLessThanOrEqual(id === 'orbital' ? 2 : 0);
-        expect(solo.wallHits, cpu).toBeLessThanOrEqual(id === 'orbital' ? 2 : 1);
+        expect(solo.hazardTouches, cpu).toBe(0);
+        expect(solo.wallHits, cpu).toBeLessThanOrEqual(1);
         expect(solo.longestStop, cpu).toBeLessThan(0.5);
         if (cpu !== 'easy' && solo.driftsEnded > 0) {
           expect(solo.driftsPaid / solo.driftsEnded, cpu).toBeGreaterThan(0.8);

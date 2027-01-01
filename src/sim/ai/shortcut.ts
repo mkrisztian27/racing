@@ -84,6 +84,36 @@ export function shortcuts(track: TrackRuntime, vmax: number): readonly Shortcut[
 
 const gatePlan: GatePlan = { time: 0, side: 0, delay: 0, eta: 0 };
 
+/**
+ * The pace a kart keeps on its way to doors that stand on a shortcut, `dist` metres ahead: its
+ * cruising speed, less what the rough ground before the doors costs a kart without a boost.
+ * (Timed at cruising speed all the way, drivers reached the Halo Station tube door a second late,
+ * after it had shut, and stood there.)
+ */
+export function paceToDoors(
+  world: World,
+  k: KartState,
+  mem: AiMemory,
+  ribbon: number,
+  doorS: number,
+  dist: number,
+  cruise: number,
+): number {
+  if (ribbon === 0) return cruise;
+  const vmax = TOP_SPEED[world.setup.speed];
+  const sc = shortcuts(world.track, vmax)[ribbon - 1];
+  if (!sc || sc.roughFrom < 0 || dist <= 0) return cruise;
+  const from = k.at.ribbon === ribbon ? k.at.s : doorS - dist;
+  let rough = Math.min(doorS, sc.roughTo) - Math.max(from, sc.roughFrom);
+  if (rough <= 0) return cruise;
+  // A Turbo kept for this ground, or a boost already running, carries the kart over part of it.
+  if (mem.turboFor === ribbon) return cruise;
+  if (k.boostT > 0) rough -= Math.max(0, k.boostT * cruise - Math.max(0, sc.roughFrom - from));
+  if (rough <= 0) return cruise;
+  const slow = Math.min(cruise, vmax * (KART.offroadSpeed + AI.roughCarry));
+  return dist / ((dist - rough) / cruise + rough / slow);
+}
+
 function holdsTurbo(k: KartState): boolean {
   return (k.item === Item.Turbo || k.item === Item.TripleTurbo) && k.rouletteT <= 0;
 }
@@ -150,8 +180,13 @@ export function chooseShortcut(world: World, k: KartState, mem: AiMemory, level:
       if (crowded(world, k, r)) continue;
       const g = gateGroups(world.track)[sc.gates]!;
       const slack = AI.gateSlack + 0.5 * level.reaction + AI.shortcutGateSlack;
-      planGate(g, toEntry + g.s, 0, speed, top * Math.min(1, level.speed), world.time, slack, gatePlan);
-      if (gatePlan.side === 0) continue;
+      const cruise = top * Math.min(1, level.speed);
+      if (withTurbo) mem.turboFor = r;
+      const pace = paceToDoors(world, k, mem, r, g.s, toEntry + g.s, cruise);
+      mem.turboFor = 0;
+      planGate(g, toEntry + g.s, 0, Math.min(speed, pace), pace, world.time, slack, gatePlan);
+      // Never to queue at a shut door: only when the kart will be let through as it arrives.
+      if (gatePlan.side === 0 || gatePlan.delay > AI.shortcutMaxWait) continue;
       gain -= gatePlan.delay;
     }
     if (gain < AI.shortcutMinGain) continue;
