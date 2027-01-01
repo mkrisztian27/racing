@@ -18,6 +18,8 @@ import { interpolationAlpha, planSteps, raceTimeAt } from './stepper';
 const CATCH_UP_BUDGET_MS = 24;
 /** After a burst longer than this, its events are old news: no sounds, effects or messages. */
 const STALE_EVENT_STEPS = 90;
+/** No frame for this long is a gap (the page was hidden, the device stalled), not a slow frame. */
+const SOLO_GAP_MS = 1000;
 
 export interface RaceDeps {
   session: NetSession;
@@ -47,6 +49,8 @@ export class RaceRunner {
   readonly hud: HudFrame = makeHudFrame();
 
   private pausedAt: number | null = null;
+  /** Host time of the previous frame() call. */
+  private lastFrameAt: number | null = null;
   private attached = false;
   private camera: CameraMode | null = null;
   private handedOver = false;
@@ -121,6 +125,7 @@ export class RaceRunner {
    */
   frame(dt: number, hidden: boolean): FrameResult {
     this.stepsLastFrame = 0;
+    this.waitOutGap();
     if (!this.loaded) return { draw: false, alpha: 0 };
     // Detaching is done here, outside the session's own afterStep() call that reported the end.
     if (this.ended) this.detach();
@@ -165,6 +170,23 @@ export class RaceRunner {
     this.updateCamera();
     this.updateHud();
     return { draw: plan.draw, alpha: interpolationAlpha(target, world.time) };
+  }
+
+  /**
+   * Solo only. A solo race shares its clock with nobody, so time the game did not see (a hidden
+   * page gets no frames; a phone can stall for seconds) is not caught up: the race carries on from
+   * where the world stands. Without this, coming back after ten minutes away would fast-forward the
+   * race with the player's kart parked. Multiplayer must catch up instead: the clock is everybody's.
+   * (Once the results are in, the world is only a backdrop, and never worth catching up.)
+   */
+  private waitOutGap(): void {
+    if (this.deps.session.role !== 'solo' && !this.ended) return;
+    const now = this.deps.session.hostNow();
+    const last = this.lastFrameAt;
+    this.lastFrameAt = now;
+    if (last === null || now - last < SOLO_GAP_MS || this.goAt === null || this.pausedAt !== null) return;
+    const ahead = raceTimeAt(now, this.goAt) - this.world.time;
+    if (ahead > 0) this.goAt += ahead * 1000;
   }
 
   /**

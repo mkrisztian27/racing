@@ -11,7 +11,7 @@ import type { KartControl } from '@/core/types';
 import { createWorld } from '@/sim/world';
 import { closedMessage, connectErrorMessage, makeRoomCode, screenForRoom, shareLink } from './flow';
 import { RaceRunner } from './race';
-import { createRoomAuthority } from './room';
+import { createRoomAuthority, rerunState } from './room';
 import { recordBests } from './settings';
 import { failed, type Shell } from './shell';
 
@@ -25,6 +25,8 @@ export interface Sessions {
   leaveAll(): void;
   /** Out of the race: back to the setup screen in solo, out of the room otherwise. */
   leaveRace(): void;
+  /** Solo: the current race again from the grid. In a cup the standings and upgrades are kept. */
+  restartSolo(): void;
 }
 
 function sameStatus(a: NetStatus, b: NetStatus): boolean {
@@ -175,11 +177,22 @@ export function createSessions(shell: Shell): Sessions {
     if (text) shell.sound('error');
   }
 
-  function startSolo(settings: Partial<RaceSettings>, screen: 'setup' | 'loading'): NetSession {
-    const authority = createRoomAuthority('SOLO', settings, shell.roomOptions());
+  function startSolo(settings: Partial<RaceSettings>, screen: 'setup' | 'loading', resume?: LobbyState): NetSession {
+    const authority = createRoomAuthority('SOLO', settings, { ...shell.roomOptions(), ...(resume ? { resume } : {}) });
     const s = shell.net.createSoloSession(authority, shell.profile(), shell.sessionOptions());
     adopt(s, { screen, overlay: 'none' });
     return s;
+  }
+
+  function restartSolo(): void {
+    const s = shell.session;
+    if (s?.role !== 'solo') return;
+    // A solo room cannot rewind a running race, so the restart is a fresh room with the same settings.
+    const room = s.room;
+    const again = rerunState(room);
+    shell.dropSession();
+    if (again) startSolo(room.settings, 'loading', again).advance();
+    else startSolo(room.settings, 'loading').startRace();
   }
 
   async function openRoom(my: number): Promise<void> {
@@ -250,5 +263,5 @@ export function createSessions(shell: Shell): Sessions {
     startSolo(settings, 'setup');
   }
 
-  return { startSolo, openRoom, connectToRoom, leaveAll, leaveRace };
+  return { startSolo, openRoom, connectToRoom, leaveAll, leaveRace, restartSolo };
 }

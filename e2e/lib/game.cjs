@@ -23,7 +23,10 @@ async function waitForScreen(page, screen, timeout = 30_000) {
   }
 }
 
-/** window.__nd.race(): null, or { time, phase, myKart, laps, paused, karts: [{ id, lap, progress, … }] }. */
+/**
+ * window.__nd.race(): null, or { time, phase, myKart, laps, paused, karts: [{ id, entrant, control,
+ * upgrades, lap, progress, rank, finished, speed, boosting, item, x, y, z }] }.
+ */
 function readRace(page) {
   return page.evaluate(() => window.__nd.race());
 }
@@ -56,4 +59,71 @@ function readErrors(page) {
   return page.evaluate(() => [...window.__nd.errors]);
 }
 
-module.exports = { gameUrl, waitForScreen, readRace, readState, waitForRaceTime, act, readErrors };
+/**
+ * Starts writing down every screen the game shows, in order (sampled every few milliseconds, so a screen
+ * that is up for less than that can be missed). Read the list with screenTrace().
+ */
+function traceScreens(page) {
+  return page.evaluate(() => {
+    window.__screens = [window.__nd.phase];
+    window.clearInterval(window.__screenTimer);
+    window.__screenTimer = window.setInterval(() => {
+      const now = window.__nd.phase;
+      if (window.__screens[window.__screens.length - 1] !== now) window.__screens.push(now);
+    }, 4);
+  });
+}
+
+/** The screens seen since traceScreens(), oldest first. `reset` starts a new list from the current screen. */
+function screenTrace(page, reset = false) {
+  return page.evaluate((again) => {
+    const seen = window.__screens.slice();
+    if (again) window.__screens = [window.__nd.phase];
+    return seen;
+  }, reset);
+}
+
+/** Clicks the one visible button with this text (or aria-label), the way a player would. */
+async function clickButton(page, name, timeout = 10_000) {
+  const button = page
+    .getByRole('button', { name, exact: true })
+    .or(page.getByRole('radio', { name, exact: true }));
+  try {
+    await button.filter({ visible: true }).first().click({ timeout });
+  } catch (error) {
+    const seen = await page.evaluate(() =>
+      [...document.querySelectorAll('button')]
+        .filter((b) => b.offsetParent !== null)
+        .map((b) => (b.innerText || b.getAttribute('aria-label') || '').trim().split('\n')[0]),
+    );
+    assert.fail(
+      `no clickable "${name}" button on the "${await page.evaluate(() => window.__nd.phase)}" screen; visible buttons: ${seen.join(' | ')}`,
+    );
+  }
+}
+
+/** Makes the page believe it is hidden or visible again (a Playwright page is never really hidden). */
+function setHidden(page, hidden) {
+  return page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (value ? 'hidden' : 'visible'),
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+module.exports = {
+  gameUrl,
+  waitForScreen,
+  readRace,
+  readState,
+  waitForRaceTime,
+  act,
+  readErrors,
+  traceScreens,
+  screenTrace,
+  clickButton,
+  setHidden,
+};

@@ -76,6 +76,19 @@ function patchSettings(base: RaceSettings, patch: Partial<RaceSettings> | null |
   return same ? base : next;
 }
 
+/**
+ * The state to resume a room from (RoomOptions.resume) so that the cup race it is loading or running
+ * is run again from the grid: standings and upgrades are as they were when that race began, because
+ * points are only awarded when a race ends. Null when there is no such race (no cup, or the race
+ * has been scored). Resume, then advance(): the room goes straight to 'loading'.
+ */
+export function rerunState(room: LobbyState): LobbyState | null {
+  const cup = room.cup;
+  if (!cup || cup.finished || (room.phase !== 'loading' && room.phase !== 'racing')) return null;
+  // A draft with no board is a finished draft: the next step from it is the race.
+  return { ...room, phase: 'draft', cup: { ...cup, draft: null } };
+}
+
 /** The part of the state that the phase transitions move. */
 type Stage = Pick<LobbyState, 'phase' | 'players' | 'cup'>;
 
