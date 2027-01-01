@@ -9,6 +9,9 @@
  *   bloom=0|1          the High tier's bloom pass (default: on at high)
  *   compare=1          today's three-colour gradient dome instead, for comparison
  *   stage=0            hide the road and the box (to see the whole sphere)
+ *   leave=a,b          parts left out, as the race scene does where the scenery draws them:
+ *                      sun, moons, skyline, ground, hills, beams, spores
+ *   bright=<number>    brightness of the painted dome (default 1)
  *   ui=0               hide the readout
  *
  * `window.__sky.shot(options)` rebuilds the scene with the same options and returns measurements;
@@ -46,7 +49,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Quality } from '@/core/types';
-import { createThemeSky, type SkyTheme, type ThemeSky } from '@/render/sky';
+import { ALL_SKY_PARTS, createThemeSky, type SkyPart, type SkyTheme, type ThemeSky } from '@/render/sky';
 
 interface ShotOptions {
   theme: SkyTheme;
@@ -60,6 +63,8 @@ interface ShotOptions {
   compare: boolean;
   stage: boolean;
   seed: number;
+  leave?: SkyPart[];
+  bright?: number;
   /** Frames to time after the first (which compiles the shaders). */
   frames: number;
 }
@@ -240,6 +245,8 @@ let current: ShotOptions = {
   compare: query.get('compare') === '1',
   stage: query.get('stage') !== '0',
   seed: number('seed', 20270101),
+  leave: (query.get('leave') ?? '').split(',').filter((part): part is SkyPart => part in ALL_SKY_PARTS),
+  bright: number('bright', 1),
   frames: 4,
 };
 const errors: string[] = [];
@@ -270,6 +277,8 @@ function build(o: ShotOptions): void {
       reducedMotion: o.reduced,
       seed: o.seed,
       measure: true,
+      leaveOut: o.leave ?? [],
+      brightness: o.bright ?? 1,
     });
     scene.add(sky.group);
     fog = sky.horizon;

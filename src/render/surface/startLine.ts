@@ -1,7 +1,7 @@
 /**
- * The start line: a holographic chequered banner under the gantry and a grid of light projected
- * on the road over the starting places. Two small meshes, two draw calls, placed with the track
- * frame like everything else.
+ * The start line: a grid of light projected on the road over the starting places and, where
+ * nothing else spans the road there, a holographic chequered banner under the gantry. One or two
+ * small meshes, placed with the track frame like everything else.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, ShaderMaterial, UniformsLib, UniformsUtils } from 'three';
 import { wrapDelta } from '@/core/math';
@@ -48,7 +48,7 @@ void main() {
 #if SURF_TIER >= 1
   k = 0.8 + 0.2 * sin(gl_FragCoord.y * 1.5 - TAU * uTime * 0.9);
   k *= 1.0 + 0.9 * tail(fract(uv.x - uTime * 0.22));
-  k *= mix(1.0, 0.93 + 0.07 * sin(TAU * uTime * 7.0), uMotion);
+  k *= mix(1.0, 0.93 + 0.07 * sin(TAU * uTime * 2.0), uMotion);
 #endif
   float fade = smoothstep(0.0, 0.1, vUv.y) * smoothstep(0.0, 0.04, 1.0 - vUv.y) * smoothstep(0.0, 0.02, vUv.x) * smoothstep(0.0, 0.02, 1.0 - vUv.x);
   float rim = 1.0 - smoothstep(0.0, 0.12, min(vUv.y, 1.0 - vUv.y));
@@ -108,9 +108,18 @@ export function gridLength(track: TrackRuntime): number {
   return Math.min(90, reach);
 }
 
-export function createStartLine(track: TrackRuntime, ctx: SurfaceContext): StartLine {
+export interface StartLineOptions {
+  /**
+   * Hang the chequered banner over the line. Off by default: every world's scenery builds its own
+   * arch or gantry over the start, and a banner would hang in the middle of it.
+   */
+  banner?: boolean;
+}
+
+export function createStartLine(track: TrackRuntime, ctx: SurfaceContext, options: StartLineOptions = {}): StartLine {
   const group = new Group();
   group.name = 'startLine';
+  const withBanner = options.banner === true;
   const pal = ctx.palette;
   const f = track.frameAt(0, track.startS, makeFrame());
   const at = (d: number, h: number): [number, number, number] => [f.p.x + f.r.x * d + f.n.x * h, f.p.y + f.r.y * d + f.n.y * h, f.p.z + f.r.z * d + f.n.z * h];
@@ -184,7 +193,8 @@ export function createStartLine(track: TrackRuntime, ctx: SurfaceContext): Start
   const gridMesh = new Mesh(gridGeometry, gridMaterial);
   gridMesh.matrixAutoUpdate = false;
   gridMesh.renderOrder = 1;
-  group.add(gridMesh, bannerMesh);
+  group.add(gridMesh);
+  if (withBanner) group.add(bannerMesh);
 
   return {
     group,

@@ -17,11 +17,23 @@ const OUT_DIR = path.join(ROOT, 'e2e', 'out');
 
 const STANDARD = [
   'name=back&angle=0',
-  'name=front&angle=180&item=1',
-  'name=side&angle=115',
+  'name=rear34&angle=35',
+  'name=front&angle=205&item=1',
+  'name=side&angle=90',
+  'name=top&view=top&angle=0',
+  // The chase view: what a player sees all race, at race size, then closer through a long lens.
+  'name=chase-light&view=chase&only=pix,blip,sprocket,nova,zazz&size=1280x720&labels=0',
+  'name=chase-medium&view=chase&only=nova,zazz,mimi,rook,boulder&size=1280x720&labels=0',
+  'name=chase-heavy&view=chase&only=rook,boulder,pix,mimi&size=1280x720&labels=0&state=boost',
+  'name=chase-low&view=chase&quality=low&size=1280x720&labels=0',
+  ...['pix', 'blip', 'sprocket', 'nova', 'zazz', 'mimi', 'rook', 'boulder'].map(
+    (pilot) => `name=zoom-${pilot}&view=chase&only=${pilot}&zoom=4&size=640x480&labels=0&quality=medium`,
+  ),
+  'name=busts&view=bust&size=1000x560&labels=0',
   'name=tiny-back&angle=0&quality=low&labels=0&size=520x300',
-  'name=tiny-quarter&angle=35&quality=low&labels=0&size=520x300',
   'name=low-busy&quality=low&state=drift3&item=4&angle=25',
+  'name=shield&quality=medium&state=shield&angle=30',
+  'name=boost&state=boost&angle=60',
 ];
 
 function parse(query) {
@@ -65,11 +77,15 @@ async function main() {
       });
       await page.goto(`${base}?${shot.query}`);
       await page.waitForFunction(() => window.__kartPreview && window.__kartPreview.ready, null, {
-        timeout: 90000,
+        timeout: 180000,
       });
       const file = path.join(OUT_DIR, `kart-${shot.name}.png`);
+      // Stop the page drawing before the picture is taken: the machine is shared.
+      const stats = await page.evaluate(() => {
+        window.__kartPreview.pause();
+        return window.__kartPreview.stats;
+      });
       await page.screenshot({ path: file });
-      const stats = await page.evaluate(() => window.__kartPreview.stats);
       console.log(`${shot.name}: ${stats.map((s) => `${s.pilot} ${s.calls}/${s.triangles}`).join(', ')}`);
       assert.deepEqual(problems, [], `${shot.name}: the page reported problems`);
       for (const s of stats) assert.ok(s.calls <= 6, `${shot.name}: ${s.pilot} used ${s.calls} draw calls`);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Vector2, Vector3, type Mesh, type Points, type ShaderMaterial, type WebGLCubeRenderTarget } from 'three';
+import { Vector2, Vector3, type Group, type Mesh, type Points, type ShaderMaterial, type WebGLCubeRenderTarget } from 'three';
 import { CUBE_FACES, seedOffset, type SkyRenderer } from './bake';
 import {
+  ALL_SKY_PARTS,
   cyclePhase,
   LIGHTNING_PEAK,
   lightningAt,
@@ -10,8 +11,10 @@ import {
   shootingStarAt,
   SHOOTING_SLOT,
   SKY_HORIZON,
+  SKY_ORDER,
   SKY_TIERS,
   skyCost,
+  skyParts,
   TIME_WRAP,
   wrapTime,
   type Lightning,
@@ -337,6 +340,84 @@ describe('createThemeSky', () => {
         sky.dispose();
       }
     }
+  });
+
+  it('leaves out the parts the scenery draws itself, in the painting, the dome and the layers', () => {
+    const { renderer } = fakeRenderer();
+    const defines = (sky: { group: Group }): Record<string, unknown> => ((sky.group.getObjectByName('sky-dome') as Mesh).material as ShaderMaterial).defines!;
+    const names = (sky: { group: Group }): string[] => sky.group.children.map((c) => c.name);
+
+    // megacity with the scenery's planet, searchlights and towers
+    const city = createThemeSky('megacity', { quality: 'high', renderer, leaveOut: ['moons', 'beams', 'skyline', 'ground'] });
+    expect(names(city)).toEqual(['sky-dome', 'sky-stars']);
+    expect('PART_MOONS' in defines(city)).toBe(false);
+    expect(city.cost.drawCalls).toBe(2);
+    expect(city.cost).toEqual(skyCost('megacity', 'high', false, skyParts(['moons', 'beams', 'skyline', 'ground'])));
+    for (let i = 0; i < 50; i++) city.update(0.1); // no beams to animate: must not throw
+    city.dispose();
+
+    // orbital with the scenery's sun: no painted sun and no lens-flare ghosts, so never two suns
+    const station = createThemeSky('orbital', { quality: 'high', renderer, leaveOut: ['sun'] });
+    expect(names(station)).toEqual(['sky-dome', 'sky-stars', 'sky-shooting-star']);
+    expect('PART_SUN' in defines(station)).toBe(false);
+    station.setFlare(1);
+    station.update(0.1);
+    station.dispose();
+
+    // alien with the scenery's planet, spores and terrain
+    const jungle = createThemeSky('alien', { quality: 'medium', renderer, leaveOut: ['moons', 'spores', 'hills', 'ground'] });
+    expect(names(jungle)).toEqual(['sky-dome', 'sky-stars']);
+    expect('PART_MOONS' in defines(jungle)).toBe(false);
+    jungle.update(0.1);
+    jungle.dispose();
+
+    // nothing left out: everything is there, as before
+    const whole = createThemeSky('orbital', { quality: 'high', renderer });
+    expect('PART_SUN' in defines(whole)).toBe(true);
+    expect(names(whole)).toContain('sky-flares');
+    whole.dispose();
+  });
+
+  it('compiles the left-out parts of the painting away', () => {
+    const all = bakeFragment('megacity', SKY_HORIZON.megacity);
+    expect(all).toContain('#define PART_SKYLINE');
+    expect(all).toContain('#define PART_GROUND');
+    expect(all).toContain('#define PART_MOONS');
+    const bare = bakeFragment('megacity', SKY_HORIZON.megacity, skyParts(['moons', 'skyline', 'ground']));
+    expect(bare).not.toContain('#define PART_SKYLINE');
+    expect(bare).not.toContain('#define PART_GROUND');
+    expect(bare).not.toContain('#define PART_MOONS');
+    expect(bakeFragment('alien', SKY_HORIZON.alien, skyParts(['hills']))).not.toContain('#define PART_HILLS');
+    // every #ifdef of a part is closed again, in every painting
+    for (const theme of THEMES) {
+      const source = bakeFragment(theme, SKY_HORIZON[theme]);
+      expect(source.match(/#ifdef PART_/g)?.length ?? 0).toBe(source.match(/#endif/g)?.length ?? 0);
+    }
+    expect(skyParts()).toEqual(ALL_SKY_PARTS);
+    expect(skyParts(['sun']).sun).toBe(false);
+    expect(ALL_SKY_PARTS.sun).toBe(true); // the shared default is never written to
+  });
+
+  it('gives the home screen a sky of its own: other gases and another horizon than the station', () => {
+    expect(SKY_HORIZON.menu).not.toBe(SKY_HORIZON.orbital);
+    const nebula = (source: string): string => source.match(/#define NEBULA_A (.*)/)![1]!;
+    expect(nebula(bakeFragment('menu', SKY_HORIZON.menu))).not.toBe(nebula(bakeFragment('orbital', SKY_HORIZON.orbital)));
+  });
+
+  it('draws behind everything the scenery puts in the sky, and dims on request', () => {
+    const { renderer } = fakeRenderer();
+    const sky = createThemeSky('megacity', { quality: 'low', renderer, brightness: 0.8 });
+    for (const child of sky.group.children) expect(child.renderOrder).toBeLessThan(-9);
+    expect(SKY_ORDER.dome).toBeLessThan(SKY_ORDER.stars);
+    expect(SKY_ORDER.stars).toBeLessThan(SKY_ORDER.beams);
+    const material = (sky.group.getObjectByName('sky-dome') as Mesh).material as ShaderMaterial;
+    expect(material.uniforms.uGain!.value).toBe(0.8);
+    // the fog colour follows: darker than the painted horizon, same hue
+    expect(sky.horizon).not.toBe(SKY_HORIZON.megacity);
+    expect(sky.horizon >> 16).toBeLessThan(SKY_HORIZON.megacity >> 16);
+    expect((sky.horizon >> 16) / (sky.horizon & 255)).toBeCloseTo((SKY_HORIZON.megacity >> 16) / (SKY_HORIZON.megacity & 255), 1);
+    expect(material.fragmentShader).toContain('col * uGain');
+    sky.dispose();
   });
 
   it('follows the camera and scales points with the drawing buffer', () => {

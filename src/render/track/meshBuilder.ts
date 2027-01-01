@@ -12,6 +12,12 @@ export interface MeshData {
   uvs: Float32Array;
   /** 4 floats per vertex, free for the material. */
   extras: Float32Array;
+  /**
+   * Two more sets of 4 floats per vertex, only on meshes whose builder wrote them (the road:
+   * what stands at its edges, see ribbonGeometry.ts). Empty otherwise.
+   */
+  ctx: Float32Array;
+  ctx2: Float32Array;
   indices: Uint32Array;
 }
 
@@ -21,6 +27,8 @@ export class MeshBuilder {
   private readonly col: number[] = [];
   private readonly uv: number[] = [];
   private readonly extra: number[] = [];
+  private readonly ctx: number[] = [];
+  private readonly ctx2: number[] = [];
   private readonly idx: number[] = [];
 
   get vertexCount(): number {
@@ -40,16 +48,27 @@ export class MeshBuilder {
     return this.pos.length / 3 - 1;
   }
 
+  /** Context floats for the vertex just added. A mesh either has them on every vertex or on none. */
+  context(a: readonly number[], b: readonly number[]): void {
+    this.ctx.push(a[0] ?? 0, a[1] ?? 0, a[2] ?? 0, a[3] ?? 0);
+    this.ctx2.push(b[0] ?? 0, b[1] ?? 0, b[2] ?? 0, b[3] ?? 0);
+  }
+
   triangle(a: number, b: number, c: number): void {
     this.idx.push(a, b, c);
   }
 
-  /** Two triangles a-b-c-d (in order around the quad), one flat colour, one normal. */
-  quad(a: V3, b: V3, c: V3, d: V3, n: V3, color: V3): void {
-    const i = this.vertex(a, n, color, [0, 0]);
-    this.vertex(b, n, color, [1, 0]);
-    this.vertex(c, n, color, [1, 1]);
-    this.vertex(d, n, color, [0, 1]);
+  /**
+   * Two triangles a-b-c-d (in order around the quad), one flat colour, one normal. The corners
+   * get the coordinates (0,0) (1,0) (1,1) (0,1); with `mirrored` the corners arrive in the order
+   * d-c-b-a and still get the coordinates of a-b-c-d, so a caller that had to turn the winding
+   * round keeps "u from a to b, v from a to d".
+   */
+  quad(a: V3, b: V3, c: V3, d: V3, n: V3, color: V3, mirrored = false): void {
+    const i = this.vertex(a, n, color, mirrored ? UV01 : UV00);
+    this.vertex(b, n, color, mirrored ? UV11 : UV10);
+    this.vertex(c, n, color, mirrored ? UV10 : UV11);
+    this.vertex(d, n, color, mirrored ? UV00 : UV01);
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
@@ -60,9 +79,15 @@ export class MeshBuilder {
       colors: new Float32Array(this.col),
       uvs: new Float32Array(this.uv),
       extras: new Float32Array(this.extra),
+      ctx: new Float32Array(this.ctx),
+      ctx2: new Float32Array(this.ctx2),
       indices: new Uint32Array(this.idx),
     };
   }
 }
 
 const ZERO4: readonly number[] = [0, 0, 0, 0];
+const UV00: readonly number[] = [0, 0];
+const UV10: readonly number[] = [1, 0];
+const UV11: readonly number[] = [1, 1];
+const UV01: readonly number[] = [0, 1];

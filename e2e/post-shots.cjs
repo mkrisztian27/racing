@@ -18,21 +18,21 @@ const VIEW = { width: 640, height: 360 };
 
 // sheet name, columns, [label, options for __post.shot()] per picture, and optionally the page's query
 const GAME_TIERS = [
-  ['chain off (Low and Medium today)', { off: true }],
-  ['stock bloom (High today)', { stock: true }],
-  ['medium, new chain', { quality: 'medium' }],
-  ['high, new chain', { quality: 'high' }],
+  ['chain off', { off: true }],
+  ['low: overlay only', { quality: 'low' }],
+  ['medium', { quality: 'medium' }],
+  ['high', { quality: 'high' }],
 ];
 const SHEETS = [
   ['tiers', 2, [
-    ['chain off (Low and Medium today)', { off: true }],
+    ['chain off', { off: true }],
     ['low: overlay only', { quality: 'low' }],
     ['medium', { quality: 'medium' }],
     ['high', { quality: 'high' }],
   ]],
-  ['stock', 2, [
-    ['stock bloom (High today)', { stock: true }],
-    ['high, new chain', { quality: 'high' }],
+  ['fallbacks', 2, [
+    ['high', { quality: 'high' }],
+    ['high, 8-bit fallback', { quality: 'high', ldr: true }],
     ['low with the optional glow', { quality: 'low', lowglow: true }],
     ['medium, 8-bit fallback', { quality: 'medium', ldr: true }],
   ]],
@@ -128,7 +128,7 @@ async function main() {
         await settle();
         const png = await page.screenshot({ type: 'png' });
         cells.push({ label: `${label} · ${result.passes} passes`, data: png.toString('base64') });
-        if (!options.off && !options.stock && !options.lowglow) {
+        if (!options.off && !options.lowglow) {
           const quality = options.quality || 'high';
           assert.equal(result.passes, EXPECT_PASSES[quality], `${name} / ${label}: passes on ${quality}`);
         }

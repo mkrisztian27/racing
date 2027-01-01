@@ -1,6 +1,7 @@
 /**
  * Small floating icons for the held item, one shape per item, plus the "?" shown while the
  * roulette spins. About half a metre across, centred on the origin, drawn with the toon material.
+ * Each sits in a ring of light with a trail of beads down to the pilot, so it belongs to the kart.
  * Built once and shared by every kart.
  */
 import type { BufferGeometry } from 'three';
@@ -14,17 +15,19 @@ const METAL = '#727a99';
 const DARK = '#1a1c2c';
 
 /** A power cell: pale canister, glowing band, a terminal on top and a little jet underneath. */
-function cell(b: GeoBuilder, color: string, x: number, tilt: number, size: number): void {
+function cell(b: GeoBuilder, color: string, x: number, tilt: number, size: number, terminal = true): void {
   b.setFrame([x, 0, 0], size);
-  b.cyl(0.12, 0.12, 0.4, { color: SHELL, rot: [0, 0, tilt] });
-  b.cyl(0.13, 0.13, 0.14, { color, glow: 1, rot: [0, 0, tilt] });
-  b.cyl(
-    0.05,
-    0.05,
-    0.08,
-    { color: METAL, at: [-Math.sin(tilt) * 0.23, Math.cos(tilt) * 0.23, 0], rot: [0, 0, tilt] },
-    6,
-  );
+  b.cyl(0.12, 0.12, 0.4, { color: SHELL, rot: [0, 0, tilt] }, 7);
+  b.cyl(0.13, 0.13, 0.14, { color, glow: 1, rot: [0, 0, tilt] }, 7);
+  if (terminal) {
+    b.cyl(
+      0.05,
+      0.05,
+      0.08,
+      { color: METAL, at: [-Math.sin(tilt) * 0.23, Math.cos(tilt) * 0.23, 0], rot: [0, 0, tilt] },
+      6,
+    );
+  }
   b.cone(
     0.1,
     0.16,
@@ -37,9 +40,9 @@ function cell(b: GeoBuilder, color: string, x: number, tilt: number, size: numbe
 const SHAPES: Record<number, (b: GeoBuilder, color: string) => void> = {
   [Item.Turbo]: (b, color) => cell(b, color, 0, -0.35, 1.15),
   [Item.TripleTurbo]: (b, color) => {
-    cell(b, color, -0.22, 0.3, 0.72);
-    cell(b, color, 0, 0, 0.8);
-    cell(b, color, 0.22, -0.3, 0.72);
+    cell(b, color, -0.22, 0.3, 0.72, false);
+    cell(b, color, 0, 0, 0.8, false);
+    cell(b, color, 0.22, -0.3, 0.72, false);
   },
   [Item.Bolt]: (b, color) => {
     // A zigzag in three strokes, ending in a point.
@@ -100,6 +103,16 @@ const SHAPES: Record<number, (b: GeoBuilder, color: string) => void> = {
   },
 };
 
+/**
+ * What ties the floating icon to the kart: a tilted ring of light round it that wobbles as the
+ * icon turns, and a trail of two beads leading down to the pilot, like a thought bubble.
+ */
+function holder(b: GeoBuilder, color: string): void {
+  b.torus(0.37, 0.02, { color, glow: 1, rot: [HALF_PI + 0.3, 0, 0] }, Math.PI * 2, 10);
+  b.gem(0.05, { color, glow: 1, at: [0, -0.5, 0.03] });
+  b.gem(0.034, { color, glow: 1, at: [0, -0.66, 0.08] });
+}
+
 function question(b: GeoBuilder): void {
   const color = '#fff3b8';
   // The hook: three quarters of a ring, open at the lower left.
@@ -124,11 +137,13 @@ export function createItemIcons(): ItemIcons {
     const id = Number(key) as ItemId;
     const b = new GeoBuilder('low');
     SHAPES[id]?.(b, ITEMS[id].color);
+    holder(b, ITEMS[id].color);
     maxTriangles = Math.max(maxTriangles, b.triangles);
     byItem.set(id, b.build(false));
   }
   const q = new GeoBuilder('low');
   question(q);
+  holder(q, '#fff3b8');
   maxTriangles = Math.max(maxTriangles, q.triangles);
   const questionGeo = q.build(false);
   return {

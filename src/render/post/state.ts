@@ -105,7 +105,9 @@ export class PostAnimator {
   private refresh(): void {
     const { boost, speed, hit, flash, warp } = this.value;
     const d = this.drive;
-    d.glow = Math.max(boost * 0.6, warp * 0.8);
+    // the effects module lights the kart up on a boost and tints the screen in a warp as well:
+    // what is added here stays modest so that the two together do not wash the middle out
+    d.glow = Math.max(boost * 0.35, warp * 0.55);
     if (this.reducedMotion) {
       // No blur pulses, no colour split, no flashes, no flicker. What is left changes slowly and
       // leaves the picture where it is: some colour drains on a hit, the warp darkens the edges.
@@ -115,15 +117,15 @@ export class PostAnimator {
       d.flash = 0;
       d.stretch = 0;
       d.desaturate = hit * 0.45;
-      d.tunnel = warp * 0.6;
+      d.tunnel = warp * 0.45;
       return;
     }
-    d.blur = Math.min(0.07, speed * speed * 0.008 + boost * 0.03 + warp * 0.06);
+    d.blur = Math.min(0.07, speed * speed * 0.006 + boost * 0.022 + warp * 0.045);
     d.aberration = Math.min(0.02, boost * 0.006 + hit * 0.008 + warp * 0.014);
     d.lines = Math.min(1, boost + warp * 0.6);
     d.desaturate = hit * 0.72;
     d.flash = flash;
     d.stretch = warp;
-    d.tunnel = warp;
+    d.tunnel = warp * 0.7;
   }
 }

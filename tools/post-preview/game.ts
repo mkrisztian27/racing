@@ -8,7 +8,7 @@ import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { KartSetup, RaceSetup } from '@/core/sim';
 import type { TrackDef } from '@/core/track';
 import { PILOT_IDS, type ThemeId } from '@/core/types';
-import { createRenderer } from '@/render';
+import { createNebulaRenderer } from '@/render/core/renderer';
 import { buildTrack } from '@/sim/track/build';
 import { createWorld } from '@/sim/world';
 import { TRACK_DEFS } from '@/tracks';
@@ -33,8 +33,8 @@ export async function loadGame(canvas: HTMLCanvasElement, name: string, seconds:
   const karts: KartSetup[] = [];
   for (let i = 0; i < 8; i++) karts.push({ id: i, seat: i, name: PILOT_IDS[i]!, pilot: PILOT_IDS[i]!, human: false, entrant: `cpu:${i}`, upgrades: [] });
   const setup: RaceSetup = { raceId: 1, trackId: def.id, laps: def.laps, speed: 'race', cpu: 'normal', seed: 7, karts };
-  // Medium: the game draws straight to the screen, so nothing of its own bloom is in the way
-  const game = createRenderer(canvas, { quality: 'medium', reducedMotion: false });
+  // the game's own screen effects are switched off: the preview draws the scene through its own chain
+  const game = createNebulaRenderer(canvas, { quality: 'medium', reducedMotion: false }, { post: false });
   const world = createWorld(setup, track);
   await game.loadRace(track, world, kart);
   game.setCamera('chase');
